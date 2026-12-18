@@ -642,7 +642,7 @@ export function applySeasonBattleResult(seasonInput, payload = {}) {
 }
 
 function buildBattleSummaryText({ gameType, outcome, primaryWinner, winners, losers, changedRegions }) {
-  const gameLabel = gameType === 'ARENA' ? 'Rút Gỗ' : gameType === 'CHESS' ? 'Địa Kỳ' : 'Chiến Thế Lực';
+  const gameLabel = gameType === 'ARENA' ? 'Rút Gỗ' : gameType === 'CHESS' ? 'Địa Kỳ' : 'Thao Lược Đài';
   const changeDesc = changedRegions
     .map((c) => (c.isSplit
       ? `${c.regionName} chia màu (${c.shares.map((s) => `${s.share}% ${s.empireShort || s.empireName}`).join(' / ')})`

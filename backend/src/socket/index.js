@@ -34,6 +34,20 @@ function cleanupExpiredInvites() {
   }
 }
 
+async function notifyFriendsPresence(io, userId, isOnline) {
+  try {
+    const [rows] = await pool.query(
+      `SELECT CASE WHEN requester_id = ? THEN addressee_id ELSE requester_id END AS friend_id
+       FROM friendships
+       WHERE (requester_id = ? OR addressee_id = ?) AND status = 'accepted'`,
+      [userId, userId, userId],
+    );
+    for (const r of rows) {
+      io.to(`user:${r.friend_id}`).emit('friend:presence', { userId, isOnline });
+    }
+  } catch { /* ignore */ }
+}
+
 export function setupSocket(io) {
   attachMatchmakingIO(io);
 
@@ -56,6 +70,7 @@ export function setupSocket(io) {
     socket.join(userChannel);
 
     pool.query('UPDATE users SET is_online = 1, last_seen = NOW(3) WHERE id = ?', [socket.user.id]).catch(() => {});
+    notifyFriendsPresence(io, socket.user.id, true);
     socket.emit('auth:ready', { user: socket.user });
 
     socket.on('disconnect', () => {
@@ -63,6 +78,7 @@ export function setupSocket(io) {
       const remaining = io.sockets.adapter.rooms.get(userChannel);
       if (!remaining || remaining.size === 0) {
         pool.query('UPDATE users SET is_online = 0, last_seen = NOW(3) WHERE id = ?', [socket.user.id]).catch(() => {});
+        notifyFriendsPresence(io, socket.user.id, false);
       }
     });
 

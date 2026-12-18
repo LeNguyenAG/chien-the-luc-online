@@ -5,14 +5,23 @@ import { getRankTier } from '../../../src/data/rank.data.js';
 
 const router = Router();
 
-function formatPerson(row) {
+function isSocketOnline(io, userId) {
+  if (!io || !userId) return false;
+  const room = io.sockets?.adapter?.rooms?.get(`user:${userId}`);
+  return Boolean(room && room.size > 0);
+}
+
+function formatPerson(row, io = null) {
   const tier = getRankTier(row.rank_tier || 'SAT');
+  const id = row.user_id || row.id;
+  const isBot = Boolean(row.is_bot);
   return {
-    userId: row.user_id || row.id,
+    userId: id,
     username: row.username,
     displayName: row.display_name,
-    isBot: Boolean(row.is_bot),
-    isOnline: Boolean(row.is_online),
+    avatarUrl: row.avatar_url || null,
+    isBot,
+    isOnline: isBot ? true : (io ? isSocketOnline(io, id) : Boolean(row.is_online)),
     lastSeen: row.last_seen || null,
     rankTier: tier.code,
     rankName: tier.name,
@@ -26,15 +35,16 @@ function formatPerson(row) {
 router.get('/', requireAuth, async (req, res) => {
   try {
     const uid = req.user.id;
+    const io = req.app.get('io');
     const [rows] = await pool.query(
       `SELECT
-        f.id AS friendship_id, f.user_id AS requester_id, f.friend_id AS recipient_id, f.status, f.created_at,
-        u.id AS target_id, u.username, u.display_name, u.is_bot, u.is_online, u.last_seen,
+        f.id AS friendship_id, f.requester_id, f.addressee_id, f.status, f.created_at,
+        u.id AS target_id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online, u.last_seen,
         COALESCE(r.rank_tier, 'SAT') AS rank_tier, COALESCE(r.rank_stars, 0) AS rank_stars
       FROM friendships f
-      JOIN users u ON u.id = CASE WHEN f.user_id = ? THEN f.friend_id ELSE f.user_id END
+      JOIN users u ON u.id = CASE WHEN f.requester_id = ? THEN f.addressee_id ELSE f.requester_id END
       LEFT JOIN user_ranks r ON r.user_id = u.id
-      WHERE (f.user_id = ? OR f.friend_id = ?) AND f.status IN ('accepted', 'pending')
+      WHERE (f.requester_id = ? OR f.addressee_id = ?) AND f.status IN ('accepted', 'pending')
       ORDER BY u.is_online DESC, f.updated_at DESC`,
       [uid, uid, uid],
     );
@@ -48,10 +58,10 @@ router.get('/', requireAuth, async (req, res) => {
         friendshipId: Number(r.friendship_id),
         status: r.status,
         createdAt: r.created_at,
-        ...formatPerson({ ...r, user_id: r.target_id }),
+        ...formatPerson({ ...r, user_id: r.target_id }, io),
       };
       if (r.status === 'accepted') friends.push(item);
-      else if (r.recipient_id === uid) incomingRequests.push(item);
+      else if (r.addressee_id === uid) incomingRequests.push(item);
       else outgoingRequests.push(item);
     }
 
@@ -66,28 +76,29 @@ router.get('/', requireAuth, async (req, res) => {
 router.get('/search', requireAuth, async (req, res) => {
   try {
     const uid = req.user.id;
-    const q = String(req.query.q || '').trim();
+    const io = req.app.get('io');
+    const q = String(req.query.q || '').trim().replace(/^@/, '');
     const limit = Math.max(5, Math.min(30, Math.floor(Number(req.query.limit) || 15)));
 
     const like = `%${q}%`;
     const [users] = await pool.query(
       q
-        ? `SELECT u.id, u.username, u.display_name, u.is_bot, u.is_online, u.last_seen,
+        ? `SELECT u.id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online, u.last_seen,
                   COALESCE(r.rank_tier, 'SAT') AS rank_tier, COALESCE(r.rank_stars, 0) AS rank_stars
            FROM users u
            LEFT JOIN user_ranks r ON r.user_id = u.id
            WHERE u.id <> ? AND u.is_active = 1
-             AND (u.username LIKE ? OR u.display_name LIKE ?)
+             AND (u.id = ? OR u.username LIKE ? OR u.display_name LIKE ?)
            ORDER BY u.is_online DESC, u.is_bot ASC, u.display_name ASC
            LIMIT ?`
-        : `SELECT u.id, u.username, u.display_name, u.is_bot, u.is_online, u.last_seen,
+        : `SELECT u.id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online, u.last_seen,
                   COALESCE(r.rank_tier, 'SAT') AS rank_tier, COALESCE(r.rank_stars, 0) AS rank_stars
            FROM users u
            LEFT JOIN user_ranks r ON r.user_id = u.id
            WHERE u.id <> ? AND u.is_active = 1
            ORDER BY u.is_online DESC, r.rank_tier_index DESC
            LIMIT ?`,
-      q ? [uid, like, like, limit] : [uid, limit],
+      q ? [uid, q, like, like, limit] : [uid, limit],
     );
 
     if (!users.length) return res.json({ results: [] });
@@ -95,19 +106,19 @@ router.get('/search', requireAuth, async (req, res) => {
     const ids = users.map((u) => u.id);
     const ph = ids.map(() => '?').join(',');
     const [rels] = await pool.query(
-      `SELECT id, user_id, friend_id, status FROM friendships
-       WHERE (user_id = ? AND friend_id IN (${ph})) OR (friend_id = ? AND user_id IN (${ph}))`,
+      `SELECT id, requester_id, addressee_id, status FROM friendships
+       WHERE (requester_id = ? AND addressee_id IN (${ph})) OR (addressee_id = ? AND requester_id IN (${ph}))`,
       [uid, ...ids, uid, ...ids],
     );
 
     const relByOther = new Map();
     for (const rel of rels) {
-      const other = rel.user_id === uid ? rel.friend_id : rel.user_id;
+      const other = rel.requester_id === uid ? rel.addressee_id : rel.requester_id;
       const relation = rel.status === 'accepted'
         ? 'accepted'
         : rel.status === 'blocked'
           ? 'blocked'
-          : (rel.user_id === uid ? 'pending_out' : 'pending_in');
+          : (rel.requester_id === uid ? 'pending_out' : 'pending_in');
       relByOther.set(other, { friendshipId: Number(rel.id), relation });
     }
 
@@ -115,7 +126,7 @@ router.get('/search', requireAuth, async (req, res) => {
       results: users.map((u) => {
         const rel = relByOther.get(u.id);
         return {
-          ...formatPerson(u),
+          ...formatPerson(u, io),
           friendshipId: rel?.friendshipId || null,
           relation: rel?.relation || 'none',
         };
@@ -146,11 +157,12 @@ router.post('/request', requireAuth, async (req, res) => {
     }
 
     const [existing] = await pool.query(
-      `SELECT id, user_id, friend_id, status FROM friendships
-       WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?) LIMIT 1`,
+      `SELECT id, requester_id, addressee_id, status FROM friendships
+       WHERE (requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?) LIMIT 1`,
       [uid, targetUserId, targetUserId, uid],
     );
 
+    const io = req.app.get('io');
     if (existing.length) {
       const rel = existing[0];
       if (rel.status === 'accepted') {
@@ -159,9 +171,10 @@ router.post('/request', requireAuth, async (req, res) => {
       if (rel.status === 'blocked') {
         return res.status(403).json({ message: 'Không thể gửi lời mời kết bạn tới người dùng này.' });
       }
-      if (rel.user_id === targetUserId) {
+      if (rel.requester_id === targetUserId) {
         // Đối phương đã gửi trước -> chấp nhận luôn!
         await pool.query("UPDATE friendships SET status = 'accepted' WHERE id = ?", [rel.id]);
+        io?.to(`user:${targetUserId}`).emit('friend:updated', { type: 'accepted', fromUserId: uid });
         return res.json({ ok: true, status: 'accepted', friendshipId: Number(rel.id), autoAccepted: true });
       }
       return res.json({ ok: true, status: 'pending', friendshipId: Number(rel.id), message: 'Đã gửi lời mời kết bạn trước đó.' });
@@ -170,9 +183,12 @@ router.post('/request', requireAuth, async (req, res) => {
     // Nếu đối tượng là Bot giả người thật -> tự động chấp nhận để người chơi mời vào phòng ngay
     const status = target.is_bot ? 'accepted' : 'pending';
     const [ins] = await pool.query(
-      'INSERT INTO friendships (user_id, friend_id, status) VALUES (?, ?, ?)',
+      'INSERT INTO friendships (requester_id, addressee_id, status) VALUES (?, ?, ?)',
       [uid, targetUserId, status],
     );
+    if (!target.is_bot) {
+      io?.to(`user:${targetUserId}`).emit('friend:updated', { type: 'request', fromUserId: uid });
+    }
 
     return res.status(201).json({
       ok: true,
@@ -200,19 +216,22 @@ router.post('/:friendshipId/respond', requireAuth, async (req, res) => {
     }
 
     const [rows] = await pool.query(
-      'SELECT * FROM friendships WHERE id = ? AND friend_id = ? LIMIT 1',
+      'SELECT * FROM friendships WHERE id = ? AND addressee_id = ? LIMIT 1',
       [friendshipId, uid],
     );
     const rel = rows[0];
     if (!rel) return res.status(404).json({ message: 'Không tìm thấy lời mời kết bạn.' });
 
+    const io = req.app.get('io');
     if (action === 'reject') {
       await pool.query('DELETE FROM friendships WHERE id = ?', [friendshipId]);
+      io?.to(`user:${rel.requester_id}`).emit('friend:updated', { type: 'rejected', fromUserId: uid });
       return res.json({ ok: true, status: 'rejected' });
     }
 
     const nextStatus = action === 'accept' ? 'accepted' : 'blocked';
     await pool.query('UPDATE friendships SET status = ? WHERE id = ?', [nextStatus, friendshipId]);
+    io?.to(`user:${rel.requester_id}`).emit('friend:updated', { type: nextStatus, fromUserId: uid });
     return res.json({ ok: true, friendshipId, status: nextStatus });
   } catch (err) {
     console.error('[FRIENDS RESPOND]', err);
@@ -228,9 +247,10 @@ router.delete('/:friendUserId', requireAuth, async (req, res) => {
     if (!otherId) return res.status(400).json({ message: 'Thiếu ID người dùng.' });
 
     await pool.query(
-      'DELETE FROM friendships WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)',
+      'DELETE FROM friendships WHERE (requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?)',
       [uid, otherId, otherId, uid],
     );
+    req.app.get('io')?.to(`user:${otherId}`).emit('friend:updated', { type: 'removed', fromUserId: uid });
     return res.json({ ok: true });
   } catch (err) {
     console.error('[FRIENDS DELETE]', err);

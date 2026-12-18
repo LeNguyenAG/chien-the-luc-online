@@ -8,6 +8,7 @@ let socket = null;
 const packetListeners = new Set();
 const startListeners = new Set();
 const matchFoundListeners = new Set();
+const friendListeners = new Set();
 
 function getSocketUrl() {
   const explicit = String(import.meta.env.VITE_SOCKET_URL || '').trim().replace(/\/+$/, '');
@@ -175,6 +176,18 @@ const state = reactive({
     socket.on('invite:error', ({ message } = {}) => {
       state.inviteNotice = message || 'Không thể gửi lời mời.';
     });
+
+    socket.on('friend:presence', (payload = {}) => {
+      for (const fn of friendListeners) {
+        try { fn('presence', payload); } catch { /* ignore */ }
+      }
+    });
+
+    socket.on('friend:updated', (payload = {}) => {
+      for (const fn of friendListeners) {
+        try { fn('updated', payload); } catch { /* ignore */ }
+      }
+    });
   },
 
   disconnect() {
@@ -203,6 +216,11 @@ const state = reactive({
   onMatchFound(fn) {
     matchFoundListeners.add(fn);
     return () => matchFoundListeners.delete(fn);
+  },
+
+  onFriendEvent(fn) {
+    friendListeners.add(fn);
+    return () => friendListeners.delete(fn);
   },
 
   createPkRoom(payload = {}) {

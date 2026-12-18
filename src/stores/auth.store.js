@@ -1,5 +1,6 @@
 import { reactive } from 'vue';
 import api, { AUTH_TOKEN_KEY, apiError } from '../api/axios.js';
+import { syncLocaleFromUser } from '../i18n/index.js';
 
 const USER_KEY = 'tts_auth_user_v1';
 
@@ -53,6 +54,7 @@ const state = reactive({
       else localStorage.removeItem(USER_KEY);
     } catch { /* ignore */ }
     applyRoleFlags(state, state.user);
+    if (state.user) syncLocaleFromUser(state.user);
   },
 
   async init() {
@@ -106,6 +108,22 @@ const state = reactive({
     const { data } = await api.get('/auth/me');
     state.persist(state.token, data.user);
     return data.user;
+  },
+
+  async updateProfile(payload) {
+    const { data } = await api.patch('/auth/profile', payload);
+    state.persist(state.token, data.user);
+    return data.user;
+  },
+
+  async forgotPassword(email) {
+    const { data } = await api.post('/auth/forgot-password', { email });
+    return data;
+  },
+
+  async resetPassword({ email, code, newPassword }) {
+    const { data } = await api.post('/auth/reset-password', { email, code, newPassword });
+    return data;
   },
 
   async setCityAi() {

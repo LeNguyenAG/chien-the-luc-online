@@ -25,6 +25,7 @@ import api, { apiError } from '../api/axios.js';
 import { useAuthStore } from '../stores/auth.store.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
 import RankBadge from '../components/icons/RankBadge.vue';
+import UserAvatar from '../components/UserAvatar.vue';
 
 const emit = defineEmits(['back', 'match-found']);
 
@@ -400,6 +401,7 @@ onBeforeUnmount(() => {
 
           <div class="pk-slots">
             <div v-for="p in mp.currentRoom.players" :key="p.userId" class="pk-slot filled">
+              <UserAvatar :src="p.avatarUrl" :name="p.displayName" :size="30" />
               <b>{{ p.displayName }}</b>
               <small>{{ p.userId === mp.currentRoom.hostUserId ? '👑 Chủ phòng' : 'Sẵn sàng' }}</small>
             </div>
@@ -464,6 +466,7 @@ onBeforeUnmount(() => {
           <div v-if="searchResults.length" class="friends-list search-mode">
             <div v-for="u in searchResults" :key="u.userId" class="friend-row">
               <i class="status-dot" :class="{ on: u.isOnline || u.isBot }" />
+              <UserAvatar :src="u.avatarUrl" :name="u.displayName" :size="30" :is-bot="u.isBot" />
               <RankBadge :tier="u.rankTier" :stars="u.rankStars" :size="32" :show-label="false" :show-stars="false" compact />
               <div class="f-info">
                 <b>{{ u.displayName }}</b>
@@ -488,6 +491,7 @@ onBeforeUnmount(() => {
             </div>
             <div v-for="f in friends" :key="f.userId" class="friend-row">
               <i class="status-dot" :class="{ on: f.isOnline || f.isBot }" :title="(f.isOnline || f.isBot) ? 'Đang Online' : 'Ngoại tuyến'" />
+              <UserAvatar :src="f.avatarUrl" :name="f.displayName" :size="32" :is-bot="f.isBot" />
               <RankBadge :tier="f.rankTier" :stars="f.rankStars" :size="34" :show-label="false" :show-stars="false" compact />
               <div class="f-info">
                 <b>{{ f.displayName }}</b>

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Gamepad2, Keyboard, Mouse, RotateCcw, X } from '@lucide/vue';
+import LanguageSwitcher from './LanguageSwitcher.vue';
 import {
   CONTROL_ACTIONS,
   CONTROL_PRESETS,
@@ -136,9 +137,12 @@ onBeforeUnmount(() => {
       <header class="ctrl-head">
         <div>
           <span class="eyebrow">3 Kiểu Điều Khiển &amp; Tùy Chỉnh Phím / Chuột Từng Thao Tác</span>
-          <h3><Gamepad2 :size="18" /> Cài Đặt Điều Khiển Chiến Thế Lực</h3>
+          <h3><Gamepad2 :size="18" /> Cài Đặt Điều Khiển Thao Lược Đài</h3>
         </div>
-        <button class="icon-btn" @click="$emit('close')"><X :size="16" /> Xong</button>
+        <div style="display:flex;align-items:center;gap:8px">
+          <LanguageSwitcher compact />
+          <button class="icon-btn" @click="$emit('close')"><X :size="16" /> Xong</button>
+        </div>
       </header>
 
       <!-- CHỌN NGƯỜI CHƠI P1 / P2 -->

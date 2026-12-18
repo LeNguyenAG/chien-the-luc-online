@@ -25,7 +25,9 @@ import { clearActiveMatchState, saveActiveMatchState } from '../utils/activeMatc
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
 import ConquestControlModal from './ConquestControlModal.vue';
 import DeployModal from './DeployModal.vue';
+import LanguageSwitcher from './LanguageSwitcher.vue';
 import SupplyModal from './SupplyModal.vue';
+import { t } from '../i18n/index.js';
 import { OutpostIcon, UnitIcon } from './icons/index.js';
 import {
   CONTROL_ACTIONS,
@@ -6541,10 +6543,10 @@ onBeforeUnmount(() => {
         </div>
         <button class="ctrl-btn gold" tabindex="-1" title="Toàn màn hình" @click="toggleFullscreen"><component :is="(isBrowserFullscreen || isPseudoFullscreen) ? Minimize2 : Maximize2" :size="13" /></button>
         <button class="ctrl-btn" tabindex="-1" :title="muted ? 'Bật âm thanh' : 'Tắt âm thanh'" @click="toggleMute"><component :is="muted ? VolumeX : Volume2" :size="13" /></button>
-        <button v-if="!isObserver && !matchEnded" class="ctrl-btn" tabindex="-1" :disabled="outgoingDrawPending" title="Đề nghị Nghị Hòa" @click="declareCeasefireDraw">🤝 Hòa</button>
-        <button v-if="!isObserver && !matchEnded" class="ctrl-btn danger" tabindex="-1" title="Đầu hàng (tính thua và thoát hẳn)" @click="surrenderFaction(primaryMobileFid || 'F1')">🏳️ Hàng</button>
+        <button v-if="!isObserver && !matchEnded" class="ctrl-btn" tabindex="-1" :disabled="outgoingDrawPending" :title="t('battle.drawTip')" @click="declareCeasefireDraw">🤝 {{ t('battle.drawBtn') }}</button>
+        <button v-if="!isObserver && !matchEnded" class="ctrl-btn danger" tabindex="-1" :title="t('battle.surrenderTip')" @click="surrenderFaction(primaryMobileFid || 'F1')">🏳️ {{ t('battle.surrenderBtn') }}</button>
         <button class="ctrl-btn" tabindex="-1" title="Thu gọn thanh HUD" @click="hudCollapsed = true; activeHudPopover = null"><EyeOff :size="13" /></button>
-        <button class="ctrl-btn" tabindex="-1" title="Quay về sảnh (trận vẫn được giữ lại để vào tiếp)" @click="handleExitToLobby">Về sảnh</button>
+        <button class="ctrl-btn" tabindex="-1" :title="t('battle.toLobbyTip')" @click="handleExitToLobby">{{ t('battle.toLobbyBtn') }}</button>
       </div>
     </header>
 
@@ -6862,8 +6864,9 @@ onBeforeUnmount(() => {
     <div v-if="showHelp" class="help-overlay" @click.self="showHelp = false">
       <div class="help-card">
         <header>
-          <h3>📖 Phím / Chuột / Cảm Ứng &amp; Luật Chiến Thế Lực</h3>
-          <div style="display:flex;gap:6px">
+          <h3>📖 Phím / Chuột / Cảm Ứng &amp; Luật Thao Lược Đài</h3>
+          <div style="display:flex;gap:6px;align-items:center">
+            <LanguageSwitcher compact />
             <button class="ctrl-btn gold" @click="showHelp = false; showControls = true"><Sliders :size="13" /> Đổi nút / Chọn Chuột</button>
             <button class="ctrl-btn" @click="showHelp = false"><X :size="14" /> Đóng</button>
           </div>

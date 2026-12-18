@@ -33,7 +33,11 @@ CREATE TABLE `users` (
   `username` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL,
   `email` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `display_name` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `avatar_url` mediumtext COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `preferred_language` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'vi',
   `password_hash` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `reset_code` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `reset_expires_at` datetime(3) DEFAULT NULL,
   `system_role` enum('ADMIN','KING','GOVERNOR','PLAYER') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PLAYER',
   `is_active` tinyint(1) NOT NULL DEFAULT '1',
   `is_bot` tinyint(1) NOT NULL DEFAULT '0',
@@ -64,17 +68,17 @@ CREATE TABLE `user_ranks` (
 
 CREATE TABLE `friendships` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `friend_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `requester_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `addressee_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
   `status` enum('pending','accepted','blocked') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
   `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `updated_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),
-  UNIQUE KEY `friendships_pair_key` (`user_id`,`friend_id`),
-  KEY `friendships_friend_status_idx` (`friend_id`,`status`),
-  KEY `friendships_user_status_idx` (`user_id`,`status`),
-  CONSTRAINT `friendships_user_fkey` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT `friendships_friend_fkey` FOREIGN KEY (`friend_id`) REFERENCES `users` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+  UNIQUE KEY `friendships_pair_key` (`requester_id`,`addressee_id`),
+  KEY `friendships_addressee_status_idx` (`addressee_id`,`status`),
+  KEY `friendships_requester_status_idx` (`requester_id`,`status`),
+  CONSTRAINT `friendships_requester_fkey` FOREIGN KEY (`requester_id`) REFERENCES `users` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `friendships_addressee_fkey` FOREIGN KEY (`addressee_id`) REFERENCES `users` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `rooms` (

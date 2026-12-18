@@ -2,10 +2,35 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import pool from '../config/db.js';
-import { requireAuth, serializeUser, signToken } from '../middleware/auth.middleware.js';
+import { findUserById, requireAuth, serializeUser, signToken } from '../middleware/auth.middleware.js';
+import { sendPasswordResetEmail } from '../services/mail.service.js';
+import { broadcastRoom, broadcastRooms } from '../services/room.service.js';
 
 const router = Router();
 const SALT_ROUNDS = 10;
+const MAX_AVATAR_BYTES = 500 * 1024; // <= 500KB
+
+function hashOtpCode(code) {
+  return crypto.createHash('sha256').update(String(code).trim()).digest('hex');
+}
+
+function validateAvatarInput(raw) {
+  if (raw === null || raw === '') return { ok: true, value: null };
+  if (typeof raw !== 'string') return { ok: false, message: 'Dữ liệu ảnh đại diện không hợp lệ.' };
+  const val = raw.trim();
+  if (!val) return { ok: true, value: null };
+
+  const byteLen = Buffer.byteLength(val, 'utf8');
+  if (byteLen > MAX_AVATAR_BYTES) {
+    return { ok: false, message: 'Ảnh đại diện vượt quá giới hạn 500KB. Vui lòng chọn ảnh nhỏ hơn.' };
+  }
+  const isDataUrl = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(val);
+  const isHttpUrl = /^https?:\/\/[^\s"'<>]{4,2000}$/i.test(val);
+  if (!isDataUrl && !isHttpUrl) {
+    return { ok: false, message: 'Ảnh đại diện phải là ảnh PNG/JPG/WebP/GIF hợp lệ hoặc URL https.' };
+  }
+  return { ok: true, value: val };
+}
 
 router.post('/register', async (req, res) => {
   try {
@@ -57,12 +82,9 @@ router.post('/register', async (req, res) => {
       [id, rawUsername, email, displayName, passwordHash, systemRole],
     );
 
-    const [rows] = await pool.query(
-      'SELECT id, username, email, display_name, system_role, is_active, created_at, last_login_at FROM users WHERE id = ? LIMIT 1',
-      [id],
-    );
-    const user = serializeUser(rows[0]);
-    const token = signToken(rows[0]);
+    const row = await findUserById(id);
+    const user = serializeUser(row);
+    const token = signToken(row);
 
     return res.status(201).json({ token, user });
   } catch (err) {
@@ -111,6 +133,170 @@ router.post('/login', async (req, res) => {
 
 router.get('/me', requireAuth, async (req, res) => {
   return res.json({ user: req.user });
+});
+
+async function handleUpdateProfile(req, res) {
+  try {
+    const uid = req.user.id;
+    const body = req.body || {};
+    const updates = [];
+    const params = [];
+
+    if (body.avatarUrl !== undefined || body.avatar_url !== undefined) {
+      const check = validateAvatarInput(body.avatarUrl ?? body.avatar_url);
+      if (!check.ok) return res.status(400).json({ message: check.message });
+      updates.push('avatar_url = ?');
+      params.push(check.value);
+    }
+
+    if (body.displayName !== undefined) {
+      const cleanName = String(body.displayName || '').trim().slice(0, 80);
+      if (!cleanName) return res.status(400).json({ message: 'Tên hiển thị không được để trống.' });
+      updates.push('display_name = ?');
+      params.push(cleanName);
+    }
+
+    if (body.email !== undefined) {
+      const cleanEmail = String(body.email || '').trim().toLowerCase() || null;
+      if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(400).json({ message: 'Địa chỉ email không hợp lệ.' });
+      }
+      if (cleanEmail) {
+        const [dup] = await pool.query('SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1', [cleanEmail, uid]);
+        if (dup.length) return res.status(409).json({ message: 'Email này đã được sử dụng bởi tài khoản khác.' });
+      }
+      updates.push('email = ?');
+      params.push(cleanEmail);
+    }
+
+    if (body.preferredLanguage !== undefined) {
+      const lang = ['vi', 'en'].includes(String(body.preferredLanguage).toLowerCase())
+        ? String(body.preferredLanguage).toLowerCase()
+        : 'vi';
+      updates.push('preferred_language = ?');
+      params.push(lang);
+    }
+
+    if (updates.length) {
+      await pool.query(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, [...params, uid]);
+    }
+
+    const updated = await findUserById(uid);
+    const io = req.app.get('io');
+    if (io && updates.length) {
+      const [rpRows] = await pool.query('SELECT room_id FROM room_players WHERE user_id = ?', [uid]);
+      for (const rp of rpRows) {
+        broadcastRoom(io, rp.room_id).catch(() => {});
+      }
+      if (rpRows.length) broadcastRooms(io).catch(() => {});
+    }
+
+    return res.json({ user: serializeUser(updated), message: 'Đã cập nhật hồ sơ thành công.' });
+  } catch (err) {
+    console.error('[AUTH PROFILE UPDATE]', err);
+    return res.status(500).json({ message: 'Không thể cập nhật hồ sơ lúc này.' });
+  }
+}
+
+router.patch('/profile', requireAuth, handleUpdateProfile);
+router.put('/avatar', requireAuth, handleUpdateProfile);
+
+// POST /api/auth/forgot-password — Gửi mã OTP 6 số (hạn 10 phút) kèm nhắc tên đăng nhập
+router.post('/forgot-password', async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ message: 'Vui lòng nhập địa chỉ email hợp lệ.' });
+    }
+
+    const [rows] = await pool.query(
+      'SELECT id, username, display_name, email, is_active, is_bot FROM users WHERE email = ? LIMIT 1',
+      [email],
+    );
+    const user = rows[0];
+    if (!user || !user.is_active || user.is_bot) {
+      return res.status(404).json({ message: 'Không tìm thấy tài khoản nào đăng ký với email này.' });
+    }
+
+    const otpCode = String(crypto.randomInt(100000, 1000000));
+    const codeHash = hashOtpCode(otpCode);
+
+    await pool.query(
+      'UPDATE users SET reset_code = ?, reset_expires_at = DATE_ADD(NOW(3), INTERVAL 10 MINUTE) WHERE id = ?',
+      [codeHash, user.id],
+    );
+
+    const mailRes = await sendPasswordResetEmail({
+      to: email,
+      username: user.username,
+      displayName: user.display_name,
+      code: otpCode,
+    });
+
+    return res.json({
+      ok: true,
+      delivery: mailRes.sent ? 'smtp' : 'console',
+      message: mailRes.sent
+        ? 'Đã gửi mã OTP 6 số (kèm tên đăng nhập) tới email của bạn. Mã có hiệu lực 10 phút.'
+        : 'Mã OTP 6 số đã được tạo (chưa cấu hình SMTP nên mã được in trong Console Backend).',
+    });
+  } catch (err) {
+    console.error('[AUTH FORGOT PASSWORD]', err);
+    return res.status(500).json({ message: 'Không thể gửi mã khôi phục lúc này.' });
+  }
+});
+
+// POST /api/auth/reset-password — Xác nhận email + OTP 6 số + đặt mật khẩu mới
+router.post('/reset-password', async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const newPassword = String(req.body?.newPassword || req.body?.password || '');
+
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ message: 'Địa chỉ email không hợp lệ.' });
+    }
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).json({ message: 'Mã xác nhận OTP phải gồm đúng 6 chữ số.' });
+    }
+    if (newPassword.length < 6 || newPassword.length > 100) {
+      return res.status(400).json({ message: 'Mật khẩu mới phải từ 6 ký tự trở lên.' });
+    }
+
+    const [rows] = await pool.query(
+      `SELECT id, username, reset_code
+       FROM users
+       WHERE email = ? AND is_active = 1 AND is_bot = 0
+         AND reset_code IS NOT NULL AND reset_expires_at > NOW(3)
+       LIMIT 1`,
+      [email],
+    );
+    const user = rows[0];
+    if (!user) {
+      return res.status(400).json({ message: 'Mã OTP không hợp lệ hoặc đã hết hạn (10 phút).' });
+    }
+
+    const expectedBuf = Buffer.from(String(user.reset_code), 'utf8');
+    const actualBuf = Buffer.from(hashOtpCode(code), 'utf8');
+    if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) {
+      return res.status(400).json({ message: 'Mã OTP không chính xác. Vui lòng kiểm tra lại.' });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+    await pool.query(
+      'UPDATE users SET password_hash = ?, reset_code = NULL, reset_expires_at = NULL WHERE id = ?',
+      [passwordHash, user.id],
+    );
+
+    return res.json({
+      ok: true,
+      username: user.username,
+      message: `Đặt lại mật khẩu thành công cho tài khoản @${user.username}! Bạn có thể đăng nhập ngay.`,
+    });
+  } catch (err) {
+    console.error('[AUTH RESET PASSWORD]', err);
+    return res.status(500).json({ message: 'Không thể đặt lại mật khẩu lúc này.' });
+  }
 });
 
 export default router;

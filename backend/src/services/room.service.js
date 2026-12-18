@@ -23,7 +23,7 @@ export async function listOpenRooms() {
     `
     SELECT
       rp.room_id, rp.user_id, rp.slot_index, rp.region_code, rp.team_id, rp.is_ready, rp.joined_at,
-      u.username, u.display_name, u.system_role
+      u.username, u.display_name, u.avatar_url, u.system_role
     FROM room_players rp
     JOIN users u ON u.id = rp.user_id
     WHERE rp.room_id IN (${placeholders})
@@ -39,6 +39,7 @@ export async function listOpenRooms() {
       userId: p.user_id,
       username: p.username,
       displayName: p.display_name,
+      avatarUrl: p.avatar_url || null,
       systemRole: p.system_role,
       slotIndex: Number(p.slot_index),
       regionCode: p.region_code,
@@ -89,7 +90,7 @@ export async function getRoomById(roomId) {
     `
     SELECT
       rp.room_id, rp.user_id, rp.slot_index, rp.region_code, rp.team_id, rp.is_ready, rp.joined_at,
-      u.username, u.display_name, u.system_role
+      u.username, u.display_name, u.avatar_url, u.system_role
     FROM room_players rp
     JOIN users u ON u.id = rp.user_id
     WHERE rp.room_id = ?
@@ -113,6 +114,7 @@ export async function getRoomById(roomId) {
       userId: p.user_id,
       username: p.username,
       displayName: p.display_name,
+      avatarUrl: p.avatar_url || null,
       systemRole: p.system_role,
       slotIndex: Number(p.slot_index),
       regionCode: p.region_code,

@@ -3,6 +3,7 @@ import { onMounted, ref, watch } from 'vue';
 import { ArrowLeft, Flag, LogOut, Play, Users } from '@lucide/vue';
 import api from './api/axios.js';
 import { clearActiveMatchState, loadActiveMatchState } from './utils/activeMatchStorage.js';
+import { t } from './i18n/index.js';
 import { useAuthStore } from './stores/auth.store.js';
 import { useMultiplayerStore } from './stores/multiplayer.store.js';
 import AuthView from './views/AuthView.vue';
@@ -64,7 +65,7 @@ function handleResumeMatch() {
 async function handleSurrenderResume() {
   const sess = pendingResume.value;
   if (!sess || surrenderingResume.value) return;
-  if (!window.confirm(`Bạn chắc chắn muốn ĐẦU HÀNG trận "${sess.title || 'đang dở'}"? Trận sẽ bị tính thua và lưu vào lịch sử đấu.`)) return;
+  if (!window.confirm(t('reconnect.confirmSurrender', { title: sess.title || t('reconnect.defaultMatch') }))) return;
   surrenderingResume.value = true;
   try {
     if (sess.fromServer || sess.roomId) {
@@ -164,19 +165,19 @@ onMounted(() => {
       <div class="rb-info">
         <span class="rb-dot" />
         <div>
-          <b>Bạn đang có trận đấu chưa kết thúc</b>
+          <b>{{ t('reconnect.title') }}</b>
           <small>
-            {{ pendingResume.title || 'Trận Chiến Thế Lực' }} ·
-            Đã đấu {{ formatResumeElapsed(pendingResume.elapsed || pendingResume.snapshot?.elapsed || 0) }}
+            {{ pendingResume.title || t('reconnect.defaultMatch') }} ·
+            {{ t('reconnect.elapsed', { time: formatResumeElapsed(pendingResume.elapsed || pendingResume.snapshot?.elapsed || 0) }) }}
           </small>
         </div>
       </div>
       <div class="rb-actions">
         <button type="button" class="button rb-resume-btn" :disabled="surrenderingResume" @click="handleResumeMatch">
-          <Play :size="15" /> Vào lại trận
+          <Play :size="15" /> {{ t('reconnect.resume') }}
         </button>
         <button type="button" class="button button-danger" :disabled="surrenderingResume" @click="handleSurrenderResume">
-          <Flag :size="14" /> {{ surrenderingResume ? 'Đang xử lý...' : 'Đầu hàng' }}
+          <Flag :size="14" /> {{ surrenderingResume ? t('reconnect.processing') : t('reconnect.surrender') }}
         </button>
       </div>
     </div>
@@ -192,7 +193,7 @@ onMounted(() => {
     <template v-else>
       <div class="game-topbar">
         <button class="button button-secondary" @click="handleOpenLobby">
-          <ArrowLeft :size="15" /> Quay lại Sảnh Chờ
+          <ArrowLeft :size="15" /> {{ t('common.backToLobby') }}
         </button>
 
         <div v-if="activeRoom" class="active-room-pill">
@@ -206,7 +207,7 @@ onMounted(() => {
         <div class="game-topbar-right">
           <span class="user-tag">{{ auth.user?.displayName }} (@{{ auth.user?.username }})</span>
           <button class="button button-ghost" @click="handleLogout">
-            <LogOut :size="15" /> Đăng xuất
+            <LogOut :size="15" /> {{ t('common.logout') }}
           </button>
         </div>
       </div>

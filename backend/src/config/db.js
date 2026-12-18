@@ -74,7 +74,11 @@ export async function initDatabase() {
         \`username\` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL,
         \`email\` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
         \`display_name\` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`avatar_url\` mediumtext COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`preferred_language\` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'vi',
         \`password_hash\` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`reset_code\` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`reset_expires_at\` datetime(3) DEFAULT NULL,
         \`system_role\` enum('ADMIN','KING','GOVERNOR','PLAYER') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PLAYER',
         \`is_active\` tinyint(1) NOT NULL DEFAULT '1',
         \`created_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -241,21 +245,27 @@ export async function initDatabase() {
     await conn.query(`
       CREATE TABLE IF NOT EXISTS \`friendships\` (
         \`id\` bigint unsigned NOT NULL AUTO_INCREMENT,
-        \`user_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
-        \`friend_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`requester_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`addressee_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
         \`status\` enum('pending','accepted','blocked') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
         \`created_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
         \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
         PRIMARY KEY (\`id\`),
-        UNIQUE KEY \`friendships_pair_key\` (\`user_id\`,\`friend_id\`),
-        KEY \`friendships_friend_status_idx\` (\`friend_id\`,\`status\`),
-        KEY \`friendships_user_status_idx\` (\`user_id\`,\`status\`),
-        CONSTRAINT \`friendships_user_fkey\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE,
-        CONSTRAINT \`friendships_friend_fkey\` FOREIGN KEY (\`friend_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
+        UNIQUE KEY \`friendships_pair_key\` (\`requester_id\`,\`addressee_id\`),
+        KEY \`friendships_addressee_status_idx\` (\`addressee_id\`,\`status\`),
+        KEY \`friendships_requester_status_idx\` (\`requester_id\`,\`status\`),
+        CONSTRAINT \`friendships_requester_fkey\` FOREIGN KEY (\`requester_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE,
+        CONSTRAINT \`friendships_addressee_fkey\` FOREIGN KEY (\`addressee_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
 
     // Tự nâng cấp cột cho DB cũ đã tạo trước đó (idempotent)
+    await ensureColumn(conn, 'users', 'email', 'varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL');
+    await conn.query('ALTER TABLE `users` ADD UNIQUE KEY `users_email_key` (`email`)').catch(() => {});
+    await ensureColumn(conn, 'users', 'avatar_url', 'mediumtext COLLATE utf8mb4_unicode_ci DEFAULT NULL');
+    await ensureColumn(conn, 'users', 'preferred_language', "varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'vi'");
+    await ensureColumn(conn, 'users', 'reset_code', 'varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL');
+    await ensureColumn(conn, 'users', 'reset_expires_at', 'datetime(3) DEFAULT NULL');
     await ensureColumn(conn, 'users', 'is_bot', "tinyint(1) NOT NULL DEFAULT '0'");
     await ensureColumn(conn, 'users', 'is_online', "tinyint(1) NOT NULL DEFAULT '0'");
     await ensureColumn(conn, 'users', 'last_seen', 'datetime(3) DEFAULT NULL');
@@ -270,6 +280,19 @@ export async function initDatabase() {
     await conn.query(
       "ALTER TABLE `match_history` MODIFY COLUMN `result` enum('win','lose','draw') COLLATE utf8mb4_unicode_ci NOT NULL",
     ).catch(() => {});
+
+    // Đồng bộ tên cột friendships cũ (user_id/friend_id -> requester_id/addressee_id) nếu DB đã tạo từ trước
+    const [oldFriendCols] = await conn.query(
+      `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'friendships' AND COLUMN_NAME IN ('user_id','friend_id','requester_id','addressee_id')`,
+    );
+    const fColSet = new Set(oldFriendCols.map((c) => c.COLUMN_NAME));
+    if (fColSet.has('user_id') && !fColSet.has('requester_id')) {
+      await conn.query('ALTER TABLE `friendships` CHANGE COLUMN `user_id` `requester_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL').catch(() => {});
+    }
+    if (fColSet.has('friend_id') && !fColSet.has('addressee_id')) {
+      await conn.query('ALTER TABLE `friendships` CHANGE COLUMN `friend_id` `addressee_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL').catch(() => {});
+    }
   } finally {
     conn.release();
   }

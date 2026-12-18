@@ -25,9 +25,14 @@ import {
 } from '@lucide/vue';
 import { useAuthStore } from '../stores/auth.store.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
-import { apiError } from '../api/axios.js';
+import api, { apiError } from '../api/axios.js';
+import { t } from '../i18n/index.js';
 import CampaignMap from '../components/CampaignMap.vue';
+import LanguageSwitcher from '../components/LanguageSwitcher.vue';
+import ProfileModal from '../components/ProfileModal.vue';
+import UserAvatar from '../components/UserAvatar.vue';
 import ArmyUpgradeView from './ArmyUpgradeView.vue';
+import FriendsView from './FriendsView.vue';
 import HistoryView from './HistoryView.vue';
 import RankedLobbyView from './RankedLobbyView.vue';
 
@@ -53,7 +58,9 @@ const emit = defineEmits(['enter-game', 'enter-room-game', 'start-campaign', 'lo
 const auth = useAuthStore();
 const mp = useMultiplayerStore();
 
-const lobbyTab = ref('CAMPAIGN'); // 'CAMPAIGN' | 'RANKED' | 'ARMY' | 'HISTORY' | 'ROOMS'
+const lobbyTab = ref('CAMPAIGN'); // 'CAMPAIGN' | 'RANKED' | 'ARMY' | 'HISTORY' | 'FRIENDS' | 'ROOMS'
+const showProfileModal = ref(false);
+const pendingFriendCount = ref(0);
 
 const loadingRooms = ref(false);
 const error = ref('');
@@ -84,6 +91,14 @@ const allReady = computed(() => {
 });
 
 let unsubStart = null;
+let unsubFriend = null;
+
+async function refreshPendingFriends() {
+  try {
+    const { data } = await api.get('/friends');
+    pendingFriendCount.value = (data.incomingRequests || []).length;
+  } catch { /* ignore */ }
+}
 
 async function refreshRooms() {
   loadingRooms.value = true;
@@ -91,7 +106,7 @@ async function refreshRooms() {
   try {
     await mp.fetchRooms();
   } catch (err) {
-    error.value = apiError(err, 'Không thể tải danh sách phòng.');
+    error.value = apiError(err, t('lobby.errLoadRooms'));
   } finally {
     loadingRooms.value = false;
   }
@@ -117,9 +132,9 @@ async function handleCreateRoom() {
       maxPlayers: Number(newRoomMaxPlayers.value) || 4,
     });
     showCreateModal.value = false;
-    notice.value = 'Đã lập phòng mới thành công!';
+    notice.value = t('lobby.msgCreated');
   } catch (err) {
-    error.value = apiError(err, 'Không thể tạo phòng.');
+    error.value = apiError(err, t('lobby.errCreateRoom'));
   } finally {
     creating.value = false;
   }
@@ -145,7 +160,7 @@ async function executeJoin(roomId, password) {
     joinTargetRoom.value = null;
     joinPassword.value = '';
   } catch (err) {
-    error.value = apiError(err, 'Không thể tham gia phòng.');
+    error.value = apiError(err, t('lobby.errJoinRoom'));
   } finally {
     joining.value = false;
   }
@@ -155,20 +170,20 @@ async function handleLeaveRoom() {
   error.value = '';
   try {
     await mp.leaveRoom();
-    notice.value = 'Đã rời khỏi phòng.';
+    notice.value = t('lobby.msgLeft');
   } catch (err) {
-    error.value = apiError(err, 'Không thể rời phòng.');
+    error.value = apiError(err, t('lobby.errLeaveRoom'));
   }
 }
 
 async function handleDeleteRoom() {
-  if (!window.confirm('Bạn có chắc muốn giải tán phòng này không?')) return;
+  if (!window.confirm(t('lobby.confirmDisband'))) return;
   error.value = '';
   try {
     await mp.deleteRoom();
-    notice.value = 'Đã giải tán phòng.';
+    notice.value = t('lobby.msgDeleted');
   } catch (err) {
-    error.value = apiError(err, 'Không thể giải tán phòng.');
+    error.value = apiError(err, t('lobby.errDeleteRoom'));
   }
 }
 
@@ -184,9 +199,9 @@ function handleStartRoom() {
 }
 
 function statusLabel(status) {
-  if (status === 'WAITING') return 'Đang chờ';
-  if (status === 'PLAYING') return 'Đang giao chiến';
-  return 'Đã kết thúc';
+  if (status === 'WAITING') return t('lobby.statusWaiting');
+  if (status === 'PLAYING') return t('lobby.statusPlaying');
+  return t('lobby.statusFinished');
 }
 
 function formatTime(iso) {
@@ -200,13 +215,18 @@ function formatTime(iso) {
 onMounted(() => {
   mp.connect();
   refreshRooms();
+  refreshPendingFriends();
   unsubStart = mp.onRoomStarted((room) => {
     emit('enter-room-game', room || mp.currentRoom);
+  });
+  unsubFriend = mp.onFriendEvent((type) => {
+    if (type === 'updated') refreshPendingFriends();
   });
 });
 
 onBeforeUnmount(() => {
   if (unsubStart) unsubStart();
+  if (unsubFriend) unsubFriend();
 });
 </script>
 
@@ -214,38 +234,42 @@ onBeforeUnmount(() => {
   <div class="lobby-wrap">
     <header class="lobby-topbar panel">
       <div class="lobby-brand">
-        <span class="brand-seal">漢</span>
+        <img src="/assets/Thaoluocdai.png" alt="Thao Lược Đài" class="brand-logo-img" />
         <div>
-          <strong>CHIẾN THẾ LỰC</strong>
-          <small>Sảnh Chờ &amp; Điều Binh Trực Tuyến</small>
+          <strong>{{ t('brand.name') }}</strong>
+          <small>{{ t('brand.lobbySub') }}</small>
         </div>
       </div>
 
       <div class="lobby-user-bar">
+        <LanguageSwitcher compact />
         <span class="conn-pill" :class="{ online: mp.connected }">
           <Wifi v-if="mp.connected" :size="14" />
           <WifiOff v-else :size="14" />
-          {{ mp.connected ? 'Realtime đã kết nối' : 'Đang kết nối...' }}
+          {{ mp.connected ? t('lobby.realtimeOn') : t('lobby.realtimeOff') }}
         </span>
 
-        <div class="user-chip">
-          <Crown v-if="auth.isHighAuthority" :size="15" class="gold-icon" />
+        <button type="button" class="user-chip clickable" :title="t('lobby.profileTooltip')" @click="showProfileModal = true">
+          <UserAvatar :src="auth.user?.avatarUrl" :name="auth.user?.displayName || auth.user?.username" :size="36" />
           <div>
-            <b>{{ auth.user?.displayName }}</b>
-            <small>@{{ auth.user?.username }} · {{ auth.user?.systemRole }}</small>
+            <b>
+              {{ auth.user?.displayName }}
+              <Crown v-if="auth.isHighAuthority" :size="13" class="gold-icon" />
+            </b>
+            <small>@{{ auth.user?.username }} · {{ t('common.profile') }}</small>
           </div>
-        </div>
+        </button>
 
         <button type="button" class="button ranked-cta-btn" @click="lobbyTab = 'RANKED'">
-          <Flame :size="16" /> Đấu Rank
+          <Flame :size="16" /> {{ t('lobby.ctaRanked') }}
         </button>
 
         <button class="button button-secondary" @click="emit('enter-game')">
-          <Swords :size="16" /> Chơi Chiến Dịch Tự Do
+          <Swords :size="16" /> {{ t('lobby.ctaSolo') }}
         </button>
 
-        <button class="button button-ghost" title="Đăng xuất" @click="emit('logout')">
-          <LogOut :size="16" /> Đăng xuất
+        <button class="button button-ghost" :title="t('common.logout')" @click="emit('logout')">
+          <LogOut :size="16" /> {{ t('common.logout') }}
         </button>
       </div>
     </header>
@@ -259,18 +283,18 @@ onBeforeUnmount(() => {
         <header class="room-header">
           <div>
             <div class="room-badges">
-              <span class="badge-code">MÃ PHÒNG: {{ mp.currentRoom.code }}</span>
+              <span class="badge-code">{{ t('lobby.roomCode', { code: mp.currentRoom.code }) }}</span>
               <span class="badge-type" :class="{ private: mp.currentRoom.isPrivate }">
                 <Lock v-if="mp.currentRoom.isPrivate" :size="12" />
                 <Globe v-else :size="12" />
-                {{ mp.currentRoom.isPrivate ? 'Riêng tư' : 'Công khai' }}
+                {{ mp.currentRoom.isPrivate ? t('lobby.privateRoom') : t('lobby.publicRoom') }}
               </span>
               <span class="badge-status">{{ statusLabel(mp.currentRoom.status) }}</span>
             </div>
             <h2>{{ mp.currentRoom.name }}</h2>
             <p class="muted">
-              Chủ phòng: <b>{{ mp.currentRoom.hostDisplayName }}</b> ·
-              Người chơi: <b>{{ mp.currentRoom.playerCount }}/{{ mp.currentRoom.maxPlayers }}</b>
+              {{ t('lobby.hostLabel') }} <b>{{ mp.currentRoom.hostDisplayName }}</b> ·
+              {{ t('lobby.playersLabel') }} <b>{{ mp.currentRoom.playerCount }}/{{ mp.currentRoom.maxPlayers }}</b>
             </p>
           </div>
 
@@ -281,7 +305,7 @@ onBeforeUnmount(() => {
               :disabled="!allReady && mp.currentRoom.playerCount > 1"
               @click="handleStartRoom"
             >
-              <Play :size="16" /> Bắt đầu trận chiến
+              <Play :size="16" /> {{ t('lobby.startBattle') }}
             </button>
             <button
               v-else
@@ -291,14 +315,14 @@ onBeforeUnmount(() => {
             >
               <CheckCircle2 v-if="myPlayer?.isReady" :size="16" />
               <Circle v-else :size="16" />
-              {{ myPlayer?.isReady ? 'Đã sẵn sàng (Hủy)' : 'Sẵn sàng' }}
+              {{ myPlayer?.isReady ? t('lobby.unready') : t('lobby.ready') }}
             </button>
 
             <button v-if="isHost" class="button button-danger" @click="handleDeleteRoom">
-              <Trash2 :size="15" /> Giải tán
+              <Trash2 :size="15" /> {{ t('lobby.disband') }}
             </button>
             <button class="button button-ghost" @click="handleLeaveRoom">
-              Rời phòng
+              {{ t('lobby.leaveRoom') }}
             </button>
           </div>
         </header>
@@ -312,6 +336,7 @@ onBeforeUnmount(() => {
           >
             <div class="player-head">
               <span class="slot-num">#{{ p.slotIndex + 1 }}</span>
+              <UserAvatar :src="p.avatarUrl" :name="p.displayName || p.username" :size="34" />
               <div class="player-info">
                 <b>
                   {{ p.displayName }}
@@ -378,19 +403,23 @@ onBeforeUnmount(() => {
     <template v-else>
       <nav class="lobby-tabs panel">
         <button type="button" :class="{ active: lobbyTab === 'CAMPAIGN' }" @click="lobbyTab = 'CAMPAIGN'">
-          <MapIcon :size="16" /> Bản Đồ Chiến Dịch (Cốt Truyện)
+          <MapIcon :size="16" /> {{ t('lobby.tabCampaign') }}
         </button>
         <button type="button" class="ranked-nav-btn" :class="{ active: lobbyTab === 'RANKED' }" @click="lobbyTab = 'RANKED'">
-          <Flame :size="16" /> Đấu Rank
+          <Flame :size="16" /> {{ t('lobby.tabRanked') }}
         </button>
         <button type="button" :class="{ active: lobbyTab === 'ARMY' }" @click="lobbyTab = 'ARMY'">
-          <Shield :size="16" /> Quân Doanh
+          <Shield :size="16" /> {{ t('lobby.tabArmy') }}
         </button>
         <button type="button" :class="{ active: lobbyTab === 'HISTORY' }" @click="lobbyTab = 'HISTORY'">
-          <Trophy :size="16" /> Lịch Sử &amp; Xếp Hạng
+          <Trophy :size="16" /> {{ t('lobby.tabHistory') }}
+        </button>
+        <button type="button" :class="{ active: lobbyTab === 'FRIENDS' }" @click="lobbyTab = 'FRIENDS'">
+          <Users :size="16" /> {{ t('lobby.tabFriends') }}
+          <span v-if="pendingFriendCount > 0" class="tab-badge">{{ pendingFriendCount }}</span>
         </button>
         <button type="button" :class="{ active: lobbyTab === 'ROOMS' }" @click="lobbyTab = 'ROOMS'">
-          <Users :size="16" /> Phòng Đấu Online ({{ mp.rooms.length }})
+          <Users :size="16" /> {{ t('lobby.tabRooms', { count: mp.rooms.length }) }}
         </button>
       </nav>
 
@@ -415,30 +444,36 @@ onBeforeUnmount(() => {
         @back="lobbyTab = 'CAMPAIGN'"
       />
 
+      <FriendsView
+        v-else-if="lobbyTab === 'FRIENDS'"
+        @back="lobbyTab = 'CAMPAIGN'"
+        @pending-count="(n) => { pendingFriendCount = n; }"
+      />
+
       <!-- DANH SÁCH PHÒNG ĐANG MỞ -->
       <section v-else class="panel lobby-list-panel">
       <header class="list-header">
         <div>
-          <span class="eyebrow">Đồng bộ thời gian thực · Socket.IO</span>
-          <h2>Danh sách phòng đang mở ({{ mp.rooms.length }})</h2>
-          <p class="muted">Tham gia phòng công khai, nhập mật khẩu vào phòng riêng tư hoặc tự lập phòng mới.</p>
+          <span class="eyebrow">{{ t('lobby.roomsEyebrow') }}</span>
+          <h2>{{ t('lobby.roomsTitle', { count: mp.rooms.length }) }}</h2>
+          <p class="muted">{{ t('lobby.roomsDesc') }}</p>
         </div>
         <div class="list-actions">
           <button class="button button-secondary" :disabled="loadingRooms" @click="refreshRooms">
-            <RefreshCw :size="15" :class="{ spin: loadingRooms }" /> Làm mới
+            <RefreshCw :size="15" :class="{ spin: loadingRooms }" /> {{ t('common.refresh') }}
           </button>
           <button class="button button-primary" @click="openCreateModal">
-            <Plus :size="16" /> Tạo phòng mới
+            <Plus :size="16" /> {{ t('lobby.createRoom') }}
           </button>
         </div>
       </header>
 
       <div v-if="!mp.rooms.length" class="empty-rooms">
         <Swords :size="40" />
-        <h3>Hiện chưa có phòng nào đang mở</h3>
-        <p class="muted">Hãy bấm <b>Tạo phòng mới</b> để chiêu mộ Thái Thú hoặc vào <b>Chơi Chiến Dịch Tự Do</b>.</p>
+        <h3>{{ t('lobby.emptyRoomsTitle') }}</h3>
+        <p class="muted">{{ t('lobby.emptyRoomsDesc') }}</p>
         <button class="button button-primary" @click="openCreateModal">
-          <Plus :size="16" /> Tạo phòng đầu tiên
+          <Plus :size="16" /> {{ t('lobby.createFirstRoom') }}
         </button>
       </div>
 
@@ -482,53 +517,53 @@ onBeforeUnmount(() => {
       <div class="modal-box panel">
         <header>
           <div>
-            <span class="eyebrow">Khởi tạo chiến trường</span>
-            <h3>Tạo phòng mới</h3>
+            <span class="eyebrow">{{ t('lobby.createEyebrow') }}</span>
+            <h3>{{ t('lobby.createRoom') }}</h3>
           </div>
           <button class="icon-button" @click="showCreateModal = false"><X :size="18" /></button>
         </header>
 
         <form @submit.prevent="handleCreateRoom">
           <label class="field">
-            <span>Tên phòng *</span>
-            <input v-model="newRoomName" type="text" maxlength="120" required placeholder="Nhập tên phòng..." />
+            <span>{{ t('lobby.roomNameLabel') }}</span>
+            <input v-model="newRoomName" type="text" maxlength="120" required :placeholder="t('lobby.roomNamePh')" />
           </label>
 
           <label class="field">
-            <span>Số người chơi tối đa</span>
+            <span>{{ t('lobby.maxPlayersLabel') }}</span>
             <select v-model="newRoomMaxPlayers">
-              <option :value="2">2 người chơi</option>
-              <option :value="3">3 người chơi</option>
-              <option :value="4">4 người chơi</option>
-              <option :value="5">5 người chơi</option>
-              <option :value="6">6 người chơi</option>
+              <option :value="2">{{ t('lobby.nPlayers', { n: 2 }) }}</option>
+              <option :value="3">{{ t('lobby.nPlayers', { n: 3 }) }}</option>
+              <option :value="4">{{ t('lobby.nPlayers', { n: 4 }) }}</option>
+              <option :value="5">{{ t('lobby.nPlayers', { n: 5 }) }}</option>
+              <option :value="6">{{ t('lobby.nPlayers', { n: 6 }) }}</option>
             </select>
           </label>
 
           <div class="privacy-toggle">
             <button type="button" :class="{ active: !newRoomPrivate }" @click="newRoomPrivate = false">
-              <Globe :size="16" /> Công khai (Không mật khẩu)
+              <Globe :size="16" /> {{ t('lobby.publicLong') }}
             </button>
             <button type="button" :class="{ active: newRoomPrivate }" @click="newRoomPrivate = true">
-              <Lock :size="16" /> Riêng tư (Đặt mật khẩu)
+              <Lock :size="16" /> {{ t('lobby.privateLong') }}
             </button>
           </div>
 
           <label v-if="newRoomPrivate" class="field">
-            <span>Mật khẩu phòng *</span>
+            <span>{{ t('lobby.roomPassLabel') }}</span>
             <input
               v-model="newRoomPassword"
               type="password"
               required
               minlength="3"
-              placeholder="Tối thiểu 3 ký tự (được mã hóa khi lưu)"
+              :placeholder="t('lobby.roomPassPh')"
             />
           </label>
 
           <div class="modal-foot">
-            <button type="button" class="button button-ghost" @click="showCreateModal = false">Hủy</button>
+            <button type="button" class="button button-ghost" @click="showCreateModal = false">{{ t('common.cancel') }}</button>
             <button type="submit" class="button button-primary" :disabled="creating">
-              {{ creating ? 'Đang tạo...' : 'Xác nhận tạo phòng' }}
+              {{ creating ? t('lobby.creating') : t('lobby.confirmCreate') }}
             </button>
           </div>
         </form>
@@ -567,6 +602,7 @@ onBeforeUnmount(() => {
         </form>
       </div>
     </div>
+    <ProfileModal v-if="showProfileModal" @close="showProfileModal = false" />
   </div>
 </template>
 
@@ -595,7 +631,7 @@ onBeforeUnmount(() => {
 
 .lobby-brand strong {
   display: block;
-  font: 700 18px Georgia, serif;
+  font: 700 20px var(--font-display);
   color: var(--gold-light);
   letter-spacing: 0.06em;
 }
@@ -633,11 +669,20 @@ onBeforeUnmount(() => {
 .user-chip {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
+  gap: 9px;
+  padding: 5px 12px 5px 7px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.03);
+  text-align: left;
+}
+.user-chip.clickable {
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+.user-chip.clickable:hover {
+  border-color: var(--line-strong);
+  background: rgba(216, 174, 98, 0.1);
 }
 
 .user-chip b {
@@ -693,6 +738,18 @@ onBeforeUnmount(() => {
   color: var(--gold-light);
   border-color: var(--line-strong);
   background: rgba(216, 174, 98, 0.14);
+}
+.tab-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-grid;
+  place-items: center;
 }
 
 .ranked-cta-btn {

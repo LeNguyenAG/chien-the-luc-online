@@ -21,6 +21,7 @@ import { CAMPAIGN_STAGE_BY_ID } from '../data/campaign.data.js';
 import { POINTS_PER_BONUS_STAR, getRankTier } from '../data/rank.data.js';
 import { useAuthStore } from '../stores/auth.store.js';
 import LoadingState from '../components/LoadingState.vue';
+import UserAvatar from '../components/UserAvatar.vue';
 import RankBadge from '../components/icons/RankBadge.vue';
 
 const emit = defineEmits(['back']);
@@ -420,6 +421,7 @@ onMounted(() => {
               <td>
                 <div class="player-cell">
                   <i class="on-dot" :class="{ on: row.isOnline || row.isBot }" />
+                  <UserAvatar :src="row.avatarUrl" :name="row.displayName" :size="32" :is-bot="row.isBot" />
                   <div>
                     <b>{{ row.displayName }}</b>
                     <small class="muted"> @{{ row.username }}</small>
@@ -457,7 +459,12 @@ onMounted(() => {
               :class="{ me: row.userId === auth.user?.id }"
             >
               <td><span class="medal-rank" :data-pos="row.position">#{{ row.position }}</span></td>
-              <td><b>{{ row.displayName }}</b> <small class="muted">@{{ row.username }}</small></td>
+              <td>
+                <div class="player-cell">
+                  <UserAvatar :src="row.avatarUrl" :name="row.displayName" :size="30" :is-bot="row.isBot" />
+                  <div><b>{{ row.displayName }}</b> <small class="muted">@{{ row.username }}</small></div>
+                </div>
+              </td>
               <td><RankBadge :tier="row.rankTier" :size="34" :show-stars="false" compact /></td>
               <td><b class="crimson-txt">{{ row.totalKills.toLocaleString('vi-VN') }}</b></td>
               <td><b>{{ row.maxKillsInMatch.toLocaleString('vi-VN') }}</b> / trận</td>
@@ -485,7 +492,12 @@ onMounted(() => {
               :class="{ me: row.userId === auth.user?.id }"
             >
               <td><span class="medal-rank" :data-pos="row.position">#{{ row.position }}</span></td>
-              <td><b>{{ row.displayName }}</b> <small class="muted">@{{ row.username }}</small></td>
+              <td>
+                <div class="player-cell">
+                  <UserAvatar :src="row.avatarUrl" :name="row.displayName" :size="30" :is-bot="row.isBot" />
+                  <div><b>{{ row.displayName }}</b> <small class="muted">@{{ row.username }}</small></div>
+                </div>
+              </td>
               <td><RankBadge :tier="row.rankTier" :size="34" :show-stars="false" compact /></td>
               <td><b class="cyan-txt">{{ row.citiesPerMin }} thành / phút</b></td>
               <td><Clock :size="12" class="ico-inline" /> {{ formatDuration(row.bestDurationSec) }}</td>
@@ -513,7 +525,12 @@ onMounted(() => {
               :class="{ me: row.userId === auth.user?.id }"
             >
               <td><span class="medal-rank" :data-pos="row.position">#{{ row.position }}</span></td>
-              <td><b>{{ row.displayName }}</b> <small class="muted">@{{ row.username }}</small></td>
+              <td>
+                <div class="player-cell">
+                  <UserAvatar :src="row.avatarUrl" :name="row.displayName" :size="30" :is-bot="row.isBot" />
+                  <div><b>{{ row.displayName }}</b> <small class="muted">@{{ row.username }}</small></div>
+                </div>
+              </td>
               <td><RankBadge :tier="row.rankTier" :size="34" :show-stars="false" compact /></td>
               <td><b class="violet-txt">{{ row.highGradeCount }} trận</b></td>
               <td>

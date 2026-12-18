@@ -695,7 +695,7 @@ async function handleDeleteHof(idx) {
             <small>{{ b.mode === 'ONLINE' ? '🌐 Online' : '🖥️ Local' }} · {{ b.outcome }}</small>
           </article>
           <p v-if="!(season?.battles || []).length" class="empty-note">
-            Mùa {{ season?.seasonNumber || 1 }} chưa có trận nào. Đánh xong 1 trận ở bất kỳ mini-game nào (Rút Gỗ, Chiến Thế Lực, Địa Kỳ) bản đồ sẽ tự động đổi màu!
+            Mùa {{ season?.seasonNumber || 1 }} chưa có trận nào. Đánh xong 1 trận ở bất kỳ mini-game nào (Rút Gỗ, Thao Lược Đài, Địa Kỳ) bản đồ sẽ tự động đổi màu!
           </p>
         </div>
 

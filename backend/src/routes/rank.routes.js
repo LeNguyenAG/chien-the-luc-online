@@ -127,7 +127,7 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
 
     // 1. Top Rank (Thiên Đế / Top Server)
     const [topRankRows] = await pool.query(
-      `SELECT u.id AS user_id, u.username, u.display_name, u.is_bot, u.is_online,
+      `SELECT u.id AS user_id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online,
               r.rank_tier, r.rank_tier_index, r.rank_stars, r.rank_points, r.peak_rank
        FROM user_ranks r
        JOIN users u ON u.id = r.user_id
@@ -139,7 +139,7 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
 
     // 2. Diệt nhiều lính nhất (tổng + max 1 trận)
     const [topKillsRows] = await pool.query(
-      `SELECT u.id AS user_id, u.username, u.display_name, u.is_bot, u.is_online,
+      `SELECT u.id AS user_id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online,
               COALESCE(r.rank_tier, 'SAT') AS rank_tier,
               SUM(m.troops_killed) AS total_kills,
               MAX(m.troops_killed) AS max_kills_in_match,
@@ -148,7 +148,7 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
        FROM match_history m
        JOIN users u ON u.id = m.user_id
        LEFT JOIN user_ranks r ON r.user_id = u.id
-       GROUP BY u.id, u.username, u.display_name, u.is_bot, u.is_online, r.rank_tier
+       GROUP BY u.id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online, r.rank_tier
        ORDER BY total_kills DESC, max_kills_in_match DESC
        LIMIT ?`,
       [limit],
@@ -156,7 +156,7 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
 
     // 3. Chiếm thành nhanh nhất (tốc độ thành/phút cao nhất trong 1 trận thắng có >= 2 thành)
     const [fastestRows] = await pool.query(
-      `SELECT u.id AS user_id, u.username, u.display_name, u.is_bot, u.is_online,
+      `SELECT u.id AS user_id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online,
               COALESCE(r.rank_tier, 'SAT') AS rank_tier,
               MAX(m.cities_captured / GREATEST(1, m.duration_sec / 60.0)) AS cities_per_min,
               MIN(m.duration_sec) AS best_duration_sec,
@@ -165,7 +165,7 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
        JOIN users u ON u.id = m.user_id
        LEFT JOIN user_ranks r ON r.user_id = u.id
        WHERE m.result = 'win' AND m.cities_captured >= 2 AND m.duration_sec > 0
-       GROUP BY u.id, u.username, u.display_name, u.is_bot, u.is_online, r.rank_tier
+       GROUP BY u.id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online, r.rank_tier
        ORDER BY cities_per_min DESC, best_duration_sec ASC
        LIMIT ?`,
       [limit],
@@ -173,7 +173,7 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
 
     // 4. Chiến thuật gia tài ba (nhiều S/SS/SSS nhất)
     const [strategistRows] = await pool.query(
-      `SELECT u.id AS user_id, u.username, u.display_name, u.is_bot, u.is_online,
+      `SELECT u.id AS user_id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online,
               COALESCE(r.rank_tier, 'SAT') AS rank_tier,
               SUM(CASE WHEN m.performance_grade IN ('S','SS','SSS') THEN 1 ELSE 0 END) AS high_grade_count,
               SUM(CASE WHEN m.performance_grade = 'SSS' THEN 1 ELSE 0 END) AS sss_count,
@@ -183,7 +183,7 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
        FROM match_history m
        JOIN users u ON u.id = m.user_id
        LEFT JOIN user_ranks r ON r.user_id = u.id
-       GROUP BY u.id, u.username, u.display_name, u.is_bot, u.is_online, r.rank_tier
+       GROUP BY u.id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online, r.rank_tier
        HAVING high_grade_count > 0
        ORDER BY high_grade_count DESC, sss_count DESC, avg_score DESC
        LIMIT ?`,
@@ -198,6 +198,7 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
         userId: r.user_id,
         username: r.username,
         displayName: r.display_name,
+        avatarUrl: r.avatar_url || null,
         isBot: Boolean(r.is_bot),
         isOnline: Boolean(r.is_online),
         ...serializeRank(r),
@@ -209,6 +210,7 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
           userId: r.user_id,
           username: r.username,
           displayName: r.display_name,
+          avatarUrl: r.avatar_url || null,
           isBot: Boolean(r.is_bot),
           isOnline: Boolean(r.is_online),
           rankTier: t.code,
@@ -227,6 +229,7 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
           userId: r.user_id,
           username: r.username,
           displayName: r.display_name,
+          avatarUrl: r.avatar_url || null,
           isBot: Boolean(r.is_bot),
           isOnline: Boolean(r.is_online),
           rankTier: t.code,
@@ -244,6 +247,7 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
           userId: r.user_id,
           username: r.username,
           displayName: r.display_name,
+          avatarUrl: r.avatar_url || null,
           isBot: Boolean(r.is_bot),
           isOnline: Boolean(r.is_online),
           rankTier: t.code,

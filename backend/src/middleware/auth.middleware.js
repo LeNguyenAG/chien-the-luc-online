@@ -32,6 +32,8 @@ export function serializeUser(row) {
     username: row.username,
     email: row.email || null,
     displayName: row.display_name,
+    avatarUrl: row.avatar_url || null,
+    preferredLanguage: row.preferred_language || 'vi',
     systemRole: row.system_role,
     isActive: Boolean(row.is_active),
     createdAt: row.created_at,
@@ -41,7 +43,7 @@ export function serializeUser(row) {
 
 export async function findUserById(id) {
   const [rows] = await pool.query(
-    'SELECT id, username, email, display_name, system_role, is_active, created_at, last_login_at FROM users WHERE id = ? LIMIT 1',
+    'SELECT id, username, email, display_name, avatar_url, preferred_language, system_role, is_active, created_at, last_login_at FROM users WHERE id = ? LIMIT 1',
     [id],
   );
   return rows[0] || null;

@@ -15,6 +15,7 @@
   --amber: #d39b3d;
   --blue: #5b91ae;
   --sidebar: 272px;
+  --font-display: 'Philosopher', Georgia, 'Times New Roman', serif;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
@@ -29,7 +30,8 @@ a { color: inherit; text-decoration: none; }
 button { color: inherit; }
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 h1, h2, h3, p { margin-top: 0; }
-h1, h2, h3 { font-family: Inter, "Segoe UI", "Times New Roman", system-ui, sans-serif; letter-spacing: -.015em; }
+h1, h2 { font-family: var(--font-display); letter-spacing: .01em; }
+h3 { font-family: Inter, "Segoe UI", "Times New Roman", system-ui, sans-serif; letter-spacing: -.01em; }
 
 .app-shell { min-height: 100vh; }
 .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 50; width: var(--sidebar); padding: 24px 18px; display: flex; flex-direction: column; overflow-y: auto; background: linear-gradient(180deg, #1d1811 0%, #14110d 100%); border-right: 1px solid var(--line); }
@@ -37,7 +39,8 @@ h1, h2, h3 { font-family: Inter, "Segoe UI", "Times New Roman", system-ui, sans-
 .brand-row { position: relative; display: flex; gap: 12px; align-items: center; padding: 0 6px 22px; }
 .brand-seal, .auth-brand span, .mobile-auth-brand span { display: grid; place-items: center; width: 42px; height: 42px; border: 1px solid #dcb168; background: #8e332d; color: #ffe9b5; font: 700 23px Georgia, serif; box-shadow: inset 0 0 0 3px rgba(255,255,255,.08), 0 8px 20px rgba(0,0,0,.24); }
 .brand-row div:nth-child(2) { display: flex; min-width: 0; flex-direction: column; }
-.brand-row strong { font: 700 18px Georgia, serif; letter-spacing: .02em; }
+.brand-logo-img { width: 44px; height: 44px; border-radius: 9px; object-fit: cover; border: 1px solid #dcb168; box-shadow: 0 6px 18px rgba(0,0,0,.4); flex-shrink: 0; }
+.brand-row strong { font: 700 18px var(--font-display); letter-spacing: .03em; }
 .brand-row span { margin-top: 2px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .12em; }
 .sidebar-close { display: none !important; margin-left: auto; }
 .ruler-card { position: relative; display: flex; align-items: center; gap: 11px; padding: 13px; border: 1px solid var(--line); background: rgba(255,255,255,.025); border-radius: 12px; }
@@ -176,7 +179,7 @@ h1, h2, h3 { font-family: Inter, "Segoe UI", "Times New Roman", system-ui, sans-
 .auth-story::before, .auth-story::after { content: ""; position: absolute; z-index: -1; border: 1px solid rgba(216,174,98,.13); transform: rotate(25deg); }
 .auth-story::before { width: 600px; height: 600px; right: -260px; top: -120px; border-radius: 46% 54% 56% 44%; box-shadow: 0 0 0 50px rgba(216,174,98,.02), 0 0 0 100px rgba(216,174,98,.018); }
 .auth-story::after { width: 360px; height: 360px; left: -230px; bottom: -140px; border-radius: 50%; }
-.auth-brand, .mobile-auth-brand { display: flex; align-items: center; gap: 12px; color: var(--gold-light); font: 700 16px Georgia, serif; letter-spacing: .12em; }
+.auth-brand, .mobile-auth-brand { display: flex; align-items: center; gap: 12px; color: var(--gold-light); font: 700 18px var(--font-display); letter-spacing: .08em; }
 .auth-brand span, .mobile-auth-brand span { width: 36px; height: 36px; font-size: 18px; }
 .story-copy { width: min(650px, 100%); margin: auto 0; }
 .story-copy h1 { margin: 17px 0 20px; font-size: clamp(43px, 5.2vw, 76px); font-weight: 500; line-height: 1.03; }

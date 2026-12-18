@@ -1027,11 +1027,11 @@ async function recordToChronicle() {
   try {
     const fighters = lastResult.value.factions.map((f) => f.regionName).join(' vs ');
     await api.post('/arena/record', {
-      title: `Chiến Thế Lực (${fighters}): ${lastResult.value.winnerName} đại thắng`,
+      title: `Thao Lược Đài (${fighters}): ${lastResult.value.winnerName} đại thắng`,
       content: `${lastResult.value.winnerName} công phá toàn bộ ${lastResult.value.totalCities} thành trì trong chiến dịch ${fighters} sau ${Math.floor(lastResult.value.elapsed / 60)}p${lastResult.value.elapsed % 60}s.`,
       metadata: { mode: 'CONQUEST_CITIES', winner: lastResult.value.winnerName, fighters, elapsed: lastResult.value.elapsed },
     });
-    notice.value = 'Đã khắc chiến tích Chiến Thế Lực vào Sử Ký Thế Giới!';
+    notice.value = 'Đã khắc chiến tích Thao Lược Đài vào Sử Ký Thế Giới!';
   } catch {
     notice.value = 'Không thể ghi sử ký lúc này (điểm quân đội & bản đồ vùng chiếm đã lưu tự động).';
   }
@@ -1093,7 +1093,7 @@ onMounted(async () => {
   <LoadingState v-if="loading" />
   <section v-else-if="error" class="panel err-box">
     <Swords :size="38" />
-    <h2>Không thể mở Chiến Thế Lực</h2>
+    <h2>Không thể mở Thao Lược Đài</h2>
     <p>{{ error }}</p>
     <button class="button button-primary" @click="loadBootstrap(false)">Thử lại</button>
   </section>
@@ -1102,7 +1102,7 @@ onMounted(async () => {
     <header class="cq-hero panel">
       <div>
         <span class="eyebrow">Đại Sa Bàn 3200×1800 · 6 Sinh Cảnh Tam Quốc · Tự Mở Đường &amp; Lập Doanh Trại Tạm (Dùng chung 2 chế độ!)</span>
-        <h1>Chiến Thế Lực · Công Thành Đoạt Địa</h1>
+        <h1>Thao Lược Đài · Công Thành Đoạt Địa</h1>
         <p>Chọn <b>2–4 vùng đất</b> giao chiến: mỗi vùng mang <b>địa hình sinh cảnh &amp; thời tiết thật</b> (Trung Nguyên, Giang Nam, Ba Thục, Thảo Nguyên, Bắc Cương Tuyết Lĩnh, Nam Man Rừng Rậm). Cử công binh <b>🛤️ Mở Đường Mới (C / Num1)</b>, <b>🏕️ Lập Doanh Trại Dã Chiến Tạm 95s (V / Num3)</b>, dẹp <b>🏴 Trại Sơn Tặc</b> săn <b>🚧 Cự Mã Chặn Đường</b> và tích <b>♾️ Quân Vô Hạn</b>!</p>
       </div>
       <div class="hero-btns">
