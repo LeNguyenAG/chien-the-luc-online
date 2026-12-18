@@ -1,0 +1,278 @@
+import mysql from 'mysql2/promise';
+import dotenv from 'dotenv';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+
+const dbHost = process.env.DB_HOST || '127.0.0.1';
+const useSsl = process.env.DB_SSL === 'true'
+  || (process.env.DB_SSL !== 'false' && dbHost.includes('tidbcloud.com'));
+
+const DB_CONFIG = {
+  host: dbHost,
+  port: Number(process.env.DB_PORT || (useSsl ? 4000 : 3306)),
+  user: process.env.DB_USER || 'root',
+  password: process.env.DB_PASSWORD || '',
+  database: process.env.DB_NAME || 'chien_the_luc',
+  waitForConnections: true,
+  connectionLimit: 10,
+  queueLimit: 0,
+  charset: 'utf8mb4',
+  allowPublicKeyRetrieval: true,
+  ...(useSsl ? { ssl: { minVersion: 'TLSv1.2', rejectUnauthorized: true } } : {}),
+};
+
+export const pool = mysql.createPool(DB_CONFIG);
+
+async function ensureColumn(conn, tableName, columnName, definitionSql) {
+  const [rows] = await conn.query(
+    `SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1`,
+    [tableName, columnName],
+  );
+  if (!rows.length) {
+    await conn.query(`ALTER TABLE \`${tableName}\` ADD COLUMN \`${columnName}\` ${definitionSql}`);
+  }
+}
+
+/**
+ * Đảm bảo database và các bảng cốt lõi (users, rooms, room_players, season_states, match_logs)
+ * tồn tại khi server khởi động. Không ghi đè bảng đã có dữ liệu.
+ */
+export async function initDatabase() {
+  try {
+    const adminConn = await mysql.createConnection({
+      host: DB_CONFIG.host,
+      port: DB_CONFIG.port,
+      user: DB_CONFIG.user,
+      password: DB_CONFIG.password,
+      charset: 'utf8mb4',
+      allowPublicKeyRetrieval: true,
+      ...(useSsl ? { ssl: { minVersion: 'TLSv1.2', rejectUnauthorized: true } } : {}),
+    });
+
+    try {
+      const safeDb = DB_CONFIG.database.replace(/`/g, '');
+      await adminConn.query(
+        `CREATE DATABASE IF NOT EXISTS \`${safeDb}\` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+      );
+    } finally {
+      await adminConn.end();
+    }
+  } catch (err) {
+    // Trên một số DB cloud (khi database đã được tạo sẵn), user có thể không có quyền CREATE DATABASE
+    console.warn('[DB] Bỏ qua bước CREATE DATABASE IF NOT EXISTS:', err.message);
+  }
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`users\` (
+        \`id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`username\` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`email\` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`display_name\` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`password_hash\` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`system_role\` enum('ADMIN','KING','GOVERNOR','PLAYER') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PLAYER',
+        \`is_active\` tinyint(1) NOT NULL DEFAULT '1',
+        \`created_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        \`last_login_at\` datetime(3) DEFAULT NULL,
+        PRIMARY KEY (\`id\`),
+        UNIQUE KEY \`users_username_key\` (\`username\`),
+        UNIQUE KEY \`users_email_key\` (\`email\`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`rooms\` (
+        \`id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`code\` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`name\` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`host_user_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`is_private\` tinyint(1) NOT NULL DEFAULT '0',
+        \`password_hash\` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`max_players\` tinyint unsigned NOT NULL DEFAULT '6',
+        \`status\` enum('WAITING','PLAYING','FINISHED') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'WAITING',
+        \`created_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        UNIQUE KEY \`rooms_code_key\` (\`code\`),
+        KEY \`rooms_status_created_idx\` (\`status\`,\`created_at\`),
+        KEY \`rooms_host_idx\` (\`host_user_id\`),
+        CONSTRAINT \`rooms_host_user_fkey\` FOREIGN KEY (\`host_user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`room_players\` (
+        \`room_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`user_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`slot_index\` tinyint unsigned NOT NULL DEFAULT '0',
+        \`region_code\` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`team_id\` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'FFA',
+        \`is_ready\` tinyint(1) NOT NULL DEFAULT '0',
+        \`joined_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`room_id\`,\`user_id\`),
+        KEY \`room_players_user_idx\` (\`user_id\`),
+        CONSTRAINT \`room_players_room_fkey\` FOREIGN KEY (\`room_id\`) REFERENCES \`rooms\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE,
+        CONSTRAINT \`room_players_user_fkey\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`season_states\` (
+        \`id\` int NOT NULL DEFAULT '1',
+        \`season_number\` int NOT NULL DEFAULT '1',
+        \`state_json\` longtext COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`match_logs\` (
+        \`id\` int NOT NULL AUTO_INCREMENT,
+        \`user_id\` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`room_id\` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`title\` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`content\` text COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`metadata\` json DEFAULT NULL,
+        \`created_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        KEY \`match_logs_user_idx\` (\`user_id\`),
+        KEY \`match_logs_created_idx\` (\`created_at\`),
+        CONSTRAINT \`match_logs_user_fkey\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE SET NULL ON UPDATE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`player_campaign\` (
+        \`user_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`gold\` int unsigned NOT NULL DEFAULT '0',
+        \`unlocked_chapters\` tinyint unsigned NOT NULL DEFAULT '1',
+        \`cleared_stages\` json NOT NULL,
+        \`stage_stars\` json NOT NULL,
+        \`troop_upgrades\` json NOT NULL,
+        \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`user_id\`),
+        CONSTRAINT \`player_campaign_user_fkey\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`player_generals\` (
+        \`id\` int NOT NULL AUTO_INCREMENT,
+        \`user_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`role\` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`custom_name\` varchar(80) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`is_unlocked\` tinyint(1) NOT NULL DEFAULT '0',
+        \`level\` tinyint unsigned NOT NULL DEFAULT '1',
+        \`attack\` int unsigned NOT NULL DEFAULT '55',
+        \`defense\` int unsigned NOT NULL DEFAULT '55',
+        \`speed\` int unsigned NOT NULL DEFAULT '55',
+        \`leadership\` int unsigned NOT NULL DEFAULT '55',
+        \`skills\` json NOT NULL,
+        \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        UNIQUE KEY \`player_generals_user_role_key\` (\`user_id\`,\`role\`),
+        CONSTRAINT \`player_generals_user_fkey\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`player_units\` (
+        \`id\` int NOT NULL AUTO_INCREMENT,
+        \`user_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`unit_id\` enum('ARCHER','INFANTRY','CAVALRY','SIEGE') COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`is_unlocked\` tinyint(1) NOT NULL DEFAULT '0',
+        \`level\` tinyint unsigned NOT NULL DEFAULT '1',
+        \`skills\` json NOT NULL,
+        \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        UNIQUE KEY \`player_units_user_unit_key\` (\`user_id\`,\`unit_id\`),
+        CONSTRAINT \`player_units_user_fkey\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`match_history\` (
+        \`id\` bigint unsigned NOT NULL AUTO_INCREMENT,
+        \`user_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`mode\` enum('campaign','multiplayer') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'campaign',
+        \`stage_id\` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`result\` enum('win','lose','draw') COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`duration_sec\` int unsigned NOT NULL DEFAULT '0',
+        \`troops_killed\` int unsigned NOT NULL DEFAULT '0',
+        \`siege_killed\` int unsigned NOT NULL DEFAULT '0',
+        \`cities_captured\` int unsigned NOT NULL DEFAULT '0',
+        \`troops_lost\` int unsigned NOT NULL DEFAULT '0',
+        \`performance_grade\` enum('C','B','A','S','SS','SSS') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'B',
+        \`performance_score\` int unsigned NOT NULL DEFAULT '0',
+        \`team_size\` tinyint unsigned NOT NULL DEFAULT '1',
+        \`stars_delta\` tinyint NOT NULL DEFAULT '0',
+        \`points_delta\` int NOT NULL DEFAULT '0',
+        \`participants_json\` json DEFAULT NULL,
+        \`match_summary_json\` json DEFAULT NULL,
+        \`played_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        KEY \`match_history_user_played_idx\` (\`user_id\`,\`played_at\`),
+        KEY \`match_history_played_idx\` (\`played_at\`),
+        KEY \`match_history_grade_idx\` (\`user_id\`,\`performance_grade\`),
+        CONSTRAINT \`match_history_user_fkey\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`user_ranks\` (
+        \`user_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`rank_tier\` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'SAT',
+        \`rank_tier_index\` tinyint unsigned NOT NULL DEFAULT '0',
+        \`rank_stars\` int unsigned NOT NULL DEFAULT '0',
+        \`rank_points\` int unsigned NOT NULL DEFAULT '0',
+        \`peak_rank\` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'SAT',
+        \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`user_id\`),
+        KEY \`user_ranks_ladder_idx\` (\`rank_tier_index\`,\`rank_stars\`,\`rank_points\`),
+        CONSTRAINT \`user_ranks_user_fkey\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`friendships\` (
+        \`id\` bigint unsigned NOT NULL AUTO_INCREMENT,
+        \`user_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`friend_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`status\` enum('pending','accepted','blocked') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
+        \`created_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        UNIQUE KEY \`friendships_pair_key\` (\`user_id\`,\`friend_id\`),
+        KEY \`friendships_friend_status_idx\` (\`friend_id\`,\`status\`),
+        KEY \`friendships_user_status_idx\` (\`user_id\`,\`status\`),
+        CONSTRAINT \`friendships_user_fkey\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE,
+        CONSTRAINT \`friendships_friend_fkey\` FOREIGN KEY (\`friend_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    // Tự nâng cấp cột cho DB cũ đã tạo trước đó (idempotent)
+    await ensureColumn(conn, 'users', 'is_bot', "tinyint(1) NOT NULL DEFAULT '0'");
+    await ensureColumn(conn, 'users', 'is_online', "tinyint(1) NOT NULL DEFAULT '0'");
+    await ensureColumn(conn, 'users', 'last_seen', 'datetime(3) DEFAULT NULL');
+
+    await ensureColumn(conn, 'match_history', 'performance_grade', "enum('C','B','A','S','SS','SSS') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'B'");
+    await ensureColumn(conn, 'match_history', 'performance_score', "int unsigned NOT NULL DEFAULT '0'");
+    await ensureColumn(conn, 'match_history', 'team_size', "tinyint unsigned NOT NULL DEFAULT '1'");
+    await ensureColumn(conn, 'match_history', 'stars_delta', "tinyint NOT NULL DEFAULT '0'");
+    await ensureColumn(conn, 'match_history', 'points_delta', "int NOT NULL DEFAULT '0'");
+    await ensureColumn(conn, 'match_history', 'participants_json', 'json DEFAULT NULL');
+    await ensureColumn(conn, 'match_history', 'match_summary_json', 'json DEFAULT NULL');
+    await conn.query(
+      "ALTER TABLE `match_history` MODIFY COLUMN `result` enum('win','lose','draw') COLLATE utf8mb4_unicode_ci NOT NULL",
+    ).catch(() => {});
+  } finally {
+    conn.release();
+  }
+}
+
+export default pool;

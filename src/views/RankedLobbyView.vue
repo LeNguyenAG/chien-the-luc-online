@@ -1,0 +1,1317 @@
+<script setup>
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import {
+  ArrowLeft,
+  Bell,
+  Check,
+  Crown,
+  Flame,
+  Globe,
+  KeyRound,
+  Lock,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Shield,
+  Sparkles,
+  Swords,
+  UserPlus,
+  Users,
+  X,
+} from '@lucide/vue';
+import api, { apiError } from '../api/axios.js';
+import { useAuthStore } from '../stores/auth.store.js';
+import { useMultiplayerStore } from '../stores/multiplayer.store.js';
+import RankBadge from '../components/icons/RankBadge.vue';
+
+const emit = defineEmits(['back', 'match-found']);
+
+const auth = useAuthStore();
+const mp = useMultiplayerStore();
+
+// Rank cá nhân
+const myRank = ref({
+  rankTier: 'SAT',
+  rankName: 'Sắt',
+  rankStars: 0,
+  rankPoints: 0,
+  peakRankName: 'Sắt',
+});
+const ladderPos = ref(1);
+const gradeStats = ref({ totalMatches: 0, totalWins: 0, sssCount: 0, ssCount: 0, sCount: 0 });
+
+// Chế độ ghép trận
+const matchMode = ref('solo'); // 'solo' | 'team'
+const teamSize = ref(4); // 2..6
+const waitSeconds = ref(0);
+let waitTimer = null;
+let unsubMatch = null;
+let unsubRoomStart = null;
+
+// Bạn bè & tìm kiếm
+const friends = ref([]);
+const incomingFriendReqs = ref([]);
+const searchQuery = ref('');
+const searchResults = ref([]);
+const searching = ref(false);
+const localError = ref('');
+
+// Modal tạo phòng PK & nhập mật khẩu phòng PK
+const showCreatePk = ref(false);
+const pkName = ref('');
+const pkPrivate = ref(false);
+const pkPassword = ref('');
+const pkMaxPlayers = ref(2);
+
+const joinTargetRoom = ref(null);
+const joinPassword = ref('');
+const joiningRoom = ref(false);
+
+const isSearchingMatch = computed(() => Boolean(mp.mmQueue));
+const isRoomHost = computed(() => mp.currentRoom?.hostUserId === auth.user?.id);
+
+const queueHint = computed(() => {
+  if (!isSearchingMatch.value) {
+    return matchMode.value === 'solo'
+      ? 'Ghép 1v1 cùng bậc Rank · Thắng +1~2 sao · Mỗi 1.000 điểm thưởng +1 sao'
+      : `Ghép chiến trường ${teamSize.value} người · Cạnh tranh cao thưởng +2~3 sao`;
+  }
+  if (waitSeconds.value < 5) return 'Đang ưu tiên tìm Thái Thú thật đang Online cùng bậc Rank...';
+  if (waitSeconds.value < 9) return 'Đang mở rộng biên độ Rank (±2 bậc) để ghép nhanh...';
+  return 'Đang triệu tập đối thủ / Danh Tướng tương đương lấp đủ đội hình...';
+});
+
+function formatWait(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+async function loadMyRank() {
+  try {
+    const { data } = await api.get('/rank/me');
+    if (data.rank) myRank.value = data.rank;
+    if (data.ladderPosition) ladderPos.value = data.ladderPosition;
+    if (data.stats) gradeStats.value = data.stats;
+  } catch { /* ignore */ }
+}
+
+async function loadFriends() {
+  try {
+    const { data } = await api.get('/friends');
+    friends.value = data.friends || [];
+    incomingFriendReqs.value = data.incomingRequests || [];
+  } catch { /* ignore */ }
+}
+
+async function handleSearchFriends() {
+  searching.value = true;
+  localError.value = '';
+  try {
+    const { data } = await api.get(`/friends/search?q=${encodeURIComponent(searchQuery.value.trim())}`);
+    searchResults.value = data.results || [];
+  } catch (err) {
+    localError.value = apiError(err, 'Không thể tìm người chơi.');
+  } finally {
+    searching.value = false;
+  }
+}
+
+async function handleAddFriend(user) {
+  localError.value = '';
+  try {
+    const { data } = await api.post('/friends/request', { targetUserId: user.userId });
+    mp.inviteNotice = data.message || 'Đã gửi lời mời kết bạn!';
+    await loadFriends();
+    if (searchResults.value.length) await handleSearchFriends();
+  } catch (err) {
+    localError.value = apiError(err, 'Không thể kết bạn.');
+  }
+}
+
+async function handleRespondFriendReq(friendshipId, action) {
+  try {
+    await api.post(`/friends/${friendshipId}/respond`, { action });
+    await loadFriends();
+  } catch (err) {
+    localError.value = apiError(err, 'Không thể xử lý lời mời kết bạn.');
+  }
+}
+
+function toggleFindMatch() {
+  localError.value = '';
+  if (isSearchingMatch.value) {
+    mp.leaveMatchmaking();
+    return;
+  }
+  waitSeconds.value = 0;
+  mp.joinMatchmaking(matchMode.value, matchMode.value === 'solo' ? 2 : teamSize.value);
+}
+
+async function inviteFriendToPlay(friend) {
+  localError.value = '';
+  try {
+    // Nếu chưa ở trong phòng nào -> tạo nhanh 1 phòng PK công khai rồi mời ngay
+    let roomId = mp.currentRoom?.id || null;
+    if (!roomId) {
+      const created = await mp.createRoom({
+        name: `Phòng Đấu của ${auth.user?.displayName || 'Thái Thú'}`,
+        isPrivate: false,
+        maxPlayers: matchMode.value === 'solo' ? 2 : teamSize.value,
+      });
+      roomId = created?.id || null;
+    }
+    mp.sendFriendInvite({
+      targetUserId: friend.userId,
+      kind: 'pk',
+      roomId,
+      mode: matchMode.value,
+      teamSize: matchMode.value === 'solo' ? 2 : teamSize.value,
+    });
+  } catch (err) {
+    localError.value = apiError(err, 'Không thể tạo phòng mời bạn.');
+  }
+}
+
+function openCreatePkModal() {
+  pkName.value = ` lôi đài của ${auth.user?.displayName || 'Thái Thú'}`.trim();
+  pkName.value = `Lôi Đài của ${auth.user?.displayName || 'Thái Thú'}`;
+  pkPrivate.value = false;
+  pkPassword.value = '';
+  pkMaxPlayers.value = 2;
+  showCreatePk.value = true;
+}
+
+function submitCreatePk() {
+  if (pkPrivate.value && pkPassword.value.length < 3) {
+    localError.value = 'Mật khẩu phòng riêng phải có ít nhất 3 ký tự.';
+    return;
+  }
+  mp.createPkRoom({
+    name: pkName.value.trim(),
+    isPrivate: pkPrivate.value,
+    password: pkPrivate.value ? pkPassword.value : '',
+    maxPlayers: Number(pkMaxPlayers.value) || 2,
+  });
+  showCreatePk.value = false;
+}
+
+async function handleJoinPkClick(room) {
+  localError.value = '';
+  const alreadyIn = room.players?.some((p) => p.userId === auth.user?.id);
+  if (room.isPrivate && !alreadyIn) {
+    joinTargetRoom.value = room;
+    joinPassword.value = '';
+    return;
+  }
+  await executeJoinRoom(room.id, '');
+}
+
+async function executeJoinRoom(roomId, password) {
+  joiningRoom.value = true;
+  localError.value = '';
+  try {
+    await mp.joinRoom(roomId, password);
+    joinTargetRoom.value = null;
+    joinPassword.value = '';
+  } catch (err) {
+    localError.value = apiError(err, 'Không thể vào phòng PK.');
+  } finally {
+    joiningRoom.value = false;
+  }
+}
+
+onMounted(() => {
+  mp.connect();
+  mp.fetchRooms().catch(() => {});
+  loadMyRank();
+  loadFriends();
+
+  waitTimer = setInterval(() => {
+    if (mp.mmQueue?.joinedAt) {
+      waitSeconds.value = Math.max(0, Math.floor((Date.now() - mp.mmQueue.joinedAt) / 1000));
+    } else {
+      waitSeconds.value = 0;
+    }
+  }, 500);
+
+  unsubMatch = mp.onMatchFound((payload) => {
+    emit('match-found', payload);
+  });
+
+  unsubRoomStart = mp.onRoomStarted((room) => {
+    emit('match-found', { room: room || mp.currentRoom });
+  });
+});
+
+onBeforeUnmount(() => {
+  if (waitTimer) clearInterval(waitTimer);
+  if (unsubMatch) unsubMatch();
+  if (unsubRoomStart) unsubRoomStart();
+  if (mp.mmQueue) mp.leaveMatchmaking();
+});
+</script>
+
+<template>
+  <section class="ranked-shell">
+    <!-- THANH ĐỈNH GRADIENT RỰC RỠ: RANK HIỆN TẠI + CHỌN CHẾ ĐỘ -->
+    <header class="ranked-hero">
+      <div class="hero-left">
+        <button type="button" class="button button-ghost back-btn" @click="emit('back')">
+          <ArrowLeft :size="15" /> Sảnh
+        </button>
+
+        <RankBadge
+          :tier="myRank.rankTier"
+          :stars="myRank.rankStars"
+          :points="myRank.rankPoints"
+          :size="78"
+          show-points
+          compact
+        />
+
+        <div class="rank-meta-pills">
+          <span class="meta-chip gold"><Crown :size="13" /> Hạng #{{ ladderPos }} Server</span>
+          <span class="meta-chip">Đỉnh cao: <b>{{ myRank.peakRankName || myRank.rankName }}</b></span>
+          <span class="meta-chip violet">
+            <Sparkles :size="13" />
+            SSS: <b>{{ gradeStats.sssCount }}</b> · SS: <b>{{ gradeStats.ssCount }}</b> · S: <b>{{ gradeStats.sCount }}</b>
+          </span>
+        </div>
+      </div>
+
+      <div class="mode-selector">
+        <button
+          type="button"
+          class="mode-tab"
+          :class="{ active: matchMode === 'solo' }"
+          :disabled="isSearchingMatch"
+          @click="matchMode = 'solo'"
+        >
+          <Swords :size="16" />
+          <div>
+            <b>Đấu Đơn</b>
+            <small>1v1 Công Thành</small>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          class="mode-tab team"
+          :class="{ active: matchMode === 'team' }"
+          :disabled="isSearchingMatch"
+          @click="matchMode = 'team'"
+        >
+          <Users :size="16" />
+          <div>
+            <b>Đấu Team</b>
+            <small>2 – 6 Thái Thú</small>
+          </div>
+        </button>
+
+        <div v-if="matchMode === 'team'" class="size-pills">
+          <button
+            v-for="n in [2, 3, 4, 5, 6]"
+            :key="n"
+            type="button"
+            :class="{ active: teamSize === n }"
+            :disabled="isSearchingMatch"
+            @click="teamSize = n"
+          >
+            {{ n }}P
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div v-if="localError" class="alert alert-error rk-alert">{{ localError }}</div>
+    <div v-else-if="mp.inviteNotice" class="alert alert-success rk-alert">
+      <span>{{ mp.inviteNotice }}</span>
+      <button type="button" class="icon-x" @click="mp.inviteNotice = ''">×</button>
+    </div>
+
+    <!-- THÂN 2 CỘT: TRUNG TÂM TÌM TRẬN & CỘT BẠN BÈ + PHÒNG PK -->
+    <div class="ranked-grid">
+      <!-- CỘT TRÁI: TRUNG TÂM TÌM TRẬN & PHÒNG PK HIỆN TẠI -->
+      <div class="arena-center">
+        <div class="match-card" :class="{ searching: isSearchingMatch }">
+          <div class="mc-glow" />
+          <span class="mc-eyebrow">
+            <Flame :size="14" />
+            {{ matchMode === 'solo' ? 'LÔI ĐÀI XẾP HẠNG ĐƠN (1v1)' : `ĐẠI CHIẾN XẾP HẠNG (${teamSize} NGƯỜI)` }}
+          </span>
+          <h2>{{ isSearchingMatch ? 'Đang Chiêu Mộ Đối Thủ...' : 'Sẵn Sàng Xuất Chinh' }}</h2>
+          <p class="mc-hint">{{ queueHint }}</p>
+
+          <!-- Vòng radar & nút lớn Tìm Trận -->
+          <div class="radar-wrap">
+            <span v-if="isSearchingMatch" class="radar-ring r1" />
+            <span v-if="isSearchingMatch" class="radar-ring r2" />
+            <button
+              type="button"
+              class="find-match-btn"
+              :class="{ active: isSearchingMatch }"
+              @click="toggleFindMatch"
+            >
+              <template v-if="isSearchingMatch">
+                <span class="wait-clock">{{ formatWait(waitSeconds) }}</span>
+                <small>Bấm để hủy tìm</small>
+              </template>
+              <template v-else>
+                <Swords :size="30" />
+                <strong>TÌM TRẬN</strong>
+                <small>{{ matchMode === 'solo' ? 'Đấu Đơn Rank' : `Đấu ${teamSize} Người` }}</small>
+              </template>
+            </button>
+          </div>
+
+          <div class="mc-rules">
+            <span>★ Đủ <b>5 sao</b> thăng bậc</span>
+            <span>⚡ Mỗi <b>+1.000 điểm</b> thưởng <b>+1 sao</b></span>
+            <span>🛡️ Đạt <b>SS / SSS</b> miễn trừ sao khi thua</span>
+          </div>
+        </div>
+
+        <!-- PHÒNG PK / PARTY HIỆN TẠI (NẾU ĐANG MỞ) -->
+        <div v-if="mp.currentRoom" class="active-pk-box">
+          <header>
+            <div>
+              <span class="pk-tag">
+                <Lock v-if="mp.currentRoom.isPrivate" :size="12" />
+                <Globe v-else :size="12" />
+                PHÒNG #{{ mp.currentRoom.code }} · {{ mp.currentRoom.playerCount }}/{{ mp.currentRoom.maxPlayers }}
+              </span>
+              <h3>{{ mp.currentRoom.name }}</h3>
+            </div>
+            <div class="pk-head-btns">
+              <button
+                v-if="isRoomHost"
+                type="button"
+                class="button button-primary"
+                @click="mp.startRoom()"
+              >
+                <Play :size="15" /> Khai chiến ngay
+              </button>
+              <button type="button" class="button button-ghost" @click="mp.leaveRoom()">Rời phòng</button>
+            </div>
+          </header>
+
+          <div class="pk-slots">
+            <div v-for="p in mp.currentRoom.players" :key="p.userId" class="pk-slot filled">
+              <b>{{ p.displayName }}</b>
+              <small>{{ p.userId === mp.currentRoom.hostUserId ? '👑 Chủ phòng' : 'Sẵn sàng' }}</small>
+            </div>
+            <div
+              v-for="i in Math.max(0, mp.currentRoom.maxPlayers - mp.currentRoom.playerCount)"
+              :key="`empty-${i}`"
+              class="pk-slot empty"
+            >
+              Bấm "Mời" ở cột Bạn bè →
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CỘT PHẢI: DANH SÁCH BẠN BÈ REALTIME & PHÒNG PK -->
+      <aside class="side-col">
+        <!-- PANEL BẠN BÈ REALTIME -->
+        <div class="side-panel">
+          <header class="sp-head">
+            <div>
+              <h3><Users :size="16" /> Bạn Bè Realtime ({{ friends.length }})</h3>
+              <small>Kết bạn &amp; mời vào Party / Phòng PK</small>
+            </div>
+            <button type="button" class="icon-button sm" title="Làm mới" @click="loadFriends">
+              <RefreshCw :size="14" />
+            </button>
+          </header>
+
+          <!-- Tìm kiếm kết bạn mới -->
+          <form class="friend-search" @submit.prevent="handleSearchFriends">
+            <input
+              v-model="searchQuery"
+              type="text"
+              placeholder="Tìm tên Thái Thú để kết bạn..."
+            />
+            <button type="submit" class="button button-secondary sm" :disabled="searching">
+              <Search :size="14" /> Tìm
+            </button>
+            <button
+              v-if="searchResults.length"
+              type="button"
+              class="icon-button sm"
+              title="Đóng kết quả tìm"
+              @click="searchResults = []; searchQuery = ''"
+            >
+              <X :size="14" />
+            </button>
+          </form>
+
+          <!-- Lời mời kết bạn đến -->
+          <div v-if="incomingFriendReqs.length" class="freq-list">
+            <div v-for="req in incomingFriendReqs" :key="req.friendshipId" class="freq-item">
+              <span><b>{{ req.displayName }}</b> muốn kết bạn</span>
+              <div>
+                <button type="button" class="mini-ok" @click="handleRespondFriendReq(req.friendshipId, 'accept')"><Check :size="13" /></button>
+                <button type="button" class="mini-no" @click="handleRespondFriendReq(req.friendshipId, 'reject')"><X :size="13" /></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Kết quả tìm kiếm -->
+          <div v-if="searchResults.length" class="friends-list search-mode">
+            <div v-for="u in searchResults" :key="u.userId" class="friend-row">
+              <i class="status-dot" :class="{ on: u.isOnline || u.isBot }" />
+              <RankBadge :tier="u.rankTier" :stars="u.rankStars" :size="32" :show-label="false" :show-stars="false" compact />
+              <div class="f-info">
+                <b>{{ u.displayName }}</b>
+                <small>{{ u.rankName }} · {{ u.rankStars }}★</small>
+              </div>
+              <button
+                v-if="u.relation === 'none'"
+                type="button"
+                class="button button-primary xs"
+                @click="handleAddFriend(u)"
+              >
+                <UserPlus :size="13" /> Kết bạn
+              </button>
+              <span v-else class="rel-tag">{{ u.relation === 'accepted' ? 'Đã kết bạn' : 'Đã gửi' }}</span>
+            </div>
+          </div>
+
+          <!-- Danh sách bạn bè chính -->
+          <div v-else class="friends-list">
+            <div v-if="!friends.length" class="sp-empty">
+              Chưa có bạn bè. Bấm <b>Tìm</b> (để trống cũng được) để khám phá các Thái Thú đang online!
+            </div>
+            <div v-for="f in friends" :key="f.userId" class="friend-row">
+              <i class="status-dot" :class="{ on: f.isOnline || f.isBot }" :title="(f.isOnline || f.isBot) ? 'Đang Online' : 'Ngoại tuyến'" />
+              <RankBadge :tier="f.rankTier" :stars="f.rankStars" :size="34" :show-label="false" :show-stars="false" compact />
+              <div class="f-info">
+                <b>{{ f.displayName }}</b>
+                <small>{{ f.rankName }} {{ f.rankStars }}★ · {{ (f.isOnline || f.isBot) ? 'Online' : 'Offline' }}</small>
+              </div>
+              <button
+                type="button"
+                class="button button-secondary xs"
+                :disabled="!f.isOnline && !f.isBot"
+                @click="inviteFriendToPlay(f)"
+              >
+                <Send :size="12" /> Mời
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANEL DANH SÁCH PHÒNG PK -->
+        <div class="side-panel">
+          <header class="sp-head">
+            <div>
+              <h3><Shield :size="16" /> Phòng PK ({{ mp.rooms.length }})</h3>
+              <small>Đấu tự chọn · Có khóa mật khẩu</small>
+            </div>
+            <button type="button" class="button button-primary xs" @click="openCreatePkModal">
+              <Plus :size="14" /> Tạo phòng
+            </button>
+          </header>
+
+          <div class="pk-list">
+            <div v-if="!mp.rooms.length" class="sp-empty">
+              Chưa có phòng PK nào đang mở.
+            </div>
+            <div v-for="room in mp.rooms" :key="room.id" class="pk-row">
+              <div class="pk-row-info">
+                <div class="pk-title-line">
+                  <Lock v-if="room.isPrivate" :size="13" class="lock-ico" title="Phòng có mật khẩu" />
+                  <Globe v-else :size="13" class="open-ico" title="Phòng công khai" />
+                  <b>{{ room.name }}</b>
+                </div>
+                <small>#{{ room.code }} · Chủ: {{ room.hostDisplayName }} · {{ room.playerCount }}/{{ room.maxPlayers }}</small>
+              </div>
+              <button
+                type="button"
+                class="button xs"
+                :class="room.isPrivate ? 'button-secondary' : 'button-primary'"
+                :disabled="room.status !== 'WAITING' && !room.players?.some((p) => p.userId === auth.user?.id)"
+                @click="handleJoinPkClick(room)"
+              >
+                <KeyRound v-if="room.isPrivate" :size="12" />
+                {{ room.status === 'WAITING' ? 'Vào' : 'Đang đấu' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- TOAST / POPUP REALTIME KHI CÓ LỜI MỜI CHƠI GAME TỚI -->
+    <div v-if="mp.incomingInvites.length" class="invite-toast-stack">
+      <article v-for="inv in mp.incomingInvites" :key="inv.inviteId" class="invite-toast">
+        <div class="it-icon"><Bell :size="18" /></div>
+        <div class="it-body">
+          <span class="it-eyebrow">Lời mời tham chiến Realtime</span>
+          <b>{{ inv.fromUser?.rankIcon }} {{ inv.fromUser?.displayName }} ({{ inv.fromUser?.rankName }})</b>
+          <small v-if="inv.roomName">Mời bạn vào: {{ inv.roomName }} (#{{ inv.roomCode }})</small>
+        </div>
+        <div class="it-actions">
+          <button type="button" class="button button-primary xs" @click="mp.acceptInvite(inv.inviteId)">
+            Chấp nhận
+          </button>
+          <button type="button" class="button button-ghost xs" @click="mp.declineInvite(inv.inviteId)">
+            Từ chối
+          </button>
+        </div>
+      </article>
+    </div>
+
+    <!-- MODAL TẠO PHÒNG PK RIÊNG -->
+    <div v-if="showCreatePk" class="rk-modal-backdrop" @click.self="showCreatePk = false">
+      <div class="rk-modal">
+        <header>
+          <h3>Tạo Phòng PK Riêng</h3>
+          <button type="button" class="icon-button sm" @click="showCreatePk = false"><X :size="16" /></button>
+        </header>
+        <form @submit.prevent="submitCreatePk">
+          <label class="field">
+            <span>Tên phòng PK</span>
+            <input v-model="pkName" type="text" maxlength="100" required />
+          </label>
+          <label class="field">
+            <span>Số người tối đa</span>
+            <select v-model="pkMaxPlayers">
+              <option v-for="n in [2, 3, 4, 5, 6]" :key="n" :value="n">{{ n }} Thái Thú</option>
+            </select>
+          </label>
+          <div class="pk-priv-switch">
+            <button type="button" :class="{ active: !pkPrivate }" @click="pkPrivate = false">
+              <Globe :size="14" /> Công khai
+            </button>
+            <button type="button" :class="{ active: pkPrivate }" @click="pkPrivate = true">
+              <Lock :size="14" /> Đặt mật khẩu
+            </button>
+          </div>
+          <label v-if="pkPrivate" class="field">
+            <span>Mật khẩu phòng *</span>
+            <input v-model="pkPassword" type="password" minlength="3" required placeholder="Tối thiểu 3 ký tự" />
+          </label>
+          <div class="rk-modal-foot">
+            <button type="button" class="button button-ghost" @click="showCreatePk = false">Hủy</button>
+            <button type="submit" class="button button-primary">Tạo phòng ngay</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- MODAL NHẬP PASS VÀO PHÒNG PK -->
+    <div v-if="joinTargetRoom" class="rk-modal-backdrop" @click.self="joinTargetRoom = null">
+      <div class="rk-modal">
+        <header>
+          <h3><Lock :size="16" /> {{ joinTargetRoom.name }}</h3>
+          <button type="button" class="icon-button sm" @click="joinTargetRoom = null"><X :size="16" /></button>
+        </header>
+        <form @submit.prevent="executeJoinRoom(joinTargetRoom.id, joinPassword)">
+          <label class="field">
+            <span>Nhập mật khẩu phòng PK</span>
+            <input v-model="joinPassword" type="password" required autofocus placeholder="Mật khẩu phòng..." />
+          </label>
+          <div class="rk-modal-foot">
+            <button type="button" class="button button-ghost" @click="joinTargetRoom = null">Hủy</button>
+            <button type="submit" class="button button-primary" :disabled="joiningRoom">
+              {{ joiningRoom ? 'Đang vào...' : 'Vào phòng' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.ranked-shell {
+  display: grid;
+  gap: 16px;
+}
+
+.ranked-hero {
+  padding: 18px 22px;
+  border-radius: 16px;
+  border: 1px solid rgba(245, 194, 107, 0.38);
+  background:
+    radial-gradient(circle at 12% 20%, rgba(239, 68, 68, 0.22), transparent 42%),
+    radial-gradient(circle at 88% 15%, rgba(99, 102, 241, 0.24), transparent 45%),
+    linear-gradient(135deg, #211510 0%, #17131d 52%, #131a22 100%);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.hero-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.rank-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 99px;
+  font-size: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.3);
+  color: #e7dbc6;
+}
+
+.meta-chip.gold {
+  border-color: rgba(250, 204, 21, 0.45);
+  background: rgba(234, 179, 8, 0.16);
+  color: #fef08a;
+  font-weight: 800;
+}
+
+.meta-chip.violet {
+  border-color: rgba(192, 132, 252, 0.45);
+  background: rgba(168, 85, 247, 0.16);
+  color: #f3e8ff;
+}
+
+.mode-selector {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mode-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 15px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(12, 10, 14, 0.55);
+  color: #c8bba4;
+  cursor: pointer;
+  text-align: left;
+  transition: 0.18s ease;
+}
+
+.mode-tab b {
+  display: block;
+  font-size: 13px;
+}
+
+.mode-tab small {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.mode-tab.active {
+  color: #fff7df;
+  border-color: #f59e0b;
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.36), rgba(245, 158, 11, 0.28));
+  box-shadow: 0 0 20px rgba(245, 158, 11, 0.25);
+}
+
+.mode-tab.team.active {
+  border-color: #38bdf8;
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.38), rgba(168, 85, 247, 0.28));
+  box-shadow: 0 0 20px rgba(56, 189, 248, 0.25);
+}
+
+.size-pills {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+.size-pills button {
+  width: 34px;
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.size-pills button.active {
+  color: #0b1320;
+  background: linear-gradient(135deg, #7dd3fc, #38bdf8);
+}
+
+.rk-alert {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.icon-x {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.ranked-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(330px, 0.9fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.arena-center {
+  display: grid;
+  gap: 14px;
+}
+
+.match-card {
+  position: relative;
+  overflow: hidden;
+  padding: 32px 26px;
+  border-radius: 18px;
+  border: 1px solid rgba(245, 184, 95, 0.36);
+  background:
+    radial-gradient(circle at 50% 0%, rgba(245, 158, 11, 0.22), transparent 55%),
+    radial-gradient(circle at 15% 90%, rgba(220, 38, 38, 0.18), transparent 48%),
+    radial-gradient(circle at 88% 85%, rgba(56, 189, 248, 0.18), transparent 48%),
+    linear-gradient(165deg, #1b1412, #12131c 60%, #14100d);
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+.match-card.searching {
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), 0 0 32px rgba(56, 189, 248, 0.18);
+}
+
+.mc-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+}
+
+.match-card h2 {
+  margin: 4px 0 0;
+  font-size: 28px;
+  color: #fff7e6;
+}
+
+.mc-hint {
+  margin: 0;
+  max-width: 480px;
+  font-size: 13px;
+  color: #cbd5e1;
+  min-height: 20px;
+}
+
+.radar-wrap {
+  position: relative;
+  margin: 18px 0;
+  width: 190px;
+  height: 190px;
+  display: grid;
+  place-items: center;
+}
+
+.radar-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(56, 189, 248, 0.6);
+  animation: radarPulse 2s ease-out infinite;
+  pointer-events: none;
+}
+
+.radar-ring.r2 {
+  animation-delay: 1s;
+}
+
+@keyframes radarPulse {
+  0% { transform: scale(0.78); opacity: 0.9; }
+  100% { transform: scale(1.38); opacity: 0; }
+}
+
+.find-match-btn {
+  position: relative;
+  z-index: 2;
+  width: 164px;
+  height: 164px;
+  border-radius: 50%;
+  border: 3px solid #fde047;
+  background: radial-gradient(circle at 32% 25%, #fbbf24, #ea580c 58%, #991b1b 100%);
+  color: #fffbeb;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  box-shadow: 0 14px 36px rgba(234, 88, 12, 0.48), inset 0 2px 8px rgba(255, 255, 255, 0.45);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.find-match-btn:hover {
+  transform: scale(1.04);
+  box-shadow: 0 18px 44px rgba(245, 158, 11, 0.62), inset 0 2px 10px rgba(255, 255, 255, 0.55);
+}
+
+.find-match-btn strong {
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.find-match-btn small {
+  font-size: 11px;
+  opacity: 0.92;
+}
+
+.find-match-btn.active {
+  border-color: #7dd3fc;
+  background: radial-gradient(circle at 32% 25%, #0284c7, #1e3a8a 65%, #0f172a 100%);
+  box-shadow: 0 0 34px rgba(56, 189, 248, 0.55);
+}
+
+.wait-clock {
+  font-size: 28px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: #e0f2fe;
+}
+
+.mc-rules {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.mc-rules b {
+  color: #fde047;
+}
+
+.active-pk-box {
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: linear-gradient(145deg, rgba(15, 30, 46, 0.85), rgba(18, 16, 24, 0.92));
+  display: grid;
+  gap: 12px;
+}
+
+.active-pk-box header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.pk-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #7dd3fc;
+}
+
+.active-pk-box h3 {
+  margin: 3px 0 0;
+  font-size: 18px;
+}
+
+.pk-head-btns {
+  display: flex;
+  gap: 8px;
+}
+
+.pk-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.pk-slot {
+  padding: 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12px;
+}
+
+.pk-slot b {
+  display: block;
+}
+
+.pk-slot small {
+  color: #94a3b8;
+}
+
+.pk-slot.empty {
+  border-style: dashed;
+  color: #94a3b8;
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+
+/* Cột phải */
+.side-col {
+  display: grid;
+  gap: 14px;
+}
+
+.side-panel {
+  padding: 16px;
+  border-radius: 15px;
+  border: 1px solid rgba(216, 174, 98, 0.28);
+  background: linear-gradient(160deg, rgba(28, 22, 18, 0.94), rgba(16, 14, 19, 0.96));
+  display: grid;
+  gap: 11px;
+}
+
+.sp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sp-head h3 {
+  margin: 0;
+  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #fde68a;
+}
+
+.sp-head small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #9ca3af;
+}
+
+.friend-search {
+  display: flex;
+  gap: 6px;
+}
+
+.friend-search input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(216, 174, 98, 0.28);
+  background: rgba(0, 0, 0, 0.35);
+  color: #f8fafc;
+  font-size: 12px;
+}
+
+.freq-list {
+  display: grid;
+  gap: 6px;
+}
+
+.freq-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  font-size: 12px;
+}
+
+.freq-item > div {
+  display: flex;
+  gap: 4px;
+}
+
+.mini-ok,
+.mini-no {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 0;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.mini-ok { background: #10b981; color: #052e16; }
+.mini-no { background: rgba(239, 68, 68, 0.25); color: #fecaca; }
+
+.friends-list,
+.pk-list {
+  display: grid;
+  gap: 7px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.friend-row,
+.pk-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #64748b;
+  flex: 0 0 auto;
+}
+
+.status-dot.on {
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.85);
+}
+
+.f-info,
+.pk-row-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.f-info b,
+.pk-title-line b {
+  display: block;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.f-info small,
+.pk-row-info small {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.pk-title-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lock-ico { color: #fbbf24; flex-shrink: 0; }
+.open-ico { color: #34d399; flex-shrink: 0; }
+
+.rel-tag {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.sp-empty {
+  padding: 18px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.button.xs {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  border-radius: 7px;
+}
+
+.button.sm,
+.icon-button.sm {
+  min-height: 34px;
+  height: 34px;
+}
+
+/* Toast lời mời Realtime */
+.invite-toast-stack {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 180;
+  display: grid;
+  gap: 10px;
+  width: min(380px, calc(100vw - 32px));
+}
+
+.invite-toast {
+  padding: 13px 14px;
+  border-radius: 13px;
+  border: 1px solid rgba(250, 204, 21, 0.65);
+  background: linear-gradient(135deg, rgba(30, 22, 14, 0.97), rgba(22, 18, 32, 0.97));
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65), 0 0 22px rgba(250, 204, 21, 0.25);
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  gap: 10px;
+  animation: toastSlideIn 0.26s ease-out;
+}
+
+@keyframes toastSlideIn {
+  from { transform: translateY(18px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.it-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: rgba(245, 158, 11, 0.2);
+  color: #fde047;
+}
+
+.it-eyebrow {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #38bdf8;
+}
+
+.it-body b {
+  display: block;
+  font-size: 13px;
+  color: #fef3c7;
+}
+
+.it-body small {
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.it-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Modal */
+.rk-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 170;
+  background: rgba(6, 6, 10, 0.76);
+  backdrop-filter: blur(5px);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.rk-modal {
+  width: min(420px, 100%);
+  padding: 20px;
+  border-radius: 14px;
+  border: 1px solid rgba(245, 184, 95, 0.45);
+  background: #171419;
+  display: grid;
+  gap: 12px;
+}
+
+.rk-modal header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.rk-modal h3 {
+  margin: 0;
+  font-size: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rk-modal .field {
+  margin-bottom: 10px;
+}
+
+.pk-priv-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.pk-priv-switch button {
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.03);
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pk-priv-switch button.active {
+  color: #fef08a;
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.18);
+}
+
+.rk-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+@media (max-width: 960px) {
+  .ranked-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

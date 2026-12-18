@@ -1,0 +1,331 @@
+<script setup>
+import { onMounted, ref, watch } from 'vue';
+import { ArrowLeft, Flag, LogOut, Play, Users } from '@lucide/vue';
+import api from './api/axios.js';
+import { clearActiveMatchState, loadActiveMatchState } from './utils/activeMatchStorage.js';
+import { useAuthStore } from './stores/auth.store.js';
+import { useMultiplayerStore } from './stores/multiplayer.store.js';
+import AuthView from './views/AuthView.vue';
+import LobbyView from './views/LobbyView.vue';
+import ConquestView from './views/ConquestView.vue';
+import LoadingState from './components/LoadingState.vue';
+
+const auth = useAuthStore();
+const mp = useMultiplayerStore();
+
+const activeScreen = ref('LOBBY'); // 'LOBBY' | 'GAME'
+const activeRoom = ref(null);
+const activeCampaignStage = ref(null);
+const resumeSession = ref(null);
+const pendingResume = ref(null);
+const surrenderingResume = ref(false);
+
+function formatResumeElapsed(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}p${String(r).padStart(2, '0')}s`;
+}
+
+async function checkActiveMatch() {
+  if (!auth.isAuthenticated || !auth.user?.id) {
+    pendingResume.value = null;
+    return;
+  }
+  const localSess = loadActiveMatchState(auth.user.id);
+  let serverSess = null;
+  try {
+    const { data } = await api.get('/matches/active');
+    serverSess = data?.active || null;
+  } catch {
+    serverSess = null;
+  }
+  if (serverSess && localSess) {
+    pendingResume.value = Number(serverSess.updatedAt || 0) >= Number(localSess.updatedAt || 0)
+      ? { ...localSess, ...serverSess, snapshot: serverSess.snapshot || localSess.snapshot }
+      : { ...serverSess, ...localSess, fromServer: Boolean(serverSess.fromServer) };
+  } else {
+    pendingResume.value = serverSess || localSess || null;
+  }
+}
+
+function handleResumeMatch() {
+  const sess = pendingResume.value;
+  if (!sess) return;
+  if (sess.room) mp.currentRoom = sess.room;
+  if (sess.matched) mp.lastMatched = sess.matched;
+  activeRoom.value = sess.room || null;
+  activeCampaignStage.value = sess.campaignStage || null;
+  resumeSession.value = sess;
+  pendingResume.value = null;
+  activeScreen.value = 'GAME';
+}
+
+async function handleSurrenderResume() {
+  const sess = pendingResume.value;
+  if (!sess || surrenderingResume.value) return;
+  if (!window.confirm(`Bạn chắc chắn muốn ĐẦU HÀNG trận "${sess.title || 'đang dở'}"? Trận sẽ bị tính thua và lưu vào lịch sử đấu.`)) return;
+  surrenderingResume.value = true;
+  try {
+    if (sess.fromServer || sess.roomId) {
+      await api.post('/matches/active/surrender').catch(() => {});
+    } else {
+      const snap = sess.snapshot || {};
+      const myF = (snap.factions || []).find((f) => f.id === 'F1') || (snap.factions || [])[0] || {};
+      await api.post('/matches', {
+        mode: sess.mode === 'multiplayer' ? 'multiplayer' : 'campaign',
+        stageId: sess.campaignStage?.id || null,
+        matchKey: sess.matchId || null,
+        result: 'lose',
+        durationSec: Math.max(0, Math.floor(Number(snap.elapsed || sess.elapsed || 0))),
+        troopsKilled: Number(myF.enemyTroopsDefeated || 0),
+        siegeKilled: Number(myF.siegeKilled || 0),
+        citiesCaptured: Number(myF.citiesCaptured || 0),
+        troopsLost: Number(myF.troopsLost || 0),
+        foodSent: Number(myF.foodSent || 0),
+        teamSize: Number(sess.teamSize || 2),
+        matchSummary: { outcome: 'SURRENDER', room_name: sess.title || null },
+      }).catch(() => {});
+    }
+    clearActiveMatchState();
+    pendingResume.value = null;
+  } finally {
+    surrenderingResume.value = false;
+  }
+}
+
+function handleEnterSoloGame() {
+  activeRoom.value = null;
+  activeCampaignStage.value = null;
+  resumeSession.value = null;
+  activeScreen.value = 'GAME';
+}
+
+function handleEnterRoomGame(room) {
+  activeRoom.value = room || mp.currentRoom || null;
+  activeCampaignStage.value = null;
+  resumeSession.value = null;
+  activeScreen.value = 'GAME';
+}
+
+function handleStartCampaign(stage) {
+  activeRoom.value = null;
+  activeCampaignStage.value = stage || null;
+  resumeSession.value = null;
+  activeScreen.value = 'GAME';
+}
+
+function handleOpenLobby() {
+  activeScreen.value = 'LOBBY';
+  resumeSession.value = null;
+  checkActiveMatch();
+}
+
+async function handleLogout() {
+  if (mp.currentRoom?.id) {
+    try { await mp.leaveRoom(); } catch { /* ignore */ }
+  }
+  mp.disconnect();
+  auth.logout();
+  activeRoom.value = null;
+  activeScreen.value = 'LOBBY';
+}
+
+watch(
+  () => auth.isAuthenticated,
+  (authed) => {
+    if (authed) {
+      mp.connect();
+      checkActiveMatch();
+    } else {
+      mp.disconnect();
+      activeRoom.value = null;
+      resumeSession.value = null;
+      pendingResume.value = null;
+      activeScreen.value = 'LOBBY';
+    }
+  },
+);
+
+onMounted(() => {
+  auth.init();
+});
+</script>
+
+<template>
+  <main v-if="auth.initializing" class="app-boot">
+    <LoadingState />
+  </main>
+
+  <AuthView v-else-if="!auth.isAuthenticated" />
+
+  <main v-else class="game-shell">
+    <div v-if="activeScreen === 'LOBBY' && pendingResume" class="reconnect-banner">
+      <div class="rb-info">
+        <span class="rb-dot" />
+        <div>
+          <b>Bạn đang có trận đấu chưa kết thúc</b>
+          <small>
+            {{ pendingResume.title || 'Trận Chiến Thế Lực' }} ·
+            Đã đấu {{ formatResumeElapsed(pendingResume.elapsed || pendingResume.snapshot?.elapsed || 0) }}
+          </small>
+        </div>
+      </div>
+      <div class="rb-actions">
+        <button type="button" class="button rb-resume-btn" :disabled="surrenderingResume" @click="handleResumeMatch">
+          <Play :size="15" /> Vào lại trận
+        </button>
+        <button type="button" class="button button-danger" :disabled="surrenderingResume" @click="handleSurrenderResume">
+          <Flag :size="14" /> {{ surrenderingResume ? 'Đang xử lý...' : 'Đầu hàng' }}
+        </button>
+      </div>
+    </div>
+
+    <LobbyView
+      v-if="activeScreen === 'LOBBY'"
+      @enter-game="handleEnterSoloGame"
+      @enter-room-game="handleEnterRoomGame"
+      @start-campaign="handleStartCampaign"
+      @logout="handleLogout"
+    />
+
+    <template v-else>
+      <div class="game-topbar">
+        <button class="button button-secondary" @click="handleOpenLobby">
+          <ArrowLeft :size="15" /> Quay lại Sảnh Chờ
+        </button>
+
+        <div v-if="activeRoom" class="active-room-pill">
+          <Users :size="14" />
+          Phòng <b>{{ activeRoom.name }}</b> (#{{ activeRoom.code }}) · {{ activeRoom.playerCount }}/{{ activeRoom.maxPlayers }}
+        </div>
+        <div v-else-if="activeCampaignStage" class="active-room-pill">
+          Chiến dịch · Chương {{ activeCampaignStage.chapter }}: <b>{{ activeCampaignStage.name }}</b>
+        </div>
+
+        <div class="game-topbar-right">
+          <span class="user-tag">{{ auth.user?.displayName }} (@{{ auth.user?.username }})</span>
+          <button class="button button-ghost" @click="handleLogout">
+            <LogOut :size="15" /> Đăng xuất
+          </button>
+        </div>
+      </div>
+
+      <ConquestView
+        :active-room="activeRoom"
+        :campaign-stage="activeCampaignStage"
+        :resume-session="resumeSession"
+        @open-lobby="handleOpenLobby"
+      />
+    </template>
+  </main>
+</template>
+
+<style scoped>
+.app-boot {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: #0e0b08;
+}
+
+.game-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 12px;
+  background: #0e0b08;
+  color: #f4e6c8;
+}
+
+.game-topbar {
+  max-width: 1500px;
+  margin: 0 auto 12px;
+  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(24, 21, 16, 0.92);
+}
+
+.active-room-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 99px;
+  border: 1px solid var(--line-strong);
+  background: rgba(216, 174, 98, 0.12);
+  color: var(--gold-light);
+  font-size: 12px;
+}
+
+.game-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.user-tag {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.reconnect-banner {
+  max-width: 1400px;
+  margin: 0 auto 12px;
+  padding: 12px 18px;
+  border-radius: 12px;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  background: linear-gradient(135deg, rgba(180, 83, 9, 0.28), rgba(127, 29, 29, 0.34), rgba(20, 16, 12, 0.94));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rb-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.rb-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #facc15;
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.9);
+  flex-shrink: 0;
+}
+
+.rb-info b {
+  display: block;
+  font-size: 14px;
+  color: #fef08a;
+}
+
+.rb-info small {
+  font-size: 12px;
+  color: #e7dbc6;
+}
+
+.rb-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rb-resume-btn {
+  color: #1c1306;
+  font-weight: 800;
+  border-color: #fde047;
+  background: linear-gradient(135deg, #fde047, #eab308);
+}
+</style>

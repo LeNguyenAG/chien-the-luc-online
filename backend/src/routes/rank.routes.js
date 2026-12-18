@@ -1,0 +1,267 @@
+import { Router } from 'express';
+import pool from '../config/db.js';
+import { requireAuth } from '../middleware/auth.middleware.js';
+import {
+  POINTS_PER_BONUS_STAR,
+  RANK_TIERS,
+  STARS_PER_TIER,
+  getGradeMeta,
+  getRankTier,
+} from '../../../src/data/rank.data.js';
+
+const router = Router();
+
+async function ensureUserRank(userId) {
+  await pool.query(
+    `INSERT IGNORE INTO user_ranks (user_id, rank_tier, rank_tier_index, rank_stars, rank_points, peak_rank)
+     VALUES (?, 'SAT', 0, 0, 0, 'SAT')`,
+    [userId],
+  );
+  const [rows] = await pool.query('SELECT * FROM user_ranks WHERE user_id = ? LIMIT 1', [userId]);
+  return rows[0];
+}
+
+function serializeRank(row) {
+  const tier = getRankTier(row?.rank_tier || 'SAT');
+  const peak = getRankTier(row?.peak_rank || tier.code);
+  const stars = Number(row?.rank_stars || 0);
+  const points = Number(row?.rank_points || 0);
+  return {
+    rankTier: tier.code,
+    rankTierIndex: tier.index,
+    rankName: tier.name,
+    rankIcon: tier.icon,
+    rankColor: tier.color,
+    rankStars: stars,
+    starsPerTier: STARS_PER_TIER,
+    rankPoints: points,
+    pointsForBonusStar: POINTS_PER_BONUS_STAR,
+    peakRank: peak.code,
+    peakRankName: peak.name,
+    peakRankIcon: peak.icon,
+    updatedAt: row?.updated_at || null,
+  };
+}
+
+// GET /api/rank/me — Thông tin Rank cá nhân + thống kê S/SS/SSS + 10 trận gần nhất có grade
+router.get('/me', requireAuth, async (req, res) => {
+  try {
+    const rankRow = await ensureUserRank(req.user.id);
+    const rank = serializeRank(rankRow);
+
+    const [gradeRows] = await pool.query(
+      `SELECT
+        COUNT(*) AS total_matches,
+        COALESCE(SUM(CASE WHEN result = 'win' THEN 1 ELSE 0 END), 0) AS total_wins,
+        COALESCE(SUM(CASE WHEN performance_grade = 'SSS' THEN 1 ELSE 0 END), 0) AS sss_count,
+        COALESCE(SUM(CASE WHEN performance_grade = 'SS' THEN 1 ELSE 0 END), 0) AS ss_count,
+        COALESCE(SUM(CASE WHEN performance_grade = 'S' THEN 1 ELSE 0 END), 0) AS s_count,
+        COALESCE(SUM(CASE WHEN performance_grade IN ('S','SS','SSS') THEN 1 ELSE 0 END), 0) AS high_grade_count
+      FROM match_history
+      WHERE user_id = ?`,
+      [req.user.id],
+    );
+    const g = gradeRows[0] || {};
+
+    const [recentRows] = await pool.query(
+      `SELECT id, mode, stage_id, result, duration_sec, troops_killed, siege_killed, cities_captured, troops_lost,
+              performance_grade, performance_score, team_size, stars_delta, points_delta, played_at
+       FROM match_history
+       WHERE user_id = ?
+       ORDER BY played_at DESC, id DESC
+       LIMIT 10`,
+      [req.user.id],
+    );
+
+    const [posRows] = await pool.query(
+      `SELECT COUNT(*) + 1 AS ladder_rank
+       FROM user_ranks
+       WHERE rank_tier_index > ?
+          OR (rank_tier_index = ? AND rank_stars > ?)
+          OR (rank_tier_index = ? AND rank_stars = ? AND rank_points > ?)`,
+      [rank.rankTierIndex, rank.rankTierIndex, rank.rankStars, rank.rankTierIndex, rank.rankStars, rank.rankPoints],
+    );
+
+    return res.json({
+      rank,
+      ladderPosition: Number(posRows[0]?.ladder_rank || 1),
+      stats: {
+        totalMatches: Number(g.total_matches || 0),
+        totalWins: Number(g.total_wins || 0),
+        sssCount: Number(g.sss_count || 0),
+        ssCount: Number(g.ss_count || 0),
+        sCount: Number(g.s_count || 0),
+        highGradeCount: Number(g.high_grade_count || 0),
+      },
+      recentMatches: recentRows.map((r) => ({
+        id: Number(r.id),
+        mode: r.mode,
+        stageId: r.stage_id,
+        result: r.result,
+        durationSec: Number(r.duration_sec || 0),
+        troopsKilled: Number(r.troops_killed || 0),
+        siegeKilled: Number(r.siege_killed || 0),
+        citiesCaptured: Number(r.cities_captured || 0),
+        troopsLost: Number(r.troops_lost || 0),
+        performanceGrade: r.performance_grade || 'B',
+        performanceGradeColor: getGradeMeta(r.performance_grade || 'B').color,
+        performanceScore: Number(r.performance_score || 0),
+        teamSize: Number(r.team_size || 1),
+        starsDelta: Number(r.stars_delta || 0),
+        pointsDelta: Number(r.points_delta || 0),
+        playedAt: r.played_at,
+      })),
+      tiersCatalog: RANK_TIERS,
+    });
+  } catch (err) {
+    console.error('[RANK ME]', err);
+    return res.status(500).json({ message: 'Không thể tải thông tin Rank cá nhân.' });
+  }
+});
+
+// GET /api/rank/leaderboard — Bảng xếp hạng Thế giới đa hạng mục
+router.get('/leaderboard', requireAuth, async (req, res) => {
+  try {
+    const limit = Math.max(5, Math.min(50, Math.floor(Number(req.query.limit) || 20)));
+    await ensureUserRank(req.user.id);
+
+    // 1. Top Rank (Thiên Đế / Top Server)
+    const [topRankRows] = await pool.query(
+      `SELECT u.id AS user_id, u.username, u.display_name, u.is_bot, u.is_online,
+              r.rank_tier, r.rank_tier_index, r.rank_stars, r.rank_points, r.peak_rank
+       FROM user_ranks r
+       JOIN users u ON u.id = r.user_id
+       WHERE u.is_active = 1
+       ORDER BY r.rank_tier_index DESC, r.rank_stars DESC, r.rank_points DESC
+       LIMIT ?`,
+      [limit],
+    );
+
+    // 2. Diệt nhiều lính nhất (tổng + max 1 trận)
+    const [topKillsRows] = await pool.query(
+      `SELECT u.id AS user_id, u.username, u.display_name, u.is_bot, u.is_online,
+              COALESCE(r.rank_tier, 'SAT') AS rank_tier,
+              SUM(m.troops_killed) AS total_kills,
+              MAX(m.troops_killed) AS max_kills_in_match,
+              SUM(m.siege_killed) AS total_siege_killed,
+              COUNT(*) AS total_matches
+       FROM match_history m
+       JOIN users u ON u.id = m.user_id
+       LEFT JOIN user_ranks r ON r.user_id = u.id
+       GROUP BY u.id, u.username, u.display_name, u.is_bot, u.is_online, r.rank_tier
+       ORDER BY total_kills DESC, max_kills_in_match DESC
+       LIMIT ?`,
+      [limit],
+    );
+
+    // 3. Chiếm thành nhanh nhất (tốc độ thành/phút cao nhất trong 1 trận thắng có >= 2 thành)
+    const [fastestRows] = await pool.query(
+      `SELECT u.id AS user_id, u.username, u.display_name, u.is_bot, u.is_online,
+              COALESCE(r.rank_tier, 'SAT') AS rank_tier,
+              MAX(m.cities_captured / GREATEST(1, m.duration_sec / 60.0)) AS cities_per_min,
+              MIN(m.duration_sec) AS best_duration_sec,
+              MAX(m.cities_captured) AS max_cities
+       FROM match_history m
+       JOIN users u ON u.id = m.user_id
+       LEFT JOIN user_ranks r ON r.user_id = u.id
+       WHERE m.result = 'win' AND m.cities_captured >= 2 AND m.duration_sec > 0
+       GROUP BY u.id, u.username, u.display_name, u.is_bot, u.is_online, r.rank_tier
+       ORDER BY cities_per_min DESC, best_duration_sec ASC
+       LIMIT ?`,
+      [limit],
+    );
+
+    // 4. Chiến thuật gia tài ba (nhiều S/SS/SSS nhất)
+    const [strategistRows] = await pool.query(
+      `SELECT u.id AS user_id, u.username, u.display_name, u.is_bot, u.is_online,
+              COALESCE(r.rank_tier, 'SAT') AS rank_tier,
+              SUM(CASE WHEN m.performance_grade IN ('S','SS','SSS') THEN 1 ELSE 0 END) AS high_grade_count,
+              SUM(CASE WHEN m.performance_grade = 'SSS' THEN 1 ELSE 0 END) AS sss_count,
+              SUM(CASE WHEN m.performance_grade = 'SS' THEN 1 ELSE 0 END) AS ss_count,
+              SUM(CASE WHEN m.performance_grade = 'S' THEN 1 ELSE 0 END) AS s_count,
+              ROUND(AVG(m.performance_score)) AS avg_score
+       FROM match_history m
+       JOIN users u ON u.id = m.user_id
+       LEFT JOIN user_ranks r ON r.user_id = u.id
+       GROUP BY u.id, u.username, u.display_name, u.is_bot, u.is_online, r.rank_tier
+       HAVING high_grade_count > 0
+       ORDER BY high_grade_count DESC, sss_count DESC, avg_score DESC
+       LIMIT ?`,
+      [limit],
+    );
+
+    const myRankRow = await ensureUserRank(req.user.id);
+
+    return res.json({
+      topRank: topRankRows.map((r, idx) => ({
+        position: idx + 1,
+        userId: r.user_id,
+        username: r.username,
+        displayName: r.display_name,
+        isBot: Boolean(r.is_bot),
+        isOnline: Boolean(r.is_online),
+        ...serializeRank(r),
+      })),
+      topKills: topKillsRows.map((r, idx) => {
+        const t = getRankTier(r.rank_tier);
+        return {
+          position: idx + 1,
+          userId: r.user_id,
+          username: r.username,
+          displayName: r.display_name,
+          isBot: Boolean(r.is_bot),
+          isOnline: Boolean(r.is_online),
+          rankTier: t.code,
+          rankName: t.name,
+          rankIcon: t.icon,
+          totalKills: Number(r.total_kills || 0),
+          maxKillsInMatch: Number(r.max_kills_in_match || 0),
+          totalSiegeKilled: Number(r.total_siege_killed || 0),
+          totalMatches: Number(r.total_matches || 0),
+        };
+      }),
+      fastestCapture: fastestRows.map((r, idx) => {
+        const t = getRankTier(r.rank_tier);
+        return {
+          position: idx + 1,
+          userId: r.user_id,
+          username: r.username,
+          displayName: r.display_name,
+          isBot: Boolean(r.is_bot),
+          isOnline: Boolean(r.is_online),
+          rankTier: t.code,
+          rankName: t.name,
+          rankIcon: t.icon,
+          citiesPerMin: Number(Number(r.cities_per_min || 0).toFixed(2)),
+          bestDurationSec: Number(r.best_duration_sec || 0),
+          maxCities: Number(r.max_cities || 0),
+        };
+      }),
+      topStrategist: strategistRows.map((r, idx) => {
+        const t = getRankTier(r.rank_tier);
+        return {
+          position: idx + 1,
+          userId: r.user_id,
+          username: r.username,
+          displayName: r.display_name,
+          isBot: Boolean(r.is_bot),
+          isOnline: Boolean(r.is_online),
+          rankTier: t.code,
+          rankName: t.name,
+          rankIcon: t.icon,
+          highGradeCount: Number(r.high_grade_count || 0),
+          sssCount: Number(r.sss_count || 0),
+          ssCount: Number(r.ss_count || 0),
+          sCount: Number(r.s_count || 0),
+          avgScore: Number(r.avg_score || 0),
+        };
+      }),
+      myRank: serializeRank(myRankRow),
+    });
+  } catch (err) {
+    console.error('[RANK LEADERBOARD]', err);
+    return res.status(500).json({ message: 'Không thể tải Bảng xếp hạng Thế giới.' });
+  }
+});
+
+export default router;

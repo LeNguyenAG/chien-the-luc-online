@@ -1,0 +1,771 @@
+<script setup>
+import { computed, reactive, ref, watch } from 'vue';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Crown,
+  Gauge,
+  Shield,
+  Swords,
+  Wheat,
+  X,
+} from '@lucide/vue';
+import { UNIT_TYPES } from '../data/warfare.data.js';
+import {
+  collectSkillEffects,
+  computeConvoySpeedMult,
+  sumUnitMix,
+} from '../data/conquestEngine.js';
+import { GENERAL_ROLE_META } from '../stores/campaign.store.js';
+import { GeneralBannerIcon, OutpostIcon, UnitIcon } from './icons/index.js';
+
+const UNIT_KEYS = ['INFANTRY', 'ARCHER', 'CAVALRY', 'SIEGE'];
+const QUICK_PCTS = [25, 50, 75, 100];
+
+const props = defineProps({
+  fromNode: { type: Object, required: true },
+  toNode: { type: Object, required: true },
+  stationedGenerals: { type: Array, default: () => [] },
+  allGenerals: { type: Array, default: () => [] },
+  distancePx: { type: Number, default: 0 },
+  baseSpeed: { type: Number, default: 39 },
+  unitSkills: { type: Object, default: () => ({}) },
+  initialRatio: { type: Number, default: 0.5 },
+  grainEconomy: { type: Object, default: null },
+});
+
+const emit = defineEmits(['confirm', 'cancel', 'open-supply']);
+
+const selectedUnits = reactive({
+  INFANTRY: 0,
+  ARCHER: 0,
+  CAVALRY: 0,
+  SIEGE: 0,
+});
+const selectedGeneralRole = ref(null);
+const activePct = ref(50);
+
+const availableUnits = computed(() => ({
+  INFANTRY: Math.max(0, Math.floor(Number(props.fromNode?.units?.INFANTRY || 0))),
+  ARCHER: Math.max(0, Math.floor(Number(props.fromNode?.units?.ARCHER || 0))),
+  CAVALRY: Math.max(0, Math.floor(Number(props.fromNode?.units?.CAVALRY || 0))),
+  SIEGE: Math.max(0, Math.floor(Number(props.fromNode?.units?.SIEGE || 0))),
+}));
+
+const totalAvailable = computed(() => sumUnitMix(availableUnits.value));
+const totalSelected = computed(() => sumUnitMix(selectedUnits));
+const remainingGarrison = computed(() => Math.max(0, totalAvailable.value - totalSelected.value));
+
+function applyPercent(pct) {
+  activePct.value = pct;
+  const ratio = pct / 100;
+  for (const key of UNIT_KEYS) {
+    selectedUnits[key] = Math.min(
+      availableUnits.value[key],
+      Math.floor(availableUnits.value[key] * ratio),
+    );
+  }
+  // Giữ lại ít nhất 1 lính giữ thành khi bấm chọn nhanh (nếu tổng thành > 1)
+  if (pct >= 100 && totalAvailable.value > 1 && sumUnitMix(selectedUnits) >= totalAvailable.value) {
+    const largest = [...UNIT_KEYS].sort((a, b) => selectedUnits[b] - selectedUnits[a])[0];
+    if (selectedUnits[largest] > 0) selectedUnits[largest] -= 1;
+  }
+  if (pct > 0 && totalAvailable.value >= 1 && sumUnitMix(selectedUnits) === 0) {
+    const largest = [...UNIT_KEYS].sort((a, b) => availableUnits.value[b] - availableUnits.value[a])[0];
+    if (availableUnits.value[largest] > 0) selectedUnits[largest] = 1;
+  }
+}
+
+function setUnitCount(key, rawVal) {
+  activePct.value = null;
+  const n = Math.max(0, Math.min(availableUnits.value[key], Math.floor(Number(rawVal) || 0)));
+  selectedUnits[key] = n;
+}
+
+function toggleGeneral(role) {
+  selectedGeneralRole.value = selectedGeneralRole.value === role ? null : role;
+}
+
+const chosenGeneral = computed(() =>
+  props.stationedGenerals.find((g) => g.role === selectedGeneralRole.value) || null,
+);
+
+const skillEff = computed(() =>
+  collectSkillEffects(chosenGeneral.value?.skills || [], props.unitSkills || {}),
+);
+
+const speedMult = computed(() => {
+  if (totalSelected.value <= 0) return 0;
+  return computeConvoySpeedMult(selectedUnits, props.unitSkills || {}) * (1 + skillEff.value.marchSpeedPct);
+});
+
+const estimatedSpeed = computed(() => Math.round(props.baseSpeed * speedMult.value * 10) / 10);
+
+const hasSiege = computed(() => selectedUnits.SIEGE > 0);
+const speedLabel = computed(() => {
+  if (totalSelected.value <= 0) return '—';
+  if (speedMult.value >= 1.25) return 'Rất nhanh';
+  if (speedMult.value >= 0.95) return 'Bình thường';
+  if (speedMult.value >= 0.72) return 'Hơi chậm';
+  return 'Rất chậm';
+});
+
+const cityGrain = computed(() => Math.max(0, Math.floor(Number(props.fromNode?.localGrain ?? 0))));
+const neededGrain = computed(() =>
+  totalSelected.value > 0 ? Math.max(20, Math.round(totalSelected.value * 1.45)) : 0,
+);
+const carriedGrain = computed(() => Math.min(cityGrain.value, neededGrain.value));
+const remainingCityGrain = computed(() => Math.max(0, cityGrain.value - carriedGrain.value));
+const grainUpkeepMult = computed(() => Number(skillEff.value.grainUpkeepMult || 1));
+const estTravelSec = computed(() =>
+  props.distancePx > 0 && estimatedSpeed.value > 0 ? Math.round(props.distancePx / estimatedSpeed.value) : 0,
+);
+const estTripDrain = computed(() => {
+  if (totalSelected.value <= 0 || estTravelSec.value <= 0) return 0;
+  return Math.round(Math.max(0.35, totalSelected.value * 0.04) * grainUpkeepMult.value * estTravelSec.value);
+});
+const grainShortage = computed(() => neededGrain.value > cityGrain.value || (estTripDrain.value > 0 && estTripDrain.value > carriedGrain.value));
+const lowCityGrain = computed(() => !grainShortage.value && remainingCityGrain.value < 45 && totalSelected.value > 0);
+const grainUpkeepPct = computed(() => Math.round(grainUpkeepMult.value * 100));
+
+const fallenGenerals = computed(() =>
+  (props.allGenerals || []).filter((g) => g.dead || g.status === 'TU_TRAN'),
+);
+const elsewhereGenerals = computed(() =>
+  (props.allGenerals || []).filter((g) => !g.dead && g.status !== 'TU_TRAN' && g.stationedCode && g.stationedCode !== props.fromNode?.code),
+);
+
+const unitRows = computed(() =>
+  UNIT_KEYS.map((key) => ({
+    key,
+    meta: UNIT_TYPES[key],
+    available: availableUnits.value[key],
+    selected: selectedUnits[key],
+  })),
+);
+
+function handleConfirm() {
+  if (totalSelected.value < 1) return;
+  emit('confirm', {
+    units: {
+      INFANTRY: selectedUnits.INFANTRY,
+      ARCHER: selectedUnits.ARCHER,
+      CAVALRY: selectedUnits.CAVALRY,
+      SIEGE: selectedUnits.SIEGE,
+    },
+    generalRole: selectedGeneralRole.value,
+  });
+}
+
+watch(
+  () => [props.fromNode?.code, props.toNode?.code],
+  () => {
+    const pct = Math.round((props.initialRatio || 0.5) * 100);
+    applyPercent(QUICK_PCTS.includes(pct) ? pct : 50);
+    selectedGeneralRole.value = props.stationedGenerals?.[0]?.role && !props.toNode?.isAlly
+      ? props.stationedGenerals[0].role
+      : null;
+  },
+  { immediate: true },
+);
+</script>
+
+<template>
+  <div class="deploy-backdrop" @click.self="emit('cancel')" @pointerdown.stop>
+    <section class="deploy-modal panel" role="dialog" aria-modal="true" aria-label="Điều binh xuất quân">
+      <header class="deploy-head">
+        <div>
+          <span class="deploy-eyebrow" :class="{ ally: toNode.isAlly }">
+            {{ toNode.isAlly ? 'LỆNH VIỆN QUÂN' : 'LỆNH XUẤT QUÂN TẤN CÔNG' }}
+          </span>
+          <h3 class="route-title">
+            <span>{{ fromNode.name }}</span>
+            <ArrowRight :size="17" class="route-arrow" />
+            <span>{{ toNode.name }}</span>
+          </h3>
+          <small class="route-sub">
+            Lực lượng hiện có tại {{ fromNode.short }}: <b>{{ totalAvailable }}</b> lính ·
+            <OutpostIcon type="KHO_LUONG" :size="15" /> Lương kho: <b>{{ cityGrain }}</b>
+            <template v-if="grainEconomy">
+              (+{{ grainEconomy.ratePerSec }}/s · {{ grainEconomy.ratePerMin }}/ph · nuôi tối đa <b>{{ grainEconomy.maxSustainedTroops }}</b> quân · xuất 1 đợt <b>~{{ grainEconomy.maxMarchTroops }}</b> quân<template v-if="grainEconomy.isOutpost"> · đồn trú <b>+{{ grainEconomy.garrisonBonusPct }}%</b></template>)
+            </template>
+          </small>
+        </div>
+        <button type="button" class="icon-button" title="Đóng" @click="emit('cancel')">
+          <X :size="17" />
+        </button>
+      </header>
+
+      <!-- Thân modal 2 cột gọn gàng cho màn hình ngang desktop -->
+      <div class="deploy-body">
+        <!-- Cột trái: Chọn nhanh & 4 binh chủng -->
+        <div class="deploy-col-left">
+          <div class="quick-row">
+            <span>Chọn nhanh:</span>
+            <div class="quick-btns">
+              <button
+                v-for="pct in QUICK_PCTS"
+                :key="pct"
+                type="button"
+                :class="{ active: activePct === pct }"
+                @click="applyPercent(pct)"
+              >
+                {{ pct }}%
+              </button>
+            </div>
+          </div>
+
+          <div class="units-list">
+            <div
+              v-for="row in unitRows"
+              :key="row.key"
+              class="unit-row"
+              :class="{ empty: row.available === 0 }"
+            >
+              <div class="u-label">
+                <UnitIcon :unit="row.key" :size="26" />
+                <div>
+                  <b>{{ row.meta.name }}</b>
+                  <small>Có: {{ row.available }}</small>
+                </div>
+              </div>
+
+              <input
+                type="range"
+                min="0"
+                :max="row.available"
+                :value="row.selected"
+                :disabled="row.available === 0"
+                class="u-slider"
+                @input="setUnitCount(row.key, $event.target.value)"
+              />
+
+              <input
+                type="number"
+                min="0"
+                :max="row.available"
+                :value="row.selected"
+                :disabled="row.available === 0"
+                class="u-num"
+                @input="setUnitCount(row.key, $event.target.value)"
+              />
+            </div>
+          </div>
+        </div>
+
+        <!-- Cột phải: Tướng cắm cờ, Dự tính tốc độ/lương & Cảnh báo -->
+        <div class="deploy-col-right">
+          <div class="gen-section">
+            <div class="gen-section-head">
+              <span><Crown :size="14" /> Tướng tại {{ fromNode.short }}</span>
+              <small>{{ selectedGeneralRole ? '1 tướng xuất trận' : 'Ở lại thủ thành' }}</small>
+            </div>
+
+            <div v-if="!stationedGenerals.length && !fallenGenerals.length && !elsewhereGenerals.length" class="gen-empty">
+              Không có tướng nào đang cắm cờ tại thành này.
+            </div>
+
+            <div v-else class="gen-list">
+              <button
+                v-for="g in stationedGenerals"
+                :key="g.role"
+                type="button"
+                class="gen-chip"
+                :class="{ active: selectedGeneralRole === g.role }"
+                @click="toggleGeneral(g.role)"
+              >
+                <input type="checkbox" :checked="selectedGeneralRole === g.role" tabindex="-1" readonly />
+                <GeneralBannerIcon :role="g.role" :size="22" />
+                <div class="g-info">
+                  <b>{{ g.name }}</b>
+                  <small>HP {{ Math.round(g.hp ?? 100) }}/{{ Math.round(g.maxHp ?? 120) }}</small>
+                </div>
+                <em class="g-state">
+                  <Swords v-if="selectedGeneralRole === g.role" :size="11" />
+                  <Shield v-else :size="11" />
+                  {{ selectedGeneralRole === g.role ? 'Đi cùng' : 'Thủ thành' }}
+                </em>
+              </button>
+
+              <div v-for="g in elsewhereGenerals" :key="`other-${g.role}`" class="gen-chip disabled elsewhere">
+                <GeneralBannerIcon :role="g.role" :size="20" />
+                <div class="g-info">
+                  <b>{{ g.name }}</b>
+                  <small>Đang đóng tại {{ g.stationedName || g.stationedCode }}</small>
+                </div>
+                <em class="g-state">Khác thành</em>
+              </div>
+
+              <div v-for="g in fallenGenerals" :key="`dead-${g.role}`" class="gen-chip disabled dead">
+                <input type="checkbox" disabled tabindex="-1" />
+                <GeneralBannerIcon :role="g.role" :size="20" />
+                <div class="g-info">
+                  <b>{{ g.name }}</b>
+                  <small>Không thể hồi sinh trong trận này</small>
+                </div>
+                <em class="g-state dead-tag">Đã tử trận</em>
+              </div>
+            </div>
+          </div>
+
+          <div class="estimate-grid">
+            <div class="est-card">
+              <span><Gauge :size="12" /> Tốc độ dự tính</span>
+              <b :class="{ slow: hasSiege }">
+                {{ estimatedSpeed }} px/s <small>({{ speedLabel }})</small>
+              </b>
+            </div>
+            <div class="est-card">
+              <span><Wheat :size="12" /> Lương / Kho còn lại</span>
+              <b :class="{ warn: grainShortage }">
+                {{ carriedGrain }} đi · còn {{ remainingCityGrain }}
+              </b>
+              <small v-if="estTripDrain > 0">
+                Tiêu hao (~{{ estTravelSec }}s): <b>{{ estTripDrain }}</b>
+                <template v-if="grainUpkeepPct < 100"> ({{ grainUpkeepPct }}%)</template>
+              </small>
+            </div>
+          </div>
+
+          <div v-if="hasSiege" class="deploy-warn">
+            <AlertTriangle :size="13" />
+            <span>Có kẹp <b>Công Thành</b> — tốc độ hành quân bị kéo chậm!</span>
+          </div>
+          <div v-if="grainShortage" class="deploy-warn danger">
+            <AlertTriangle :size="13" />
+            <span>Thiếu lương ({{ carriedGrain }} / ~{{ Math.max(neededGrain, estTripDrain) }}) — dễ cạn giữa đường!</span>
+          </div>
+          <div v-else-if="lowCityGrain" class="deploy-warn">
+            <AlertTriangle :size="13" />
+            <span>Kho lương {{ fromNode.short }} chỉ còn <b>{{ remainingCityGrain }}</b> sau khi xuất quân!</span>
+          </div>
+        </div>
+      </div>
+
+      <footer class="deploy-foot">
+        <div class="foot-summary">
+          Xuất: <b>{{ totalSelected }}</b> · Còn giữ thành: <b>{{ remainingGarrison }}</b>
+        </div>
+        <div class="foot-actions">
+          <button type="button" class="button button-ghost" @click="emit('cancel')">Hủy</button>
+          <button
+            v-if="toNode.isAlly"
+            type="button"
+            class="button button-secondary"
+            title="Chuyển lúa bằng xe ngựa sang thành này"
+            @click="emit('open-supply')"
+          >
+            <Wheat :size="15" /> Vận lương
+          </button>
+          <button
+            type="button"
+            class="button button-primary"
+            :disabled="totalSelected < 1"
+            @click="handleConfirm"
+          >
+            <Swords :size="15" /> Xuất quân ({{ totalSelected }})
+          </button>
+        </div>
+      </footer>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.deploy-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  background: rgba(8, 6, 4, 0.72);
+  backdrop-filter: blur(5px);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.deploy-modal {
+  width: min(900px, 96vw);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  background: linear-gradient(160deg, #1e1811, #130f0b);
+  border: 1px solid rgba(216, 174, 98, 0.48);
+  border-radius: 14px;
+  color: #f4ead6;
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65);
+}
+
+.deploy-head {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 20px 12px;
+  border-bottom: 1px solid rgba(216, 174, 98, 0.2);
+  background: rgba(18, 14, 10, 0.92);
+}
+
+.deploy-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 20px;
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.deploy-col-left,
+.deploy-col-right {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+
+.deploy-eyebrow {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #f4a48f;
+}
+
+.deploy-eyebrow.ally {
+  color: #8ee0b0;
+}
+
+.route-title {
+  margin: 4px 0 3px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  font-size: 19px;
+  color: #f3d794;
+}
+
+.route-arrow {
+  color: #d8ae62;
+}
+
+.route-sub {
+  font-size: 12px;
+  color: #b4a58d;
+}
+
+.quick-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(216, 174, 98, 0.18);
+  font-size: 12px;
+  color: #c7b89e;
+}
+
+.quick-btns {
+  display: flex;
+  gap: 6px;
+}
+
+.quick-btns button {
+  min-width: 52px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid rgba(216, 174, 98, 0.28);
+  background: rgba(0, 0, 0, 0.25);
+  color: #e8dac0;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.quick-btns button.active {
+  color: #21170a;
+  border-color: #e1ba72;
+  background: linear-gradient(135deg, #f0d18d, #c99340);
+}
+
+.units-list {
+  display: grid;
+  gap: 6px;
+}
+
+.unit-row {
+  display: grid;
+  grid-template-columns: 122px minmax(0, 1fr) 64px;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(216, 174, 98, 0.16);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.unit-row.empty {
+  opacity: 0.45;
+}
+
+.u-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.u-ico {
+  font-size: 18px;
+}
+
+.u-label b {
+  display: block;
+  font-size: 13px;
+}
+
+.u-label small {
+  font-size: 11px;
+  color: #ad9f88;
+}
+
+.u-slider {
+  width: 100%;
+  accent-color: #d8ae62;
+  cursor: pointer;
+}
+
+.u-num {
+  width: 100%;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(216, 174, 98, 0.28);
+  background: rgba(0, 0, 0, 0.32);
+  color: #f4ead6;
+  text-align: center;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.gen-section {
+  display: grid;
+  gap: 7px;
+}
+
+.gen-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: #d8c8ad;
+}
+
+.gen-section-head span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+}
+
+.gen-section-head small {
+  color: #ad9f88;
+  font-size: 11px;
+}
+
+.gen-empty {
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px dashed rgba(216, 174, 98, 0.2);
+  font-size: 12px;
+  color: #938672;
+  text-align: center;
+}
+
+.gen-list {
+  display: grid;
+  gap: 5px;
+  max-height: 162px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.gen-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(216, 174, 98, 0.2);
+  background: rgba(255, 255, 255, 0.02);
+  color: #f4ead6;
+  cursor: pointer;
+  text-align: left;
+}
+
+.gen-chip.active {
+  border-color: rgba(240, 207, 123, 0.7);
+  background: rgba(216, 174, 98, 0.14);
+}
+
+.gen-chip input[type='checkbox'] {
+  accent-color: #d8ae62;
+  pointer-events: none;
+}
+
+.g-badge {
+  font-size: 17px;
+}
+
+.g-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.g-info b {
+  display: block;
+  font-size: 13px;
+}
+
+.g-info small {
+  font-size: 11px;
+  color: #ad9f88;
+}
+
+.g-state {
+  font-style: normal;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ad9f88;
+}
+
+.gen-chip.active .g-state {
+  color: #f3d794;
+}
+
+.gen-chip.disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.gen-chip.dead {
+  border-color: rgba(190, 85, 76, 0.32);
+  background: rgba(120, 32, 26, 0.14);
+}
+
+.gen-chip.dead .g-info b {
+  text-decoration: line-through;
+  color: #c79a96;
+}
+
+.gen-chip .dead-tag {
+  color: #f49b94;
+}
+
+.estimate-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.est-card {
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(216, 174, 98, 0.2);
+  background: rgba(0, 0, 0, 0.24);
+  display: grid;
+  gap: 3px;
+}
+
+.est-card span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #ad9f88;
+}
+
+.est-card b {
+  font-size: 13px;
+  color: #f4ead6;
+}
+
+.est-card b.slow {
+  color: #f4c16e;
+}
+
+.est-card b.warn {
+  color: #f49b94;
+}
+
+.est-card small {
+  font-weight: 500;
+  color: #b4a58d;
+  font-size: 11px;
+}
+
+.deploy-warn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  border: 1px solid rgba(211, 155, 61, 0.4);
+  background: rgba(211, 155, 61, 0.12);
+  color: #f4d08c;
+}
+
+.deploy-warn.danger {
+  border-color: rgba(190, 85, 76, 0.45);
+  background: rgba(190, 85, 76, 0.14);
+  color: #f6b7b2;
+}
+
+.deploy-foot {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 20px;
+  border-top: 1px solid rgba(216, 174, 98, 0.2);
+  background: rgba(18, 14, 10, 0.94);
+}
+
+@media (max-width: 780px) {
+  .deploy-body {
+    grid-template-columns: 1fr;
+    padding: 12px 14px;
+  }
+  .deploy-head,
+  .deploy-foot {
+    padding: 12px 14px;
+  }
+  .gen-list {
+    max-height: none;
+  }
+}
+
+.foot-summary {
+  font-size: 12px;
+  color: #c7b89e;
+}
+
+.foot-summary b {
+  color: #f3d794;
+}
+
+.foot-actions {
+  display: flex;
+  gap: 8px;
+}
+</style>
