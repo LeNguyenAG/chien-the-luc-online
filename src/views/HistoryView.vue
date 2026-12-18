@@ -436,7 +436,7 @@ onMounted(() => {
                 <b class="gold-txt">{{ row.rankPoints.toLocaleString('vi-VN') }}</b>
                 <small class="muted"> / {{ POINTS_PER_BONUS_STAR }}</small>
               </td>
-              <td>{{ row.peakRankIcon }} {{ row.peakRankName }}</td>
+              <td>{{ row.peakRankIcon }} {{ row.peakRank ? getRankTier(row.peakRank).name : row.peakRankName }}</td>
             </tr>
           </tbody>
         </table>

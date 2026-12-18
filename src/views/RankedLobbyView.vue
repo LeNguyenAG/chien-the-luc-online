@@ -23,6 +23,7 @@ import {
 } from '@lucide/vue';
 import api, { apiError } from '../api/axios.js';
 import { t } from '../i18n/index.js';
+import { getRankTier } from '../data/rank.data.js';
 import { useAuthStore } from '../stores/auth.store.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
 import RankBadge from '../components/icons/RankBadge.vue';
@@ -275,7 +276,7 @@ onBeforeUnmount(() => {
 
         <div class="rank-meta-pills">
           <span class="meta-chip gold"><Crown :size="13" /> {{ t('ranked.serverRank', { pos: ladderPos }) }}</span>
-          <span class="meta-chip">{{ t('ranked.peak') }} <b>{{ myRank.peakRankName || myRank.rankName }}</b></span>
+          <span class="meta-chip">{{ t('ranked.peak') }} <b>{{ myRank.peakRank ? getRankTier(myRank.peakRank).name : (myRank.peakRankName || getRankTier(myRank.rankTier).name) }}</b></span>
           <span class="meta-chip violet">
             <Sparkles :size="13" />
             SSS: <b>{{ gradeStats.sssCount }}</b> · SS: <b>{{ gradeStats.ssCount }}</b> · S: <b>{{ gradeStats.sCount }}</b>
@@ -470,7 +471,7 @@ onBeforeUnmount(() => {
               <RankBadge :tier="u.rankTier" :stars="u.rankStars" :size="32" :show-label="false" :show-stars="false" compact />
               <div class="f-info">
                 <b>{{ u.displayName }}</b>
-                <small>{{ u.rankName }} · {{ u.rankStars }}★</small>
+                <small>{{ u.rankTier ? getRankTier(u.rankTier).name : u.rankName }} · {{ u.rankStars }}★</small>
               </div>
               <button
                 v-if="u.relation === 'none'"
@@ -495,7 +496,7 @@ onBeforeUnmount(() => {
               <RankBadge :tier="f.rankTier" :stars="f.rankStars" :size="34" :show-label="false" :show-stars="false" compact />
               <div class="f-info">
                 <b>{{ f.displayName }}</b>
-                <small>{{ f.rankName }} {{ f.rankStars }}★ · {{ (f.isOnline || f.isBot) ? 'Online' : 'Offline' }}</small>
+                <small>{{ f.rankTier ? getRankTier(f.rankTier).name : f.rankName }} {{ f.rankStars }}★ · {{ (f.isOnline || f.isBot) ? 'Online' : 'Offline' }}</small>
               </div>
               <button
                 type="button"
@@ -556,7 +557,7 @@ onBeforeUnmount(() => {
         <div class="it-icon"><Bell :size="18" /></div>
         <div class="it-body">
           <span class="it-eyebrow">{{ t('ranked.inviteEyebrow') }}</span>
-          <b>{{ inv.fromUser?.rankIcon }} {{ inv.fromUser?.displayName }} ({{ inv.fromUser?.rankName }})</b>
+          <b>{{ inv.fromUser?.rankIcon }} {{ inv.fromUser?.displayName }} ({{ inv.fromUser?.rankTier ? getRankTier(inv.fromUser.rankTier).name : inv.fromUser?.rankName }})</b>
           <small v-if="inv.roomName">{{ t('ranked.invitedTo', { name: inv.roomName, code: inv.roomCode }) }}</small>
         </div>
         <div class="it-actions">

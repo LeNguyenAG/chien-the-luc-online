@@ -1,3 +1,5 @@
+import { tr } from '../i18n/runtime.js';
+
 export const ARENA_CONSTANTS = Object.freeze({
   INITIAL_NORMAL_SOLDIERS: 42,
   INITIAL_ELITE_SOLDIERS: 3,
@@ -20,17 +22,17 @@ export const ARENA_CONSTANTS = Object.freeze({
 });
 
 export const ARENA_REGION_BUFFS = Object.freeze({
-  VUA_LUONG: { code: 'VUA_LUONG', name: 'Vựa Lương Thảo', icon: '🌾', color: '#d9b552', summary: '+250 lương đầu trận & giữ sĩ khí dồi dào.' },
-  KY_MA: { code: 'KY_MA', name: 'Đất Kỵ Mã', icon: '🐎', color: '#e38b55', summary: '+10% tốc độ di chuyển nòng bắn & đạn bay nhanh hơn.' },
-  HIEM_DIA: { code: 'HIEM_DIA', name: 'Hiểm Địa Thành Quách', icon: '🏯', color: '#7fa8c9', summary: '+1 Công sự chắn đạn (tối đa 4) & tăng +1 HP công sự.' },
-  XUONG_REN: { code: 'XUONG_REN', name: 'Xưởng Rèn Binh Công', icon: '⚒️', color: '#c9725b', summary: '+12% tốc độ tụ lực bắn thun & phá khiên nhanh.' },
-  BIEN_HAI: { code: 'BIEN_HAI', name: 'Thủy Lộ Duyên Hải', icon: '⛵', color: '#4ca9bd', summary: '+25% tốc độ chiếm 5 Ô Trung Tuyến & +1 quân hồi sau trận.' },
+  VUA_LUONG: { code: 'VUA_LUONG', get name() { return tr('ar.b.vl', 'Granary Heartland'); }, icon: '🌾', color: '#d9b552', get summary() { return tr('ar.b.vls', '+250 starting grain & high morale.'); } },
+  KY_MA: { code: 'KY_MA', get name() { return tr('ar.b.km', 'Cavalry Country'); }, icon: '🐎', color: '#e38b55', get summary() { return tr('ar.b.kms', '+10% aim speed & faster projectiles.'); } },
+  HIEM_DIA: { code: 'HIEM_DIA', get name() { return tr('ar.b.hd', 'Fortified Ground'); }, icon: '🏯', color: '#7fa8c9', get summary() { return tr('ar.b.hds', '+1 barricade & +1 HP.'); } },
+  XUONG_REN: { code: 'XUONG_REN', get name() { return tr('ar.b.xr', 'Master Forge'); }, icon: '⚒️', color: '#c9725b', get summary() { return tr('ar.b.xrs', '+12% charge speed.'); } },
+  BIEN_HAI: { code: 'BIEN_HAI', get name() { return tr('ar.b.bh', 'Coastal Waterway'); }, icon: '⛵', color: '#4ca9bd', get summary() { return tr('ar.b.bhs', '+25% capture speed.'); } },
 });
 
 export const FORMATION_PRESETS = Object.freeze({
   PHUONG_TRAN: {
-    name: 'Phương Trận Kiên Thủ (6×7)',
-    desc: 'Công sự dựng tường kín tuyến đầu, Tinh Nhuệ giữ trung tâm, Kho Lương & Tướng bọc hậu chắc chắn.',
+    get name() { return tr('ar.f.1', 'Square Fortress (6×7)'); },
+    get desc() { return tr('ar.f.1d', 'Solid front barricades.'); },
     depotCell: [0, 3],
     fortCells: [[5, 1], [5, 2], [5, 4], [5, 5]],
     generalCells: [[1, 2], [1, 4], [0, 1]],
@@ -38,8 +40,8 @@ export const FORMATION_PRESETS = Object.freeze({
     priorityCells: [[4, 1], [4, 2], [4, 3], [4, 4], [4, 5], [3, 1], [3, 2], [3, 3], [3, 4], [3, 5], [2, 1], [2, 2], [2, 3], [2, 4], [2, 5], [4, 0], [4, 6], [3, 0], [3, 6], [2, 0], [2, 6]],
   },
   NGU_LAN: {
-    name: 'Ngư Lân So Le (6×7)',
-    desc: 'Xếp so le như vảy cá chống Hỏa Công lan và đạn xuyên tuyến.',
+    get name() { return tr('ar.f.2', 'Fish-Scale Stagger (6×7)'); },
+    get desc() { return tr('ar.f.2d', 'Staggered formation.'); },
     depotCell: [0, 3],
     fortCells: [[5, 0], [5, 2], [5, 4], [5, 6]],
     generalCells: [[1, 1], [1, 5], [0, 5]],
@@ -47,8 +49,8 @@ export const FORMATION_PRESETS = Object.freeze({
     priorityCells: [[5, 1], [5, 3], [4, 0], [4, 2], [4, 4], [4, 6], [3, 1], [3, 3], [3, 5], [2, 0], [2, 2], [2, 4], [2, 6], [1, 0], [1, 3], [1, 6], [0, 1], [0, 4]],
   },
   PHONG_THI: {
-    name: 'Phong Thỉ Mũi Nhọn (6×7)',
-    desc: 'Dồn chủ lực trục giữa ép chiếm nhanh 5 ô trung tuyến & hòm lương.',
+    get name() { return tr('ar.f.3', 'Arrowhead Wedge (6×7)'); },
+    get desc() { return tr('ar.f.3d', 'Center-lane push.'); },
     depotCell: [0, 6],
     fortCells: [[5, 2], [5, 3], [5, 4], [4, 1]],
     generalCells: [[2, 2], [2, 4], [1, 3]],
@@ -56,8 +58,8 @@ export const FORMATION_PRESETS = Object.freeze({
     priorityCells: [[4, 2], [4, 3], [4, 4], [5, 1], [5, 5], [3, 2], [3, 3], [3, 4], [4, 5], [3, 1], [3, 5], [2, 1], [2, 3], [2, 5], [4, 0], [4, 6], [3, 0], [3, 6]],
   },
   BAT_QUAI: {
-    name: 'Bát Quái Biến Hóa (6×7)',
-    desc: 'Bao bọc Tướng ở tâm bằng vòng lính & công sự chia 4 góc.',
+    get name() { return tr('ar.f.4', 'Eight Trigrams (6×7)'); },
+    get desc() { return tr('ar.f.4d', 'Protected center general.'); },
     depotCell: [0, 0],
     fortCells: [[5, 1], [5, 5], [3, 0], [3, 6]],
     generalCells: [[1, 2], [1, 4], [0, 3]],
@@ -65,8 +67,8 @@ export const FORMATION_PRESETS = Object.freeze({
     priorityCells: [[4, 1], [4, 5], [4, 2], [4, 3], [4, 4], [3, 1], [3, 5], [5, 2], [5, 4], [2, 1], [2, 2], [2, 4], [2, 5], [1, 1], [1, 5], [3, 2], [3, 4]],
   },
   NHAN_HANH: {
-    name: 'Nhạn Hành Hai Cánh (6×7)',
-    desc: 'Xòe rộng hai cánh trên–dưới bọc sườn và dễ kiểm soát cả 5 ô trung tuyến.',
+    get name() { return tr('ar.f.5', 'Wild Geese Wings (6×7)'); },
+    get desc() { return tr('ar.f.5d', 'Wide flanking wings.'); },
     depotCell: [0, 3],
     fortCells: [[5, 0], [5, 6], [4, 2], [4, 4]],
     generalCells: [[1, 1], [1, 5], [0, 4]],
@@ -81,17 +83,17 @@ export function totalRegionSoldiers(region) {
 
 export function evaluateGrainStatus(grain = 1200, maxGrain = ARENA_CONSTANTS.MAX_GRAIN) {
   const ratio = Math.max(0, Math.min(1, Number(grain || 0) / Math.max(1, Number(maxGrain || ARENA_CONSTANTS.MAX_GRAIN))));
-  if (ratio >= 0.7) return { code: 'DU_LUONG', label: 'Dư lương (+10% nạp)', ratio, reloadFactor: 1.1, speedFactor: 1.04, powerFactor: 1.08 };
-  if (ratio < 0.3) return { code: 'THIEU_LUONG', label: 'Thiếu lương (−22% nạp)', ratio, reloadFactor: 0.78, speedFactor: 0.85, powerFactor: 0.86 };
-  return { code: 'DU_DUNG', label: 'Đủ lương', ratio, reloadFactor: 1, speedFactor: 1, powerFactor: 1 };
+  if (ratio >= 0.7) return { code: 'DU_LUONG', get label() { return tr('ar.g.high', 'Surplus'); }, ratio, reloadFactor: 1.1, speedFactor: 1.04, powerFactor: 1.08 };
+  if (ratio < 0.3) return { code: 'THIEU_LUONG', get label() { return tr('ar.g.low', 'Low Grain'); }, ratio, reloadFactor: 0.78, speedFactor: 0.85, powerFactor: 0.86 };
+  return { code: 'DU_DUNG', get label() { return tr('ar.g.ok', 'Steady'); }, ratio, reloadFactor: 1, speedFactor: 1, powerFactor: 1 };
 }
 
 export function evaluateAiExperience(aiExp = 0) {
   const exp = Math.max(0, Math.floor(Number(aiExp || 0)));
-  if (exp >= 9) return { exp, rank: 'Danh Tướng AI', level: 4, aimSpread: 0.012, dodgeSkill: 0.94, powerFactor: 1.16 };
-  if (exp >= 5) return { exp, rank: 'Bách Chiến AI', level: 3, aimSpread: 0.025, dodgeSkill: 0.82, powerFactor: 1.11 };
-  if (exp >= 2) return { exp, rank: 'Lão Luyện AI', level: 2, aimSpread: 0.045, dodgeSkill: 0.62, powerFactor: 1.06 };
-  return { exp, rank: 'Tân Binh AI', level: 1, aimSpread: 0.075, dodgeSkill: 0.38, powerFactor: 1 };
+  if (exp >= 9) return { exp, rank: tr('ar.ai.4', 'Master AI'), level: 4, aimSpread: 0.012, dodgeSkill: 0.94, powerFactor: 1.16 };
+  if (exp >= 5) return { exp, rank: tr('ar.ai.3', 'Veteran AI'), level: 3, aimSpread: 0.025, dodgeSkill: 0.82, powerFactor: 1.11 };
+  if (exp >= 2) return { exp, rank: tr('ar.ai.2', 'Seasoned AI'), level: 2, aimSpread: 0.045, dodgeSkill: 0.62, powerFactor: 1.06 };
+  return { exp, rank: tr('ar.ai.1', 'Recruit AI'), level: 1, aimSpread: 0.075, dodgeSkill: 0.38, powerFactor: 1 };
 }
 
 export function computeOwnedRegionBuffs(ownerCode, allRegions = []) {
@@ -113,11 +115,11 @@ export function computeOwnedRegionBuffs(ownerCode, allRegions = []) {
 export function eligibleGeneralsForRound(generals = [], roundNumber = 1, lastRoundDeployedRoles = []) {
   const restedSet = new Set(roundNumber > 1 ? lastRoundDeployedRoles : []);
   return generals.map((general) => {
-    if (general.status === 'HY_SINH' || general.lives <= 0) return { ...general, eligible: false, reason: 'Hy sinh vĩnh viễn' };
-    if (general.status === 'BAT_SONG' || general.capturedBy) return { ...general, eligible: false, reason: `Bị bắt sống (chuộc ${ARENA_CONSTANTS.RANSOM_COST_SOLDIERS} lính)` };
-    if (general.status === 'TRONG_THUONG' || Number(general.injuredBattlesLeft || 0) > 0) return { ...general, eligible: false, reason: 'Dưỡng thương (nghỉ 1 trận)' };
-    if (restedSet.has(general.role)) return { ...general, eligible: false, reason: `Nghỉ Hiệp ${roundNumber} (vừa đánh Hiệp ${roundNumber - 1})` };
-    return { ...general, eligible: true, reason: 'Sẵn sàng' };
+    if (general.status === 'HY_SINH' || general.lives <= 0) return { ...general, eligible: false, reason: tr('ar.e.dead', 'Fallen permanently') };
+    if (general.status === 'BAT_SONG' || general.capturedBy) return { ...general, eligible: false, reason: tr('ar.e.cap', 'Captured', { n: ARENA_CONSTANTS.RANSOM_COST_SOLDIERS }) };
+    if (general.status === 'TRONG_THUONG' || Number(general.injuredBattlesLeft || 0) > 0) return { ...general, eligible: false, reason: tr('ar.e.inj', 'Recovering') };
+    if (restedSet.has(general.role)) return { ...general, eligible: false, reason: tr('ar.e.rest', 'Resting', { r: roundNumber, p: roundNumber - 1 }) };
+    return { ...general, eligible: true, reason: tr('ar.e.ok', 'Ready') };
   });
 }
 
@@ -164,8 +166,8 @@ export function ransomCapturedGeneral(region, generalRole) {
   const cost = ARENA_CONSTANTS.RANSOM_COST_SOLDIERS;
   const available = totalRegionSoldiers(region);
   const idx = (region.generals || []).findIndex((g) => g.role === generalRole && (g.status === 'BAT_SONG' || g.capturedBy));
-  if (idx < 0) return { ok: false, error: 'Không tìm thấy tướng bị bắt sống.' };
-  if (available < cost + 5) return { ok: false, error: `Cần tối thiểu ${cost + 5} lính để trả ${cost} lính chuộc tướng.` };
+  if (idx < 0) return { ok: false, error: tr('ar.err.noCap', 'Not found') };
+  if (available < cost + 5) return { ok: false, error: tr('ar.err.need', 'Not enough troops', { min: cost + 5, cost }) };
   let rem = cost;
   let normalSoldiers = Number(region.normalSoldiers || 0);
   let eliteSoldiers = Number(region.eliteSoldiers || 0);
@@ -382,8 +384,8 @@ export function simulateParallelMatchClient(attackerRegion, defenderRegion, matc
     attackerAfter: att,
     defenderAfter: def,
     summary: surrenderedBy
-      ? `${matchupLabel}: ${winReg.short} (${aiTier.rank}) thắng do đối thủ đầu hàng (bắt sống ${capturedName || 'Chủ tướng'}).`
-      : `${matchupLabel}: ${winReg.short} (${aiTier.rank}) hạ ${winnerCode === att.code ? def.short : att.short} (${winsA}–${winsD}), cướp +${ARENA_CONSTANTS.DEPOT_RAID_GRAIN} lương & hồi +${winnerCode === att.code ? recA.totalRecovered : recD.totalRecovered} quân.`,
+      ? tr('ar.log.surr', 'Won by surrender', { m: matchupLabel, w: winReg.short, r: aiTier.rank, c: capturedName || tr('ar.lord', 'Commander') })
+      : tr('ar.log.win', 'Victory', { m: matchupLabel, w: winReg.short, r: aiTier.rank, l: winnerCode === att.code ? def.short : att.short, a: winsA, d: winsD, g: ARENA_CONSTANTS.DEPOT_RAID_GRAIN, rec: winnerCode === att.code ? recA.totalRecovered : recD.totalRecovered }),
   };
 }
 

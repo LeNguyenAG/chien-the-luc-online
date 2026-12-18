@@ -1,5 +1,6 @@
 import { reactive } from 'vue';
 import api, { apiError } from '../api/axios.js';
+import { t } from '../i18n/index.js';
 import { useCampaignStore } from './campaign.store.js';
 
 const campaign = useCampaignStore();
@@ -68,7 +69,7 @@ const state = reactive({
       state.applyProfile(data);
       return data;
     } catch (err) {
-      state.error = apiError(err, 'Không thể tải dữ liệu Quân Doanh từ máy chủ.');
+      state.error = apiError(err, t('store.army.loadErr'));
       throw err;
     } finally {
       state.loading = false;
@@ -93,10 +94,10 @@ const state = reactive({
     try {
       const { data } = await api.patch(`/player/generals/${encodeURIComponent(role)}/rename`, { name });
       state.applyProfile(data.profile);
-      state.notice = `Đã đổi danh hiệu tướng thành "${name}".`;
+      state.notice = t('store.army.renamed', { name });
       return data.profile;
     } catch (err) {
-      state.error = apiError(err, 'Không thể đổi tên tướng.');
+      state.error = apiError(err, t('store.army.renameErr'));
       throw err;
     } finally {
       state.busy = false;
@@ -109,10 +110,10 @@ const state = reactive({
     try {
       const { data } = await api.post(`/player/generals/${encodeURIComponent(role)}/upgrade`);
       state.applyProfile(data.profile);
-      state.notice = `Đã nâng cấp tướng lên Lv.${data.level} (-${Number(data.cost || 0).toLocaleString('vi-VN')} vàng).`;
+      state.notice = t('store.army.genUpgraded', { lv: data.level, cost: Number(data.cost || 0).toLocaleString() });
       return data;
     } catch (err) {
-      state.error = apiError(err, 'Không thể nâng cấp tướng.');
+      state.error = apiError(err, t('store.army.genUpgradeErr'));
       throw err;
     } finally {
       state.busy = false;
@@ -128,10 +129,10 @@ const state = reactive({
         replaceSkillId,
       });
       state.applyProfile(data.profile);
-      state.notice = replaceSkillId ? 'Đã đổi kỹ năng tướng thành công!' : 'Đã học kỹ năng tướng mới!';
+      state.notice = replaceSkillId ? t('store.army.genSkillReplaced') : t('store.army.genSkillLearned');
       return data;
     } catch (err) {
-      state.error = apiError(err, 'Không thể học kỹ năng cho tướng.');
+      state.error = apiError(err, t('store.army.genSkillErr'));
       throw err;
     } finally {
       state.busy = false;
@@ -144,10 +145,10 @@ const state = reactive({
     try {
       const { data } = await api.post(`/player/units/${encodeURIComponent(unitId)}/upgrade`);
       state.applyProfile(data.profile);
-      state.notice = `Đã nâng cấp binh chủng lên Lv.${data.level} (-${Number(data.cost || 0).toLocaleString('vi-VN')} vàng).`;
+      state.notice = t('store.army.unitUpgraded', { lv: data.level, cost: Number(data.cost || 0).toLocaleString() });
       return data;
     } catch (err) {
-      state.error = apiError(err, 'Không thể nâng cấp binh chủng.');
+      state.error = apiError(err, t('store.army.unitUpgradeErr'));
       throw err;
     } finally {
       state.busy = false;
@@ -163,10 +164,10 @@ const state = reactive({
         replaceSkillId,
       });
       state.applyProfile(data.profile);
-      state.notice = replaceSkillId ? 'Đã đổi kỹ năng binh chủng thành công!' : 'Đã học kỹ năng binh chủng mới!';
+      state.notice = replaceSkillId ? t('store.army.unitSkillReplaced') : t('store.army.unitSkillLearned');
       return data;
     } catch (err) {
-      state.error = apiError(err, 'Không thể học kỹ năng cho binh chủng.');
+      state.error = apiError(err, t('store.army.unitSkillErr'));
       throw err;
     } finally {
       state.busy = false;

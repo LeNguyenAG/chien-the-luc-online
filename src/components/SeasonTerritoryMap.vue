@@ -1,4 +1,5 @@
 <script setup>
+import { t } from '../i18n/index.js';
 import { computed, ref } from 'vue';
 import { Castle, Crown, Flag, History, Map as MapIcon, Pencil, RotateCcw, Search, Shield, Sparkles, Swords, Trash2, Trophy } from '@lucide/vue';
 import { outerTerritories, provinceMap, rivers } from '../data/threeKingdomsMap.js';
@@ -169,7 +170,7 @@ function regionSubLabel(poly) {
   }
   const owner = terr.shares[0];
   if (owner.empireCode !== poly.code) {
-    return `thuộc ${owner.empireShort || owner.empireName}`;
+    return t('stm.belongsTo', { name: owner.empireShort || owner.empireName });
   }
   return '';
 }
@@ -260,7 +261,7 @@ const allSeasonCities = computed(() => {
         population: Number(c.danSo || 0),
         defense: Number(c.phongThu || 50),
         terrain: c.loaiDiaHinh || 'DONG_BANG',
-        governor: c.tenThaiThu || reg.governorName || 'Chưa bổ nhiệm',
+        governor: c.tenThaiThu || reg.governorName || t('stm.unassigned'),
         powerScore,
       };
       if (q && !`${item.name} ${item.regionName} ${item.ownerName} ${item.governor}`.toLowerCase().includes(q)) continue;
@@ -274,7 +275,7 @@ function openSeasonAdminEditor() {
   showSeasonAdmin.value = !showSeasonAdmin.value;
   if (showSeasonAdmin.value) {
     editSeasonNumber.value = Number(props.season?.seasonNumber || 1);
-    editSeasonName.value = props.season?.seasonName || `Mùa ${props.season?.seasonNumber || 1}`;
+    editSeasonName.value = props.season?.seasonName || t('sr.seasonN', { n: props.season?.seasonNumber || 1 });
     editRegionCode.value = inspectedCode.value || 'TU_LE';
     editOwnerEmpireCode.value = territories.value[editRegionCode.value]?.dominantEmpireCode || editRegionCode.value;
     adminMsg.value = '';
@@ -283,20 +284,20 @@ function openSeasonAdminEditor() {
 
 async function handleResetCurrentSeason(clearHof = false) {
   const label = clearHof
-    ? 'XÓA SẠCH dữ liệu test (Reset về Mùa 1, 22 vùng độc lập & xóa cả Bảng Vàng)?'
-    : `Đặt lại Mùa ${props.season?.seasonNumber || 1} về vạch xuất phát (22 vùng độc lập, xóa các trận test trong mùa này)?`;
+    ? t('stm.confirmWipe')
+    : t('stm.confirmReset', { n: props.season?.seasonNumber || 1 });
   if (!window.confirm(label)) return;
   adminBusy.value = true;
   adminMsg.value = '';
   try {
     await mp.resetSeason({
       seasonNumber: clearHof ? 1 : Number(props.season?.seasonNumber || 1),
-      seasonName: clearHof ? 'Mùa 1' : (props.season?.seasonName || `Mùa ${props.season?.seasonNumber || 1}`),
+      seasonName: clearHof ? t('sr.seasonN', { n: 1 }) : (props.season?.seasonName || t('sr.seasonN', { n: props.season?.seasonNumber || 1 })),
       clearHallOfFame: clearHof,
     });
-    adminMsg.value = clearHof ? '✅ Đã xóa sạch dữ liệu test và đặt lại từ đầu Mùa 1!' : '✅ Đã Reset Mùa hiện tại về 22 vùng nguyên bản!';
+    adminMsg.value = clearHof ? t('stm.wipedOk') : t('stm.resetOk');
   } catch {
-    adminMsg.value = '⚠ Không thể Reset Mùa (cần quyền Admin / Vua).';
+    adminMsg.value = t('stm.resetErr');
   } finally {
     adminBusy.value = false;
   }
@@ -308,11 +309,11 @@ async function handleSaveSeasonMeta() {
   try {
     await mp.editSeason({
       seasonNumber: Number(editSeasonNumber.value || 1),
-      seasonName: editSeasonName.value.trim() || `Mùa ${editSeasonNumber.value || 1}`,
+      seasonName: editSeasonName.value.trim() || t('sr.seasonN', { n: editSeasonNumber.value || 1 }),
     });
-    adminMsg.value = `✅ Đã cập nhật thành "${editSeasonName.value || `Mùa ${editSeasonNumber.value}`}"!`;
+    adminMsg.value = t('stm.updatedOk', { name: editSeasonName.value || t('sr.seasonN', { n: editSeasonNumber.value }) });
   } catch {
-    adminMsg.value = '⚠ Không thể lưu sửa đổi Mùa.';
+    adminMsg.value = t('stm.updatedErr');
   } finally {
     adminBusy.value = false;
   }
@@ -325,23 +326,23 @@ async function handleUpdateRegionOwner() {
     await mp.editSeason({
       regionOwnerUpdates: [{ regionCode: editRegionCode.value, ownerEmpireCode: editOwnerEmpireCode.value }],
     });
-    adminMsg.value = `✅ Đã chuyển chủ quyền ${polyByCode[editRegionCode.value]?.name || editRegionCode.value} → ${polyByCode[editOwnerEmpireCode.value]?.name || editOwnerEmpireCode.value}!`;
+    adminMsg.value = t('stm.ownerOk', { a: polyByCode[editRegionCode.value]?.name || editRegionCode.value, b: polyByCode[editOwnerEmpireCode.value]?.name || editOwnerEmpireCode.value });
   } catch {
-    adminMsg.value = '⚠ Không thể đổi chủ sở hữu vùng.';
+    adminMsg.value = t('stm.ownerErr');
   } finally {
     adminBusy.value = false;
   }
 }
 
 async function handleDeleteBattle(battleId) {
-  if (!battleId || !window.confirm('Xóa trận test này khỏi lịch sử Mùa?')) return;
+  if (!battleId || !window.confirm(t('stm.confirmDelBattle'))) return;
   try {
     await mp.editSeason({ deleteBattleId: battleId });
   } catch { /* ignore */ }
 }
 
 async function handleDeleteHof(idx) {
-  if (!window.confirm('Xóa nhà vô địch test này khỏi Bảng Vàng?')) return;
+  if (!window.confirm(t('stm.confirmDelHof'))) return;
   try {
     await mp.editSeason({ deleteHallOfFameIndex: idx });
   } catch { /* ignore */ }
@@ -355,15 +356,15 @@ async function handleDeleteHof(idx) {
       <div class="season-title-wrap">
         <span class="season-pill" :class="{ unified: season?.status === 'UNIFIED' }">
           <Trophy :size="13" />
-          {{ season?.status === 'UNIFIED' ? `👑 ĐÃ THỐNG NHẤT · MÙA ${season?.seasonNumber || 1}` : `🗺️ MÙA GIẢI ${season?.seasonNumber || 1} · TRANH HÙNG THIÊN HẠ` }}
+          {{ season?.status === 'UNIFIED' ? t('stm.unified', { n: season?.seasonNumber || 1 }) : t('stm.activeTitle', { n: season?.seasonNumber || 1 }) }}
         </span>
         <div class="season-stats">
           <span v-if="topEmpire">
-            Dẫn đầu: <b :style="{ color: topEmpire.color }">{{ topEmpire.empireName }}</b>
-            ({{ topEmpire.weightedRegions }}/22 vùng · {{ topEmpire.sharePct }}%)
+            {{ t('stm.leader') }} <b :style="{ color: topEmpire.color }">{{ topEmpire.empireName }}</b>
+            ({{ topEmpire.weightedRegions }}/22 {{ t('stm.regionsUnit') }} · {{ topEmpire.sharePct }}%)
           </span>
-          <span>· Còn <b>{{ empires.length || 22 }}</b> thế lực</span>
-          <span>· <b>{{ season?.battles?.length || 0 }}</b> trận đã ghi nhận</span>
+          <span>· {{ t('stm.factionsLeft') }} <b>{{ empires.length || 22 }}</b> {{ t('stm.factionsUnit') }}</span>
+          <span>· <b>{{ season?.battles?.length || 0 }}</b> {{ t('stm.battlesRecorded') }}</span>
         </div>
       </div>
 
@@ -372,20 +373,20 @@ async function handleDeleteHof(idx) {
           v-if="canAdvanceSeason"
           type="button"
           class="button button-secondary"
-          title="Sửa số mùa / tên mùa, đổi chủ vùng hoặc xóa dữ liệu test"
+          :title="t('stm.editTip')"
           @click="openSeasonAdminEditor"
         >
-          <Pencil :size="14" /> {{ showSeasonAdmin ? 'Đóng Sửa Mùa' : 'Sửa / Xóa Mùa' }}
+          <Pencil :size="14" /> {{ showSeasonAdmin ? t('stm.closeEdit') : t('stm.editSeason') }}
         </button>
         <button
           v-if="canAdvanceSeason"
           type="button"
           class="button button-secondary"
           :disabled="adminBusy"
-          title="Đặt lại Mùa hiện tại về 22 vùng độc lập ban đầu"
+          :title="t('stm.resetTip')"
           @click="handleResetCurrentSeason(false)"
         >
-          <RotateCcw :size="14" /> Reset Mùa {{ season?.seasonNumber || 1 }}
+          <RotateCcw :size="14" /> {{ t('stm.resetBtn', { n: season?.seasonNumber || 1 }) }}
         </button>
         <button
           v-if="showNextSeasonBtn"
@@ -393,7 +394,7 @@ async function handleDeleteHof(idx) {
           :class="season?.status === 'UNIFIED' ? 'button-primary' : 'button-secondary'"
           @click="emit('advance-season')"
         >
-          <Trophy :size="14" /> Mở Mùa {{ (season?.seasonNumber || 1) + 1 }}
+          <Trophy :size="14" /> {{ t('stm.openNext', { n: (season?.seasonNumber || 1) + 1 }) }}
         </button>
       </div>
     </header>
@@ -401,13 +402,13 @@ async function handleDeleteHof(idx) {
     <!-- BẢNG QUẢN TRỊ XÓA / SỬA / RESET MÙA (ADMIN & THIÊN TỬ) -->
     <div v-if="canAdvanceSeason && showSeasonAdmin" class="season-admin-bar">
       <div class="sa-group">
-        <label>Số Mùa <input v-model.number="editSeasonNumber" type="number" min="1" max="999" style="width:68px" /></label>
-        <label>Tên Mùa <input v-model="editSeasonName" type="text" placeholder="VD: Mùa 1 · Chính Thức" /></label>
-        <button type="button" class="sa-btn gold" :disabled="adminBusy" @click="handleSaveSeasonMeta">💾 Lưu tên/số mùa</button>
+        <label>{{ t('stm.seasonNum') }} <input v-model.number="editSeasonNumber" type="number" min="1" max="999" style="width:68px" /></label>
+        <label>{{ t('stm.seasonName') }} <input v-model="editSeasonName" type="text" :placeholder="t('stm.seasonNamePh')" /></label>
+        <button type="button" class="sa-btn gold" :disabled="adminBusy" @click="handleSaveSeasonMeta">{{ t('stm.saveMeta') }}</button>
       </div>
       <div class="sa-group">
         <label>
-          Sửa chủ vùng
+          {{ t('stm.editOwner') }}
           <select v-model="editRegionCode">
             <option v-for="p in allPolys" :key="p.code" :value="p.code">{{ p.name }}</option>
           </select>
@@ -416,9 +417,9 @@ async function handleDeleteHof(idx) {
         <select v-model="editOwnerEmpireCode">
           <option v-for="p in allPolys" :key="p.code" :value="p.code">{{ p.name }}</option>
         </select>
-        <button type="button" class="sa-btn" :disabled="adminBusy" @click="handleUpdateRegionOwner">🏳️ Cập nhật chủ</button>
+        <button type="button" class="sa-btn" :disabled="adminBusy" @click="handleUpdateRegionOwner">{{ t('stm.updateOwner') }}</button>
         <button type="button" class="sa-btn danger" :disabled="adminBusy" @click="handleResetCurrentSeason(true)">
-          <Trash2 :size="13" /> Xóa sạch dữ liệu Test (Về Mùa 1 + Xóa Bảng Vàng)
+          <Trash2 :size="13" /> {{ t('stm.wipeBtn') }}
         </button>
       </div>
       <small v-if="adminMsg" class="sa-msg">{{ adminMsg }}</small>
@@ -428,10 +429,9 @@ async function handleDeleteHof(idx) {
     <div v-if="season?.status === 'UNIFIED' && season?.champion" class="unified-banner">
       <Crown :size="22" />
       <div>
-        <b>🏆 {{ season.champion.empireName.toUpperCase() }} ĐÃ THỐNG NHẤT THIÊN HẠ · VÔ ĐỊCH MÙA {{ season.seasonNumber }}!</b>
+        <b>{{ t('stm.champBanner', { name: season.champion.empireName.toUpperCase(), n: season.seasonNumber }) }}</b>
         <small>
-          Trải qua {{ season.champion.totalBattles }} trận chinh chiến, toàn cõi 22 châu quận quy về một mối.
-          Hãy bấm <b>Mở Mùa {{ season.seasonNumber + 1 }}</b> để khởi tranh thiên hạ mới!
+          {{ t('stm.champSub', { b: season.champion.totalBattles, n: season.seasonNumber + 1 }) }}
         </small>
       </div>
     </div>
@@ -441,16 +441,16 @@ async function handleDeleteHof(idx) {
       <div class="map-stage">
         <div class="svg-zoom-wrap">
           <div class="svg-zoom-controls">
-            <button type="button" :disabled="mapZoom <= 1.01" title="Thu nhỏ bản đồ" @click="zoomSeasonMap(-0.35)">−</button>
-            <button type="button" title="Phóng to / Reset 100%" @click="mapZoom > 1.01 ? resetSeasonZoom() : zoomSeasonMap(0.6)">🔍{{ Math.round(mapZoom * 100) }}%</button>
-            <button type="button" :disabled="mapZoom >= 3.39" title="Phóng to bản đồ" @click="zoomSeasonMap(0.35)">+</button>
+            <button type="button" :disabled="mapZoom <= 1.01" :title="t('stm.zoomOut')" @click="zoomSeasonMap(-0.35)">−</button>
+            <button type="button" :title="t('stm.zoomReset')" @click="mapZoom > 1.01 ? resetSeasonZoom() : zoomSeasonMap(0.6)">🔍{{ Math.round(mapZoom * 100) }}%</button>
+            <button type="button" :disabled="mapZoom >= 3.39" :title="t('stm.zoomIn')" @click="zoomSeasonMap(0.35)">+</button>
           </div>
           <svg
             :viewBox="svgViewBox"
             class="season-svg"
             :class="{ zoomed: mapZoom > 1.01 }"
             role="img"
-            aria-label="Bản đồ chiến trường Mùa Giải 22 vùng Tam Quốc"
+            :aria-label="t('stm.mapAria')"
             @wheel="onSeasonWheel"
             @pointerdown="onSeasonPointerDown"
             @pointermove="onSeasonPointerMove"
@@ -557,10 +557,10 @@ async function handleDeleteHof(idx) {
         </div>
 
         <div class="map-legend">
-          <span><i class="lg-dot full" /> Màu đồng nhất = Chiếm trọn 100%</span>
-          <span><i class="lg-dot split" /> Sơn chia 2 màu = Chiếm một phần / Hòa / Đầu hàng</span>
-          <span><i class="lg-dot war" /> Vạch vàng = Tuyến giao chiến</span>
-          <span><i class="lg-dot ally" /> Vạch xanh = Đồng minh tổ đội</span>
+          <span><i class="lg-dot full" /> {{ t('stm.legFull') }}</span>
+          <span><i class="lg-dot split" /> {{ t('stm.legSplit') }}</span>
+          <span><i class="lg-dot war" /> {{ t('stm.legWar') }}</span>
+          <span><i class="lg-dot ally" /> {{ t('stm.legAlly') }}</span>
         </div>
       </div>
 
@@ -570,10 +570,10 @@ async function handleDeleteHof(idx) {
         <div class="inspect-box">
           <div class="inspect-head">
             <div>
-              <span class="eyebrow">Vùng đang chọn trên bản đồ</span>
+              <span class="eyebrow">{{ t('stm.selectedEyebrow') }}</span>
               <h3>{{ inspectedTerr?.nativeName || polyByCode[inspectedCodeEff]?.name || inspectedCodeEff }}</h3>
             </div>
-            <span v-if="inspectedTerr?.isSplit" class="split-tag">🌗 Đang chia màu</span>
+            <span v-if="inspectedTerr?.isSplit" class="split-tag">{{ t('stm.splitTag') }}</span>
             <span v-else class="owner-tag" :style="{ '--oc': inspectedTerr?.shares?.[0]?.color || '#d4aa48' }">
               {{ inspectedTerr?.shares?.[0]?.empireName || inspectedCodeEff }}
             </span>
@@ -592,8 +592,8 @@ async function handleDeleteHof(idx) {
           <!-- Lãnh thổ mở rộng của Đế chế chủ quản (gộp cả các thành ở vùng đã chiếm!) -->
           <div v-if="inspectedEmpire" class="empire-scope">
             <small class="scope-title">
-              <Flag :size="12" /> Đế chế <b>{{ inspectedEmpire.empireName }}</b> hiện nắm
-              <b>{{ inspectedEmpire.weightedRegions }}</b> vùng · <b>{{ inspectedEmpireCities.length }}</b> thành:
+              <Flag :size="12" /> {{ t('stm.empireHoldsPre') }} <b>{{ inspectedEmpire.empireName }}</b> {{ t('stm.empireHoldsMid') }}
+              <b>{{ inspectedEmpire.weightedRegions }}</b> {{ t('stm.regionsUnit') }} · <b>{{ inspectedEmpireCities.length }}</b> {{ t('stm.citiesUnit') }}:
             </small>
             <div class="city-chips">
               <span
@@ -604,12 +604,12 @@ async function handleDeleteHof(idx) {
               >
                 {{ c.name }}<em v-if="c.isConquered"> ({{ c.regionName }})</em>
               </span>
-              <span v-if="inspectedEmpireCities.length > 10" class="city-chip">+{{ inspectedEmpireCities.length - 10 }} thành</span>
+              <span v-if="inspectedEmpireCities.length > 10" class="city-chip">+{{ inspectedEmpireCities.length - 10 }} {{ t('stm.citiesUnit') }}</span>
             </div>
           </div>
 
           <div v-if="inspectedNeighbors.length" class="neighbors-row">
-            <small>Giáp biên có thể tiến đánh:</small>
+            <small>{{ t('stm.borderTargets') }}</small>
             <div class="nb-pills">
               <button
                 v-for="nb in inspectedNeighbors"
@@ -625,10 +625,10 @@ async function handleDeleteHof(idx) {
 
         <!-- Tabs: Xếp Hạng Mùa / Soi Toàn Bộ Thành / Trận Đấu / Bảng Vàng -->
         <div class="side-tabs four">
-          <button :class="{ active: sideTab === 'EMPIRES' }" @click="sideTab = 'EMPIRES'"><Shield :size="13" /> XH Mùa ({{ empires.length }})</button>
-          <button :class="{ active: sideTab === 'CITIES' }" @click="sideTab = 'CITIES'"><Castle :size="13" /> Thành ({{ allSeasonCities.length }})</button>
-          <button :class="{ active: sideTab === 'BATTLES' }" @click="sideTab = 'BATTLES'"><History :size="13" /> Trận ({{ (season?.battles || []).length }})</button>
-          <button :class="{ active: sideTab === 'HOF' }" @click="sideTab = 'HOF'"><Trophy :size="13" /> Bảng Vàng</button>
+          <button :class="{ active: sideTab === 'EMPIRES' }" @click="sideTab = 'EMPIRES'"><Shield :size="13" /> {{ t('stm.tabEmpires') }} ({{ empires.length }})</button>
+          <button :class="{ active: sideTab === 'CITIES' }" @click="sideTab = 'CITIES'"><Castle :size="13" /> {{ t('stm.tabCities') }} ({{ allSeasonCities.length }})</button>
+          <button :class="{ active: sideTab === 'BATTLES' }" @click="sideTab = 'BATTLES'"><History :size="13" /> {{ t('stm.tabBattles') }} ({{ (season?.battles || []).length }})</button>
+          <button :class="{ active: sideTab === 'HOF' }" @click="sideTab = 'HOF'"><Trophy :size="13" /> {{ t('stm.tabHof') }}</button>
         </div>
 
         <div v-if="sideTab === 'EMPIRES'" class="side-list">
@@ -643,9 +643,9 @@ async function handleDeleteHof(idx) {
             <div class="emp-info">
               <b>{{ emp.displayTitle }}</b>
               <small>
-                {{ emp.weightedRegions }}/22 vùng ({{ emp.sharePct }}%)
+                {{ emp.weightedRegions }}/22 {{ t('stm.regionsUnit') }} ({{ emp.sharePct }}%)
                 <template v-if="emp.battles > 0"> · {{ emp.wins }}T-{{ emp.draws }}H-{{ emp.losses }}B ({{ emp.winRate }}%)</template>
-                · ★{{ emp.seasonPoints || Math.round(emp.weightedRegions * 100) }}đ
+                · ★{{ emp.seasonPoints || Math.round(emp.weightedRegions * 100) }}{{ t('histExtra.ptsShort') }}
               </small>
             </div>
           </article>
@@ -655,10 +655,10 @@ async function handleDeleteHof(idx) {
           <div class="city-filter-bar">
             <div class="cf-search">
               <Search :size="13" />
-              <input v-model="citySearch" placeholder="Tìm tên thành, thái thú, đế chế..." />
+              <input v-model="citySearch" :placeholder="t('stm.searchCityPh')" />
             </div>
             <select v-model="cityRegionFilter">
-              <option value="ALL">Tất cả 22 vùng</option>
+              <option value="ALL">{{ t('stm.all22') }}</option>
               <option v-for="p in allPolys" :key="p.code" :value="p.code">{{ p.name }}</option>
             </select>
           </div>
@@ -674,13 +674,13 @@ async function handleDeleteHof(idx) {
               <div class="emp-info">
                 <b>
                   {{ c.name }}
-                  <span class="cr-lv">Cấp {{ c.level }}</span>
-                  <span v-if="c.isConquered" class="cr-conq">Chiếm bởi {{ c.ownerName }}</span>
+                  <span class="cr-lv">{{ t('stm.lv', { n: c.level }) }}</span>
+                  <span v-if="c.isConquered" class="cr-conq">{{ t('stm.conqueredBy', { name: c.ownerName }) }}</span>
                 </b>
-                <small>{{ c.regionName }} · 👥{{ c.population.toLocaleString('vi-VN') }} · 🛡️{{ c.defense }} · {{ c.governor }} · ⚡{{ c.powerScore }}đ</small>
+                <small>{{ c.regionName }} · 👥{{ c.population.toLocaleString('vi-VN') }} · 🛡️{{ c.defense }} · {{ c.governor }} · ⚡{{ c.powerScore }}{{ t('histExtra.ptsShort') }}</small>
               </div>
             </article>
-            <p v-if="!allSeasonCities.length" class="empty-note">Không tìm thấy thành trì phù hợp.</p>
+            <p v-if="!allSeasonCities.length" class="empty-note">{{ t('stm.noCities') }}</p>
           </div>
         </div>
 
@@ -688,14 +688,14 @@ async function handleDeleteHof(idx) {
           <article v-for="b in (season?.battles || []).slice(0, 20)" :key="b.id" class="battle-row">
             <div class="br-top">
               <b>{{ b.summary }}</b>
-              <button v-if="canAdvanceSeason" type="button" class="mini-del-btn" title="Xóa trận test này" @click="handleDeleteBattle(b.id)">
+              <button v-if="canAdvanceSeason" type="button" class="mini-del-btn" :title="t('stm.delBattleTip')" @click="handleDeleteBattle(b.id)">
                 <Trash2 :size="12" />
               </button>
             </div>
             <small>{{ b.mode === 'ONLINE' ? '🌐 Online' : '🖥️ Local' }} · {{ b.outcome }}</small>
           </article>
           <p v-if="!(season?.battles || []).length" class="empty-note">
-            Mùa {{ season?.seasonNumber || 1 }} chưa có trận nào. Đánh xong 1 trận ở bất kỳ mini-game nào (Rút Gỗ, Thao Lược Đài, Địa Kỳ) bản đồ sẽ tự động đổi màu!
+            {{ t('stm.noBattles', { n: season?.seasonNumber || 1 }) }}
           </p>
         </div>
 
@@ -703,15 +703,15 @@ async function handleDeleteHof(idx) {
           <article v-for="(h, hIdx) in (season?.hallOfFame || [])" :key="`${h.seasonNumber}-${hIdx}`" class="hof-row">
             <Crown :size="15" :style="{ color: h.color }" />
             <div style="flex:1">
-              <b>Mùa {{ h.seasonNumber }} · Vô địch {{ h.empireName }}</b>
-              <small>{{ h.totalBattles }} trận {{ h.endedEarly ? '(kết sớm)' : '· Thống nhất 22 vùng' }}</small>
+              <b>{{ t('stm.hofRow', { n: h.seasonNumber, name: h.empireName }) }}</b>
+              <small>{{ h.totalBattles }} {{ t('stm.battlesUnit') }} {{ h.endedEarly ? t('stm.endedEarly') : t('stm.unified22') }}</small>
             </div>
-            <button v-if="canAdvanceSeason" type="button" class="mini-del-btn" title="Xóa mục Bảng Vàng test này" @click="handleDeleteHof(hIdx)">
+            <button v-if="canAdvanceSeason" type="button" class="mini-del-btn" :title="t('stm.delHofTip')" @click="handleDeleteHof(hIdx)">
               <Trash2 :size="12" />
             </button>
           </article>
           <p v-if="!(season?.hallOfFame || []).length" class="empty-note">
-            Chưa có nhà vô địch nào. Hãy thống nhất toàn cõi 22 vùng để ghi danh Vô Địch Mùa 1!
+            {{ t('stm.noHof') }}
           </p>
         </div>
       </aside>

@@ -1,4 +1,5 @@
 <script setup>
+import { t } from '../i18n/index.js';
 defineProps({
   report: { type: Object, default: null },
   canApplyCoalition: { type: Boolean, default: true },
@@ -12,14 +13,14 @@ const emit = defineEmits(['apply-coalition', 'auto-balance']);
   <section v-if="report" class="matchup-intel-card" :data-status="report.verdict.status">
     <header class="mic-head">
       <div>
-        <span class="mic-eyebrow">📊 THỐNG KÊ LÃNH THỔ ĐỐI ĐẦU TRƯỚC TRẬN</span>
+        <span class="mic-eyebrow">{{ t('mic.eyebrow') }}</span>
         <h4>{{ report.verdict.headline }}</h4>
       </div>
       <span class="mic-badge" :data-status="report.verdict.status">{{ report.verdict.badge }}</span>
     </header>
 
     <!-- THANH CÁN CÂN THỰC LỰC CÁC BÊN -->
-    <div class="mic-power-bar" title="Tỉ lệ thực lực ước tính dựa trên số vùng đất, vùng trực thuộc và tổng thành trì DB">
+    <div class="mic-power-bar" :title="t('mic.powerTip')">
       <div
         v-for="s in report.sides"
         :key="s.sideId"
@@ -39,8 +40,8 @@ const emit = defineEmits(['apply-coalition', 'auto-balance']);
           <span class="mic-pct">{{ s.powerPct }}%</span>
         </div>
         <div class="mic-metrics">
-          <span>🗺️ <b>{{ s.totalRegions }}</b> vùng</span>
-          <span>🏰 <b>{{ s.totalCities }}</b> thành</span>
+          <span>🗺️ <b>{{ s.totalRegions }}</b> {{ t('mic.regions') }}</span>
+          <span>🏰 <b>{{ s.totalCities }}</b> {{ t('mic.cities') }}</span>
           <span>⭐ Lv.<b>{{ s.avgCityLevel }}</b></span>
           <span v-if="s.strongestCity">👑 {{ s.strongestCity.name }} (Lv.{{ s.strongestCity.level }})</span>
         </div>
@@ -49,7 +50,7 @@ const emit = defineEmits(['apply-coalition', 'auto-balance']);
             v-for="r in s.ownedRegions"
             :key="r.code"
             :class="{ sub: r.isSubordinate }"
-            :title="r.isSubordinate ? 'Vùng trực thuộc mang theo ra trận' : 'Vùng bản địa'"
+            :title="r.isSubordinate ? t('mic.subordinate') : t('mic.native')"
           >
             {{ r.short }}<template v-if="r.share < 100"> ({{ r.share }}%)</template><template v-else-if="r.isSubordinate"> ★</template>
           </em>
@@ -75,7 +76,7 @@ const emit = defineEmits(['apply-coalition', 'auto-balance']);
           class="mic-btn bal"
           @click="emit('auto-balance')"
         >
-          ⚖️ Chia Team Cân Bằng
+          {{ t('mic.autoBalance') }}
         </button>
       </div>
     </footer>

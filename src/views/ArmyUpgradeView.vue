@@ -491,7 +491,7 @@ onMounted(() => {
                     borderColor: `${SKILL_TAG_META[t]?.color || '#c89a48'}55`,
                   }"
                 >
-                  [{{ t }}]
+                  [{{ SKILL_TAG_META[t]?.label || t }}]
                 </span>
               </div>
             </div>

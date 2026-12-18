@@ -1,4 +1,5 @@
 import { reactive, watch } from 'vue';
+import { tr } from '../i18n/runtime.js';
 import {
   CAMPAIGN_ECONOMY,
   CAMPAIGN_STAGES,
@@ -12,12 +13,12 @@ import { useAuthStore } from './auth.store.js';
 const STORAGE_PREFIX = 'tts_campaign_save_v1_';
 
 export const GENERAL_ROLE_META = Object.freeze({
-  CHU_CONG: { role: 'CHU_CONG', title: 'Chủ Công', badge: '👑', color: '#f2c14e', focus: 'Tăng buff toàn quân & hồi phục hậu phương' },
-  DAI_TUONG: { role: 'DAI_TUONG', title: 'Đại Tướng', badge: '⚔️', color: '#e65a4f', focus: 'Tăng sức công & sát thương công thành' },
-  TIEN_PHONG: { role: 'TIEN_PHONG', title: 'Tiên Phong', badge: '🐎', color: '#e89543', focus: 'Tăng tốc độ hành quân & đột kích cánh' },
-  PHO_TUONG_1: { role: 'PHO_TUONG_1', title: 'Phó Tướng 1', badge: '🛡️', color: '#52a8d8', focus: 'Tăng sức thủ & độ bền tường thành' },
-  PHO_TUONG_2: { role: 'PHO_TUONG_2', title: 'Phó Tướng 2', badge: '♻️', color: '#59c484', focus: 'Tăng tỷ lệ cứu thương & hồi sinh binh sĩ' },
-  HAU_UNG: { role: 'HAU_UNG', title: 'Hậu Ứng', badge: '🏕️', color: '#b07ee0', focus: 'Giảm tổn thất & tăng kho quân dự bị' },
+  CHU_CONG: { role: 'CHU_CONG', get title() { return tr('store.campaign.CHU_CONG.title', 'Warlord'); }, badge: '👑', color: '#f2c14e', get focus() { return tr('store.campaign.CHU_CONG.focus', 'Army-wide buff & rear recovery'); } },
+  DAI_TUONG: { role: 'DAI_TUONG', get title() { return tr('store.campaign.DAI_TUONG.title', 'Grand General'); }, badge: '⚔️', color: '#e65a4f', get focus() { return tr('store.campaign.DAI_TUONG.focus', 'Attack power & siege damage'); } },
+  TIEN_PHONG: { role: 'TIEN_PHONG', get title() { return tr('store.campaign.TIEN_PHONG.title', 'Vanguard'); }, badge: '🐎', color: '#e89543', get focus() { return tr('store.campaign.TIEN_PHONG.focus', 'March speed & flank raids'); } },
+  PHO_TUONG_1: { role: 'PHO_TUONG_1', get title() { return tr('store.campaign.PHO_TUONG_1.title', 'Deputy 1'); }, badge: '🛡️', color: '#52a8d8', get focus() { return tr('store.campaign.PHO_TUONG_1.focus', 'Defense & wall durability'); } },
+  PHO_TUONG_2: { role: 'PHO_TUONG_2', get title() { return tr('store.campaign.PHO_TUONG_2.title', 'Deputy 2'); }, badge: '♻️', color: '#59c484', get focus() { return tr('store.campaign.PHO_TUONG_2.focus', 'Casualty reduction & troop recovery'); } },
+  HAU_UNG: { role: 'HAU_UNG', get title() { return tr('store.campaign.HAU_UNG.title', 'Logistics'); }, badge: '🏕️', color: '#b07ee0', get focus() { return tr('store.campaign.HAU_UNG.focus', 'Lower losses & larger reserve pool'); } },
 });
 
 /**
@@ -173,23 +174,23 @@ const state = reactive({
     state.lastError = '';
     state.lastMessage = '';
     const meta = CAMPAIGN_ECONOMY.troopUpgrades[key];
-    if (!meta) return { ok: false, message: 'Loại nâng cấp không hợp lệ.' };
+    if (!meta) return { ok: false, message: tr('store.campaign.invalidUpgrade', 'Invalid upgrade type.') };
 
     const cur = state.upgrades.troops[key] || 1;
     const cost = getTroopUpgradeCost(cur);
     if (cost === null) {
-      state.lastError = `${meta.name} đã đạt cấp tối đa (${CAMPAIGN_ECONOMY.maxLevel}).`;
+      state.lastError = tr('store.campaign.maxLevel', '{name} is already at max level ({max}).', { name: meta.name, max: CAMPAIGN_ECONOMY.maxLevel });
       return { ok: false, message: state.lastError };
     }
     if (state.gold < cost) {
-      state.lastError = `Cần ${cost.toLocaleString('vi-VN')} vàng để nâng ${meta.name}.`;
+      state.lastError = tr('store.campaign.needGoldUpgrade', 'Need {cost} gold to upgrade {name}.', { cost: cost.toLocaleString(), name: meta.name });
       return { ok: false, message: state.lastError };
     }
 
     state.gold -= cost;
     state.upgrades.troops[key] = cur + 1;
     state.persist();
-    state.lastMessage = `Đã nâng ${meta.name} lên Lv.${cur + 1}!`;
+    state.lastMessage = tr('store.campaign.upgraded', 'Upgraded {name} to Lv.{lv}!', { name: meta.name, lv: cur + 1 });
     return { ok: true, level: cur + 1, cost };
   },
 
@@ -197,23 +198,23 @@ const state = reactive({
     state.lastError = '';
     state.lastMessage = '';
     const meta = GENERAL_ROLE_META[role];
-    if (!meta) return { ok: false, message: 'Võ tướng không hợp lệ.' };
+    if (!meta) return { ok: false, message: tr('store.campaign.invalidGeneral', 'Invalid general.') };
 
     const cur = state.upgrades.generals[role] || 1;
     const cost = getGeneralUpgradeCost(cur);
     if (cost === null) {
-      state.lastError = `${meta.title} đã đạt cấp tối đa (${CAMPAIGN_ECONOMY.maxLevel}).`;
+      state.lastError = tr('store.campaign.maxLevel', '{name} is already at max level ({max}).', { name: meta.title, max: CAMPAIGN_ECONOMY.maxLevel });
       return { ok: false, message: state.lastError };
     }
     if (state.gold < cost) {
-      state.lastError = `Cần ${cost.toLocaleString('vi-VN')} vàng để huấn luyện ${meta.title}.`;
+      state.lastError = tr('store.campaign.needGoldTrain', 'Need {cost} gold to train {name}.', { cost: cost.toLocaleString(), name: meta.title });
       return { ok: false, message: state.lastError };
     }
 
     state.gold -= cost;
     state.upgrades.generals[role] = cur + 1;
     state.persist();
-    state.lastMessage = `Đã huấn luyện ${meta.title} lên Lv.${cur + 1}!`;
+    state.lastMessage = tr('store.campaign.trained', 'Trained {name} to Lv.{lv}!', { name: meta.title, lv: cur + 1 });
     return { ok: true, level: cur + 1, cost };
   },
 
@@ -250,7 +251,7 @@ const state = reactive({
     state.clearedStages = [];
     state.stageStars = {};
     state.upgrades = createDefaultUpgrades();
-    state.lastMessage = 'Đã đặt lại toàn bộ tiến trình chiến dịch.';
+    state.lastMessage = tr('store.campaign.resetDone', 'All campaign progress has been reset.');
     state.lastError = '';
     state.persist();
   },

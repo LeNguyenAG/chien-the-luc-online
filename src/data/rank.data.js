@@ -5,20 +5,22 @@
  * - Đánh giá cuối trận: C / B / A / S / SS / SSS.
  */
 
+import { tr } from '../i18n/runtime.js';
+
 export const STARS_PER_TIER = 5;
 export const POINTS_PER_BONUS_STAR = 1000;
 
 export const RANK_TIERS = Object.freeze([
-  { index: 0, code: 'SAT', name: 'Sắt', icon: '⚔️', color: '#94a3b8', protectDrop: true },
-  { index: 1, code: 'DONG', name: 'Đồng', icon: '🥉', color: '#cd7f32', protectDrop: true },
-  { index: 2, code: 'VANG', name: 'Vàng', icon: '🥇', color: '#eab308', protectDrop: false },
-  { index: 3, code: 'BACH_KIM', name: 'Bạch Kim', icon: '💠', color: '#38bdf8', protectDrop: false },
-  { index: 4, code: 'KIM_CUONG', name: 'Kim Cương', icon: '💎', color: '#60a5fa', protectDrop: false },
-  { index: 5, code: 'TINH_ANH', name: 'Tinh Anh', icon: '🔮', color: '#a855f7', protectDrop: false },
-  { index: 6, code: 'CAO_THU', name: 'Cao Thủ', icon: '🔥', color: '#f43f5e', protectDrop: false },
-  { index: 7, code: 'CHI_TON', name: 'Chí Tôn', icon: '👑', color: '#f97316', protectDrop: false },
-  { index: 8, code: 'BA_CHU', name: 'Bá Chủ', icon: '🐉', color: '#dc2626', protectDrop: false },
-  { index: 9, code: 'THIEN_DE', name: 'Thiên Đế', icon: '☀️', color: '#fde047', protectDrop: false, isTopServer: true },
+  { index: 0, code: 'SAT', get name() { return tr('data.rank.SAT', 'Iron'); }, icon: '⚔️', color: '#94a3b8', protectDrop: true },
+  { index: 1, code: 'DONG', get name() { return tr('data.rank.DONG', 'Bronze'); }, icon: '🥉', color: '#cd7f32', protectDrop: true },
+  { index: 2, code: 'VANG', get name() { return tr('data.rank.VANG', 'Gold'); }, icon: '🥇', color: '#eab308', protectDrop: false },
+  { index: 3, code: 'BACH_KIM', get name() { return tr('data.rank.BACH_KIM', 'Platinum'); }, icon: '💠', color: '#38bdf8', protectDrop: false },
+  { index: 4, code: 'KIM_CUONG', get name() { return tr('data.rank.KIM_CUONG', 'Diamond'); }, icon: '💎', color: '#60a5fa', protectDrop: false },
+  { index: 5, code: 'TINH_ANH', get name() { return tr('data.rank.TINH_ANH', 'Elite'); }, icon: '🔮', color: '#a855f7', protectDrop: false },
+  { index: 6, code: 'CAO_THU', get name() { return tr('data.rank.CAO_THU', 'Master'); }, icon: '🔥', color: '#f43f5e', protectDrop: false },
+  { index: 7, code: 'CHI_TON', get name() { return tr('data.rank.CHI_TON', 'Sovereign'); }, icon: '👑', color: '#f97316', protectDrop: false },
+  { index: 8, code: 'BA_CHU', get name() { return tr('data.rank.BA_CHU', 'Overlord'); }, icon: '🐉', color: '#dc2626', protectDrop: false },
+  { index: 9, code: 'THIEN_DE', get name() { return tr('data.rank.THIEN_DE', 'Celestial Emperor'); }, icon: '☀️', color: '#fde047', protectDrop: false, isTopServer: true },
 ]);
 
 export const RANK_BY_CODE = Object.freeze(
@@ -26,12 +28,12 @@ export const RANK_BY_CODE = Object.freeze(
 );
 
 export const PERFORMANCE_GRADES = Object.freeze([
-  { grade: 'SSS', minScore: 920, title: 'Thiên Tài Quân Sự', color: '#fde047', isHighGrade: true },
-  { grade: 'SS', minScore: 780, title: 'Danh Tướng Bách Chiến', color: '#fb923c', isHighGrade: true },
-  { grade: 'S', minScore: 640, title: 'Kỳ Tài Chiến Lược', color: '#c084fc', isHighGrade: true },
-  { grade: 'A', minScore: 480, title: 'Tinh Nhuệ', color: '#38bdf8', isHighGrade: false },
-  { grade: 'B', minScore: 320, title: 'Vững Vàng', color: '#4ade80', isHighGrade: false },
-  { grade: 'C', minScore: 0, title: 'Tân Binh', color: '#94a3b8', isHighGrade: false },
+  { grade: 'SSS', minScore: 920, get title() { return tr('data.grade.SSS', 'Military Genius'); }, color: '#fde047', isHighGrade: true },
+  { grade: 'SS', minScore: 780, get title() { return tr('data.grade.SS', 'Grand Marshal'); }, color: '#fb923c', isHighGrade: true },
+  { grade: 'S', minScore: 640, get title() { return tr('data.grade.S', 'Master Strategist'); }, color: '#c084fc', isHighGrade: true },
+  { grade: 'A', minScore: 480, get title() { return tr('data.grade.A', 'Elite Commander'); }, color: '#38bdf8', isHighGrade: false },
+  { grade: 'B', minScore: 320, get title() { return tr('data.grade.B', 'Seasoned Officer'); }, color: '#4ade80', isHighGrade: false },
+  { grade: 'C', minScore: 0, get title() { return tr('data.grade.C', 'Recruit'); }, color: '#94a3b8', isHighGrade: false },
 ]);
 
 export function getRankTierByIndex(index = 0) {

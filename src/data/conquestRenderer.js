@@ -1,3 +1,4 @@
+import { tr } from '../i18n/runtime.js';
 import { CITY_TIER_RULES, CONQUEST_CONSTANTS, GENERAL_GARRISON_BUFFS } from './conquestEngine.js';
 import {
   drawCanvasGeneralBanner,
@@ -1663,7 +1664,7 @@ export function drawFortressCitadel(ctx, node, faction, { elapsed, hoveredCode, 
   const roofCol = node.flash > 0 ? '#fff2c4' : baseFactionCol;
   const stoneCol = isWallBroken ? '#3b2d24' : '#4a433b';
   const stoneLit = isWallBroken ? '#5e493b' : '#736a5e';
-  const rawFlagLbl = isBandit ? 'TẶC' : faction ? String(faction.regionName || faction.baseName || faction.id || '').trim() : '';
+  const rawFlagLbl = isBandit ? tr('cr.banditTag', 'BND') : faction ? String(faction.regionName || faction.baseName || faction.id || '').trim() : '';
   const flagTxt = rawFlagLbl ? rawFlagLbl.split(/\s+/)[0].slice(0, 4).toUpperCase() : '';
   const gateEmblem = flagTxt.slice(0, 3);
 
@@ -2193,7 +2194,7 @@ export function drawFortressCitadel(ctx, node, faction, { elapsed, hoveredCode, 
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 5;
     ctx.strokeStyle = 'rgba(0,0,0,0.96)';
-    const wallTxt = isWallBroken ? '💥 VỠ TƯỜNG' : `🧱 ${Math.ceil(wallHp)}/${wallMax}`;
+    const wallTxt = isWallBroken ? tr('cr.wallBroken', '💥 BREACHED') : `🧱 ${Math.ceil(wallHp)}/${wallMax}`;
     ctx.strokeText(wallTxt, x, barY - 14);
     ctx.fillStyle = isWallBroken ? '#ff8f75' : '#e8f7e4';
     ctx.fillText(wallTxt, x, barY - 14);
@@ -2237,10 +2238,10 @@ export function drawFortressCitadel(ctx, node, faction, { elapsed, hoveredCode, 
   ctx.lineWidth = 6;
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.95)';
   const subLabel = fogHidden
-    ? '🌫️ Chưa rõ'
+    ? tr('cr.unknown', '🌫️ Unknown')
     : node.tier === 'DOANH_TRAI_TAM' && typeof node.tempTimer === 'number'
       ? `+${regen}/s · ${Math.ceil(node.tempTimer)}s`
-      : (isBandit ? `🏴+${regen}/s` : faction ? `+${regen}/s` : 'Trung lập');
+      : (isBandit ? `🏴+${regen}/s` : faction ? `+${regen}/s` : tr('cr.neutral', 'Neutral'));
   ctx.strokeText(subLabel, x, y + 34);
   ctx.fillStyle = fogHidden ? '#b6c2cf' : isBandit ? '#ffd285' : '#ffefad';
   ctx.fillText(subLabel, x, y + 34);
@@ -2371,7 +2372,7 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
             const ownerName = ranked[0].short.toUpperCase();
             liveBanner = ranked[0].short.toLowerCase() === tp.regionName.toLowerCase()
               ? tp.regionName.toUpperCase()
-              : `${tp.regionName.toUpperCase()} · THUỘC ${ownerName}`;
+              : tr('cr.belongsTo', '{r} · HELD BY {o}', { r: tp.regionName.toUpperCase(), o: ownerName });
           } else if (ranked.length >= 2) {
             isLiveSplit = true;
             strokeColor = ranked[0].color;
@@ -2645,7 +2646,7 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
       ctx.textAlign = 'center';
       ctx.lineWidth = 4.5;
       ctx.strokeStyle = 'rgba(12, 10, 6, 0.85)';
-      const tag = `${md.isSteppe ? '🐎' : '🌾'} ${md.name} (+12% tốc)`;
+      const tag = `${md.isSteppe ? '🐎' : '🌾'} ${md.name} (+12% ${tr('cr.spd', 'spd')})`;
       ctx.strokeText(tag, md.x, md.y);
       ctx.fillStyle = md.isSteppe ? '#c6f5b0' : '#ffea9c';
       ctx.fillText(tag, md.x, md.y);
@@ -2721,9 +2722,9 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
       ctx.textAlign = 'center';
       ctx.lineWidth = 5;
       ctx.strokeStyle = 'rgba(24, 14, 4, 0.9)';
-      ctx.strokeText(`🏜️ ${dn.name} (−22% tốc)`, dn.x, dn.y + dn.ry * 0.65);
+      ctx.strokeText(`🏜️ ${dn.name} (−22% ${tr('cr.spd', 'spd')})`, dn.x, dn.y + dn.ry * 0.65);
       ctx.fillStyle = '#ffe194';
-      ctx.fillText(`🏜️ ${dn.name} (−22% tốc)`, dn.x, dn.y + dn.ry * 0.65);
+      ctx.fillText(`🏜️ ${dn.name} (−22% ${tr('cr.spd', 'spd')})`, dn.x, dn.y + dn.ry * 0.65);
     }
     ctx.restore();
   }
@@ -2747,9 +2748,9 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
       ctx.textAlign = 'center';
       ctx.lineWidth = 5;
       ctx.strokeStyle = 'rgba(8, 16, 10, 0.94)';
-      ctx.strokeText(`🫧 ${sw.name} (−38% tốc)`, sw.x, sw.y + 6);
+      ctx.strokeText(`🫧 ${sw.name} (−38% ${tr('cr.spd', 'spd')})`, sw.x, sw.y + 6);
       ctx.fillStyle = '#c4f59a';
-      ctx.fillText(`🫧 ${sw.name} (−38% tốc)`, sw.x, sw.y + 6);
+      ctx.fillText(`🫧 ${sw.name} (−38% ${tr('cr.spd', 'spd')})`, sw.x, sw.y + 6);
     }
     ctx.restore();
   }
@@ -2858,7 +2859,7 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
     ctx.textAlign = 'center';
     ctx.lineWidth = isGiant ? 7.5 : 6;
     ctx.strokeStyle = '#000e';
-    const labelTxt = isGiant ? `⛰️ ${m.name} (Núi Cao −52%)` : `⛰️ ${m.name}`;
+    const labelTxt = isGiant ? `⛰️ ${m.name} (${tr('cr.highPeak', 'High Peak')} −52%)` : `⛰️ ${m.name}`;
     ctx.strokeText(labelTxt, 0, m.r * 0.54);
     ctx.fillStyle = isGiant ? '#fff2c2' : '#f2e8ce';
     ctx.fillText(labelTxt, 0, m.r * 0.54);
@@ -3055,9 +3056,9 @@ export function drawAmbushSquad(ctx, am, elapsed = 0, isSelected = false, hasNea
     ctx.font = '900 18px system-ui, sans-serif';
     ctx.lineWidth = 4;
     ctx.strokeStyle = '#000e';
-    ctx.strokeText('⚔️ ĐỊCH NGANG QUA!', x, y + 44);
+    ctx.strokeText(tr('cr.enemyNear', '⚔️ ENEMY NEARBY!'), x, y + 44);
     ctx.fillStyle = '#ffae52';
-    ctx.fillText('⚔️ ĐỊCH NGANG QUA!', x, y + 44);
+    ctx.fillText(tr('cr.enemyNear', '⚔️ ENEMY NEARBY!'), x, y + 44);
   }
   ctx.restore();
 }

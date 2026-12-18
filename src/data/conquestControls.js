@@ -1,30 +1,32 @@
+import { tr } from '../i18n/runtime.js';
+
 export const CONTROL_STORAGE_KEY = 'tts_conquest_controls_v1';
 
 export const CONTROL_ACTIONS = Object.freeze([
-  { id: 'selectSend', label: 'Chọn thành / Xuất quân', category: 'COMBAT', hint: 'Chọn thành nguồn rồi kích hoạt lên thành đích (Chuột trái hỗ trợ cả Bấm & Kéo-Thả)' },
-  { id: 'ratioUp', label: 'Tăng % quân xuất', category: 'COMBAT', hint: '25% → 50% → 75% → 100%' },
-  { id: 'ratioDown', label: 'Giảm % quân xuất', category: 'COMBAT', hint: '100% → 75% → 50% → 25%' },
-  { id: 'deployGeneral', label: 'Điều Tướng trấn thủ', category: 'TACTIC', hint: 'Điều 1 Võ Tướng rảnh vào thành đang trỏ' },
-  { id: 'massRally', label: 'Dồn quân Tổng Lực', category: 'TACTIC', hint: 'Xuất quân đồng loạt từ mọi thành kề vào thành đang trỏ' },
-  { id: 'useItem', label: 'Dùng Vật Phẩm', category: 'TACTIC', hint: 'Kích hoạt 🚧 Cự Mã / 🔥 Hỏa Công / 📯 Thần Tốc' },
-  { id: 'buildRoad', label: '🛤️ Mở Đường Mới', category: 'ENG', hint: 'Cử công binh mở Sạn Đạo nối 2 thành' },
-  { id: 'buildCamp', label: '🏕️ Lập Doanh Trại Tạm', category: 'ENG', hint: 'Dựng căn cứ dã chiến 95s có Cung Thủ tầm gần' },
-  { id: 'buildCannon', label: '💣 Đặt Pháo Mai Phục', category: 'ENG', hint: 'Đặt ụ Pháo ẩn bên tuyến quan đạo bắn nổ lan tầm xa (330px)' },
-  { id: 'deployAmbush', label: '🥷 Cử Quân Mai Phục', category: 'TACTIC', hint: 'Cử đạo quân ẩn nấp giữa đường để tập kích (+35% ST) hoặc chặn đường lui' },
-  { id: 'up', label: 'Di chuyển trỏ: Lên', category: 'MOVE', hint: 'Chỉ cần cho bàn phím (chế độ Chuột tự trỏ theo con trỏ chuột)' },
-  { id: 'down', label: 'Di chuyển trỏ: Xuống', category: 'MOVE', hint: 'Chỉ cần cho bàn phím' },
-  { id: 'left', label: 'Di chuyển trỏ: Trái', category: 'MOVE', hint: 'Chỉ cần cho bàn phím' },
-  { id: 'right', label: 'Di chuyển trỏ: Phải', category: 'MOVE', hint: 'Chỉ cần cho bàn phím' },
+  { id: 'selectSend', get label() { return tr('ctrl.a.selectSend', 'Select City / March'); }, category: 'COMBAT', get hint() { return tr('ctrl.h.selectSend', 'Select source city then target city'); } },
+  { id: 'ratioUp', get label() { return tr('ctrl.a.ratioUp', 'Increase March %'); }, category: 'COMBAT', hint: '25% → 50% → 75% → 100%' },
+  { id: 'ratioDown', get label() { return tr('ctrl.a.ratioDown', 'Decrease March %'); }, category: 'COMBAT', hint: '100% → 75% → 50% → 25%' },
+  { id: 'deployGeneral', get label() { return tr('ctrl.a.deployGeneral', 'Deploy General'); }, category: 'TACTIC', get hint() { return tr('ctrl.h.deployGeneral', 'Assign an idle General to the pointed city'); } },
+  { id: 'massRally', get label() { return tr('ctrl.a.massRally', 'All-Out Rally'); }, category: 'TACTIC', get hint() { return tr('ctrl.h.massRally', 'March from all adjacent cities'); } },
+  { id: 'useItem', get label() { return tr('ctrl.a.useItem', 'Use Item'); }, category: 'TACTIC', get hint() { return tr('ctrl.h.useItem', 'Activate tactical item'); } },
+  { id: 'buildRoad', get label() { return tr('ctrl.a.buildRoad', '🛤️ Build Road'); }, category: 'ENG', get hint() { return tr('ctrl.h.buildRoad', 'Open a road linking 2 cities'); } },
+  { id: 'buildCamp', get label() { return tr('ctrl.a.buildCamp', '🏕️ Build Temp Camp'); }, category: 'ENG', get hint() { return tr('ctrl.h.buildCamp', 'Build a 95s field camp'); } },
+  { id: 'buildCannon', get label() { return tr('ctrl.a.buildCannon', '💣 Place Ambush Cannon'); }, category: 'ENG', get hint() { return tr('ctrl.h.buildCannon', 'Hide a splash cannon along a road'); } },
+  { id: 'deployAmbush', get label() { return tr('ctrl.a.deployAmbush', '🥷 Deploy Ambush'); }, category: 'TACTIC', get hint() { return tr('ctrl.h.deployAmbush', 'Hide troops mid-road to ambush'); } },
+  { id: 'up', get label() { return tr('ctrl.a.up', 'Move Cursor: Up'); }, category: 'MOVE', get hint() { return tr('ctrl.h.moveKb', 'Keyboard only'); } },
+  { id: 'down', get label() { return tr('ctrl.a.down', 'Move Cursor: Down'); }, category: 'MOVE', get hint() { return tr('ctrl.h.kbOnly', 'Keyboard only'); } },
+  { id: 'left', get label() { return tr('ctrl.a.left', 'Move Cursor: Left'); }, category: 'MOVE', get hint() { return tr('ctrl.h.kbOnly', 'Keyboard only'); } },
+  { id: 'right', get label() { return tr('ctrl.a.right', 'Move Cursor: Right'); }, category: 'MOVE', get hint() { return tr('ctrl.h.kbOnly', 'Keyboard only'); } },
 ]);
 
 export const CONTROL_PRESETS = Object.freeze({
   LEFT_KB: {
     id: 'LEFT_KB',
-    name: 'Bàn Phím Trái (WASD)',
-    short: '⌨️ Trái (WASD)',
+    get name() { return tr('ctrl.p.wasdName', 'Left Keyboard (WASD)'); },
+    get short() { return tr('ctrl.p.wasdShort', '⌨️ Left (WASD)'); },
     icon: '⌨️',
     usesMouseAim: false,
-    summary: 'WASD di chuyển · F/Space xuất quân · Q/E chỉnh % · R tướng · G tổng lực · T vật phẩm · C đường · V trại',
+    get summary() { return tr('ctrl.p.wasdSum', 'WASD move · F/Space march'); },
     bindings: {
       up: 'KeyW',
       down: 'KeyS',
@@ -47,11 +49,11 @@ export const CONTROL_PRESETS = Object.freeze({
   },
   RIGHT_KB: {
     id: 'RIGHT_KB',
-    name: 'Bàn Phím Phải (Mũi Tên + Num)',
-    short: '⌨️ Phải (↑↓←→)',
+    get name() { return tr('ctrl.p.arrowName', 'Right Keyboard (Arrows + Num)'); },
+    get short() { return tr('ctrl.p.arrowShort', '⌨️ Right (↑↓←→)'); },
     icon: '🔢',
     usesMouseAim: false,
-    summary: '↑↓←→ di chuyển · Num0/Enter xuất quân · Num7/9 chỉnh % · Num5 tướng · Num6 tổng lực · Num8 vật phẩm · Num1 đường · Num3 trại',
+    get summary() { return tr('ctrl.p.arrowSum', 'Arrows move · Num0/Enter march'); },
     bindings: {
       up: 'ArrowUp',
       down: 'ArrowDown',
@@ -81,11 +83,11 @@ export const CONTROL_PRESETS = Object.freeze({
   },
   MOUSE: {
     id: 'MOUSE',
-    name: 'Chuột Toàn Năng (Di chuột + Scroll + 2 Nút Hông)',
-    short: '🖱️ Bàn Chuột',
+    get name() { return tr('ctrl.p.mouseName', 'Full Mouse'); },
+    get short() { return tr('ctrl.p.mouseShort', '🖱️ Mouse'); },
     icon: '🖱️',
     usesMouseAim: true,
-    summary: 'Di chuột trỏ thành · Trái kéo/bấm xuất quân · Phải điều Tướng · Giữa Tổng Lực · Cuộn Lên/Xuống chỉnh % · Hông Trên Vật Phẩm · Hông Dưới Mở Đường!',
+    get summary() { return tr('ctrl.p.mouseSum', 'Hover aim · Left click/drag march'); },
     bindings: {
       up: '',
       down: '',
@@ -135,15 +137,15 @@ export function isMouseBinding(code) {
 }
 
 export function formatBindingLabel(code) {
-  if (!code) return 'Chưa gán';
+  if (!code) return tr('ctrl.k.unbound', 'Unbound');
   const map = {
-    Mouse0: '🖱️ Chuột Trái',
-    Mouse1: '🖱️ Chuột Giữa',
-    Mouse2: '🖱️ Chuột Phải',
-    Mouse3: '🖱️ Hông Dưới (Back)',
-    Mouse4: '🖱️ Hông Trên (Fwd)',
-    WheelUp: '🖱️ Cuộn Lên',
-    WheelDown: '🖱️ Cuộn Xuống',
+    Mouse0: tr('ctrl.k.m0', '🖱️ Left Click'),
+    Mouse1: tr('ctrl.k.m1', '🖱️ Middle Click'),
+    Mouse2: tr('ctrl.k.m2', '🖱️ Right Click'),
+    Mouse3: tr('ctrl.k.m3', '🖱️ Side Back'),
+    Mouse4: tr('ctrl.k.m4', '🖱️ Side Forward'),
+    WheelUp: tr('ctrl.k.wu', '🖱️ Scroll Up'),
+    WheelDown: tr('ctrl.k.wd', '🖱️ Scroll Down'),
     Space: 'Space',
     Enter: 'Enter',
     NumpadEnter: 'NumEnter',

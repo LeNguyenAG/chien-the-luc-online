@@ -2,6 +2,7 @@ import { reactive } from 'vue';
 import vi from './vi.json';
 import en from './en.json';
 import api, { AUTH_TOKEN_KEY, setApiErrorTranslator } from '../api/axios.js';
+import { registerDataTranslator } from './runtime.js';
 
 const LOCALE_KEY = 'tld_locale_v1';
 const MESSAGES = { vi, en };
@@ -76,6 +77,16 @@ export function syncLocaleFromUser(user) {
 }
 
 setApiErrorTranslator((k, p) => t(k, p));
+registerDataTranslator((key, fallback, params) => {
+  const dict = MESSAGES[i18nState.locale] || vi;
+  let text = resolvePath(dict, key) ?? resolvePath(vi, key) ?? fallback ?? key;
+  if (params && typeof params === 'object') {
+    for (const [k, v] of Object.entries(params)) {
+      text = text.replaceAll(`{${k}}`, String(v ?? ''));
+    }
+  }
+  return text;
+});
 
 export function useI18n() {
   return {

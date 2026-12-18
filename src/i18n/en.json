@@ -612,5 +612,1771 @@
     "mLost": "Troops Lost",
     "mFood": "Grain Transported",
     "clearWeather": "Clear"
+  },
+  "data": {
+    "rank": {
+      "SAT": "Iron",
+      "DONG": "Bronze",
+      "VANG": "Gold",
+      "BACH_KIM": "Platinum",
+      "KIM_CUONG": "Diamond",
+      "TINH_ANH": "Elite",
+      "CAO_THU": "Master",
+      "CHI_TON": "Sovereign",
+      "BA_CHU": "Overlord",
+      "THIEN_DE": "Celestial Emperor"
+    },
+    "grade": {
+      "SSS": "Military Genius",
+      "SS": "Grand Marshal",
+      "S": "Master Strategist",
+      "A": "Elite Commander",
+      "B": "Seasoned Officer",
+      "C": "Recruit"
+    },
+    "biome": {
+      "TRUNG_NGUYEN": {
+        "name": "Central Plains",
+        "summary": "Fertile plains: +10% march speed, +5% regen, -15% Road & Camp build cost!"
+      },
+      "GIANG_NAM": {
+        "name": "Jiangnan Waterways",
+        "summary": "Rich rivers & lakes: +15% regen/river supply, +5% riverbank defense; build roads & bridges to flank!"
+      },
+      "BA_THUC": {
+        "name": "Bashu Highlands",
+        "summary": "Rugged peaks: +15% city & Temp Camp defense; carve mountain trails for deadly ambushes!"
+      },
+      "THAO_NGUYEN": {
+        "name": "Northwest Steppe & Desert",
+        "summary": "Open cavalry country: +18% march speed & +8% attack; build oasis camps to hold supply lines!"
+      },
+      "BAC_CUONG": {
+        "name": "Northern Snowfields",
+        "summary": "Frozen frontier: +12% fortification defense, -8% march speed; warm campfire camps sustain frontline regen!"
+      },
+      "RUNG_RAM": {
+        "name": "Nanman Jungle",
+        "summary": "Tropical jungle: +12% ambush attack, +6% jungle defense; cut secret trails at -10% cost!"
+      }
+    },
+    "eng": {
+      "cannonOwn": "Select an allied city to deploy an Ambush Cannon along the road!",
+      "cannonRoad": "Choose a road connected to the source city to place an Ambush Cannon!",
+      "cannonExists": "This road already has an allied Ambush Cannon!",
+      "cannonMax": "Maximum {max} Ambush Cannons active per faction!",
+      "cannonMin": "Need at least {min} troops in the city to deploy an Ambush Cannon (costs {cost} troops)!",
+      "roadDiff": "Select 2 different locations to build a road!",
+      "roadOwn": "Engineers must depart from an allied city!",
+      "roadExists": "These two points are already connected by a road!",
+      "roadMax": "Maximum {max} custom roads per faction!",
+      "roadFar": "Distance is too far for engineers to build a direct road!",
+      "roadMin": "Need more than {min} troops in the source city to send {cost} engineers!",
+      "campOwn": "Select an allied city to establish a Temporary Camp!",
+      "campMax": "Maximum {max} Temporary Camps active per faction!",
+      "campMin": "Need at least {min} troops in the city to build a Temporary Camp (costs {cost} troops)!"
+    },
+    "campaign": {
+      "econ": {
+        "attackName": "Weapon Forging",
+        "attackDesc": "+4% attack in field battles and sieges per level.",
+        "defenseName": "Armor & Shields",
+        "defenseDesc": "+4% fortress defense and lower casualties per level.",
+        "regenName": "Provisions & Levy",
+        "regenDesc": "+5% troop regen per second and +3 reserve troops per level.",
+        "genName": "General Drilling",
+        "genDesc": "+5% garrison general buff & +10% post-battle recovery speed per level."
+      },
+      "ch": {
+        "CH1": {
+          "name": "Chapter 1: Pacifying Nanman",
+          "subtitle": "Tropical jungle · Learn the basics",
+          "description": "Subdue the scattered tribes deep in the Nanman jungle, mastering marches, secret trails, and capturing strongholds."
+        },
+        "CH2": {
+          "name": "Chapter 2: Southwest Expansion",
+          "subtitle": "Jiaozhi · Bashu · Western Qiang · Western Regions",
+          "description": "Cross treacherous peaks and southern jungles to build a solid base; foes begin coordinating defenses and two-pronged attacks."
+        },
+        "CH3": {
+          "name": "Chapter 3: Hegemony of Jiangnan",
+          "subtitle": "Shanyue · Yangzhou · Jingzhou · Xuzhou",
+          "description": "Push into the Yangtze waterways and southeastern gates. Divided terrain demands bridges, ambushes, and seizing capitals."
+        },
+        "CH4": {
+          "name": "Chapter 4: Northern Expedition",
+          "subtitle": "Yu · Qing · Yan · Liang · Bing · Ji Provinces",
+          "description": "Clash with mighty warlords holding grand citadels, fortresses, and veteran generals. Requires balanced armies and tight supply."
+        },
+        "CH5": {
+          "name": "Chapter 5: Unifying the Realm",
+          "subtitle": "Northern Steppe & Imperial Luoyang",
+          "description": "Crush steppe cavalry and frozen border garrisons before launching the final assault on Sili — Luoyang to end the era of chaos."
+        }
+      },
+      "stage": {
+        "C1_S1": {
+          "cities": "Yongchang|Zhuangxi",
+          "name": "Gates of Yongchang",
+          "description": "Small camps around Yongchang are fractured after the monsoon. March your first squads in and topple their banners."
+        },
+        "C1_S2": {
+          "cities": "Dianchi|Xingbi",
+          "name": "Mists of Dianchi",
+          "description": "Dianchi defenders hold a single narrow jungle path. Cut a new secret trail and launch a pincer strike to break the line."
+        },
+        "C1_S3": {
+          "cities": "Bana Grotto|Jianning",
+          "name": "Bana Stronghold",
+          "description": "The supreme Nanman chieftain rallies all remnants at Bana Grotto and Jianning. Take this stronghold to unite your homeland."
+        },
+        "C2_S1": {
+          "cities": "Jiaozhi|Me Linh|Jiuzhen",
+          "name": "Jiaozhi Frontier",
+          "description": "Advance into Jiaozhou across tangled river estuaries. Local forces replenish swiftly via waterways and defend their rear well."
+        },
+        "C2_S2": {
+          "cities": "Qusu|Xianglin|Tra Kieu",
+          "name": "Coast of Linyi",
+          "description": "March south from Jiaozhou to pacify coastal Linyi. Enemy raiders frequently strike outlying cities to harass your rear."
+        },
+        "C2_S3": {
+          "cities": "Chengdu|Hanzhong|Jiangzhou",
+          "name": "Shu Road to Chengdu",
+          "description": "The road into Yizhou is steep as climbing to heaven, and its fortresses enjoy mountain defense. Build field camps to siege Chengdu."
+        },
+        "C2_S4": {
+          "cities": "Mianchi|Xihai|Songpan",
+          "name": "Western Qiang Cavalry",
+          "description": "Allied Qiang tribes press against the Bashu border. Blistering steppe march speeds demand you keep reserves ready to intercept."
+        },
+        "C2_S5": {
+          "cities": "Khotan|Gaochang|Hecheng",
+          "name": "Western Regions Trail",
+          "description": "Lock down the western flank by securing the oasis trade routes. The enemy concentrates elites around three core citadels."
+        },
+        "C3_S1": {
+          "cities": "Dongye|Yangling|Lingyang",
+          "name": "Shanyue Highlands",
+          "description": "The Shanyue hills shield Jiangdong from the south. Enemy squads excel at ambushing armies that overextend far from base."
+        },
+        "C3_S2": {
+          "cities": "Jianye|Hefei|Shouxun",
+          "name": "Battle of Jianye",
+          "description": "Topple the prosperous heart of Yangzhou. Repeating crossbows at Hefei and Jianye marines constantly reinforce one another."
+        },
+        "C3_S3": {
+          "cities": "Xiangyang|Jiangling|Red Cliffs",
+          "name": "Siege of Xiangyang",
+          "description": "Jingzhou is the crossroads of the realm and key to the Central Plains. Secure Red Cliffs and Jiangling before encircling Xiangyang."
+        },
+        "C3_S4": {
+          "cities": "Xiapi|Pengcheng|Yinping",
+          "name": "Xuzhou Crossroads",
+          "description": "Sweep across the Xuzhou plains to open a northeastern staging ground. Foes ring Xiapi with barricades and siege engines."
+        },
+        "C4_S1": {
+          "cities": "Xudu|Runan|Xiaopei",
+          "name": "Plains of Xudu",
+          "description": "Step into grain-rich Yuzhou. Xudu levies troops at blistering speed — cut off its satellite towns first."
+        },
+        "C4_S2": {
+          "cities": "Linzi|Beihai|Qi",
+          "name": "Qingzhou Peninsula",
+          "description": "Clear the elite Qingzhou garrisons along the eastern sea. Foes wield keen steel and counterattack the instant you slip."
+        },
+        "C4_S3": {
+          "cities": "Chenliu|Dingtao|Rencheng",
+          "name": "Yanzhou Junction",
+          "description": "A battlefield where six provinces meet. The enemy shifts armies swiftly between Chenliu and Dingtao, leaving few openings."
+        },
+        "C4_S4": {
+          "cities": "Guzang|Jincheng|Ji County",
+          "name": "Liangzhou Iron Cavalry",
+          "description": "Drive northwest from Bashu into the lair of the Liangzhou iron horse. Anchor your frontline to blunt the opening charge."
+        },
+        "C4_S5": {
+          "cities": "Jinyang|Shangdang|Pingcheng",
+          "name": "Taihang & Bingzhou",
+          "description": "Cross the jagged Taihang peaks to capture Jinyang. High mountains and thick walls make every frontal assault costly."
+        },
+        "C4_S6": {
+          "cities": "Ye City|Nanyang|Ji",
+          "name": "Citadel of Ye",
+          "description": "Hebei’s mightiest bastion, armed with capital cannons and premier forges. Take Ye to fling open the northern gate."
+        },
+        "C5_S1": {
+          "cities": "Wangting|Xihe|Qiyuan",
+          "name": "Xiongnu Steppe",
+          "description": "Nomadic Xiongnu hordes pour down from Wangting. Split your forces to guard multiple fronts and counterattack on the beat."
+        },
+        "C5_S2": {
+          "cities": "Shengle|Liucheng|Shanggu",
+          "name": "Xianbei Confederacy",
+          "description": "The Xianbei unite tens of thousands of elite horse archers across the north. Use oasis camps to keep numerical superiority."
+        },
+        "C5_S3": {
+          "cities": "Ji County|Xiangping|Yijing",
+          "name": "Frozen Youzhou",
+          "description": "Youzhou blizzards slow marches while hardening enemy defenses. Patiently raise heated camps and peel away each outpost."
+        },
+        "C5_S4": {
+          "cities": "Liaodong|Liaoxi|Pinggang",
+          "name": "Wuhuan Raid",
+          "description": "The Wuhuan throw everything into a flanking strike from Liaodong. React swiftly to shatter their elite cavalry spearhead."
+        },
+        "C5_S5": {
+          "cities": "Hwando|Jian|Lelang",
+          "name": "Goguryeo Frostlands",
+          "description": "The final icebound stronghold in the far northeast. Seize Hwando to secure the entire border before the historic finale."
+        },
+        "C5_S6": {
+          "cities": "Luoyang|Chang'an|Tong Pass|Hangu Pass",
+          "name": "Imperial Luoyang — Unification",
+          "description": "Luoyang, Chang'an, Tong Pass, and Hangu Pass form the ultimate gauntlet. Smash the imperial host to unify the realm!"
+        }
+      }
+    },
+    "warfare": {
+      "rulers": "Meng Huo|Meng You|Zhu Rong|Tao Qian|Sun Jian|Liu Biao|Ma Teng|Gongsun Zan|Lu Bu|Yuan Shao|Zhang Lu|Shi Xie|Huang Zu|Kong Rong|Han Sui|Zhang Xiu|Li Yan|Yan Baihu|Wang Lang|Wu Ju",
+      "roadmap": {
+        "0": {
+          "title": "Nanman Origins",
+          "summary": "Core forces to learn the ropes of jungle warfare."
+        },
+        "1": {
+          "title": "Chapter 1 Clear · Lord of Nanman",
+          "summary": "Unlocks your Warlord (custom or random name), first skill slot, and basic resource outposts."
+        },
+        "2": {
+          "title": "Chapter 2 Clear · Southwest Reach",
+          "summary": "Unlocks Vanguard General, swift Cavalry unit, and Horse Pasture outpost."
+        },
+        "3": {
+          "title": "Chapter 3 Clear · Jiangnan Hegemon",
+          "summary": "Unlocks Deputy Generals 1 & 2, Siege unit, 2nd skill slot, and Timber Workshop."
+        },
+        "4": {
+          "title": "Chapter 4 Clear · Northern March",
+          "summary": "Unlocks Logistics & Grand General, 3rd (max) skill slot, and Tier 2 skills."
+        },
+        "5": {
+          "title": "Chapter 5 Clear · Son of Heaven",
+          "summary": "Unlocks the Unified Emperor title (+5% all stats in replays and free skirmishes)."
+        }
+      },
+      "role": {
+        "CHU_CONG": "Warlord",
+        "TIEN_PHONG": "Vanguard General",
+        "PHO_TUONG_1": "Deputy General (Defense)",
+        "PHO_TUONG_2": "Deputy General (Medic)",
+        "HAU_UNG": "Logistics General",
+        "DAI_TUONG": "Grand General"
+      },
+      "unit": {
+        "ARCHER": {
+          "name": "Archer",
+          "summary": "Counters Cavalry, countered by shielded Infantry, excels at city defense."
+        },
+        "INFANTRY": {
+          "name": "Infantry",
+          "summary": "Counters Archers with heavy shields, countered by Cavalry, solid in sieges."
+        },
+        "CAVALRY": {
+          "name": "Cavalry",
+          "summary": "Counters Infantry, countered by Archers, fastest march speed."
+        },
+        "SIEGE": {
+          "name": "Siege",
+          "summary": "Very slow and fragile against troops, but shreds city walls."
+        }
+      },
+      "outpost": {
+        "KHO_LUONG": {
+          "name": "Granary",
+          "summary": "Raises carried grain capacity and reduces upkeep on long marches."
+        },
+        "CANH_DONG_TRE": {
+          "name": "Bamboo Grove",
+          "summary": "Abundant bamboo for bows and arrows; boosts Archer production."
+        },
+        "RUNG_SAN": {
+          "name": "Hunting Forest",
+          "summary": "Supplies fresh rations; slightly boosts troop regen and attack."
+        },
+        "QUANG_SAT": {
+          "name": "Iron Mine",
+          "summary": "Supplies steel for armor and weapons; boosts Infantry & Siege production."
+        },
+        "THAO_NGUYEN_NGUA": {
+          "name": "Horse Pasture",
+          "summary": "Wide warhorse grazing grounds; greatly boosts Cavalry production."
+        },
+        "Y_XA_DA_CHIEN": {
+          "name": "Field Infirmary",
+          "summary": "Reduces nearby troop casualties and speeds up wounded general recovery."
+        },
+        "XUONG_MOC": {
+          "name": "Timber Workshop",
+          "summary": "Crafts catapults and siege gear; speeds Siege training and cuts build costs."
+        },
+        "DAI_QUAN_SAT": {
+          "name": "Watchtower",
+          "summary": "Expands fog-of-war vision and speeds up reinforcement marches."
+        }
+      },
+      "cat": {
+        "ATTACK": "Attack",
+        "DEFENSE": "Defense",
+        "WEATHER": "Weather",
+        "TERRAIN": "Terrain"
+      },
+      "roleFocus": {
+        "CHU_CONG": "Warlord",
+        "TIEN_PHONG": "Vanguard",
+        "PHO_TUONG": "Deputy",
+        "HAU_CAN": "Logistics"
+      },
+      "tag": {
+        "SUN": "Sun",
+        "FIRE": "Fire",
+        "WIND": "Wind",
+        "RAIN": "Rain",
+        "RIVER": "River",
+        "FOG": "Fog",
+        "SNOW": "Snow",
+        "FOREST": "Forest",
+        "MOUNTAIN": "Mountain",
+        "PLAINS": "Plains",
+        "FORTRESS": "Fortress"
+      },
+      "gskill": {
+        "TRI_THUONG": {
+          "name": "Field Medicine",
+          "summary": "Reduces troop casualties by 15% in battles led by this general."
+        },
+        "HANH_QUAN_CAP_TOC": {
+          "name": "Forced March",
+          "summary": "Increases march speed of the entire led army by 14%."
+        },
+        "TRAN_THU": {
+          "name": "Garrison Hold",
+          "summary": "Increases city defense by 16% while this general is stationed there."
+        },
+        "TAI_LUONG": {
+          "name": "Quartermaster",
+          "summary": "Cuts grain upkeep by 18% while marching and garrisoning."
+        },
+        "DOT_PHA": {
+          "name": "Wallbreaker",
+          "summary": "Increases damage to city walls by 18% when leading a siege."
+        },
+        "PHUC_KICH": {
+          "name": "Ambush",
+          "summary": "Increases damage by 20% when intercepting enemy marches on the road."
+        },
+        "CO_VU": {
+          "name": "Rally",
+          "summary": "Increases attack by 12% for all units marching with this general."
+        },
+        "CHIEU_MO": {
+          "name": "Conscript",
+          "summary": "Increases troop regen by 15% in the city this general guards."
+        },
+        "MUON_GIO_DONG": {
+          "name": "Borrow East Wind",
+          "summary": "Red Cliffs combo: amplifies Fire Arrow & Fire Oil Shot damage by +25% army-wide."
+        },
+        "THUY_CHIEN_DAI_SU": {
+          "name": "River Admiral",
+          "summary": "+25% river crossing speed and +12% attack when fighting in Rain."
+        },
+        "SON_LAM_CHI_VUONG": {
+          "name": "Lord of the Wilds",
+          "summary": "+15% attack & halves speed penalties when marching through Forests and Mountains."
+        },
+        "KHO_LUONG_DA_CHIEN": {
+          "name": "Field Supply Train",
+          "summary": "+30% carried grain on march and -15% attrition in harsh weather."
+        }
+      },
+      "uskill": {
+        "HOA_CONG": {
+          "name": "Fire Arrows",
+          "summary": "Burns fiercely in Sun/Wind (+24% ATK, +35% vs Siege), weaker in Rain (-12%)."
+        },
+        "UNG_NHAN": {
+          "name": "Eagle Eye",
+          "summary": "Pierces haze: keeps full range & damage in Fog / Sandstorm (+10% ATK)."
+        },
+        "MUA_TEN": {
+          "name": "Arrow Volley",
+          "summary": "+18% defense when firing from city walls and +16% damage vs Cavalry."
+        },
+        "DOC_TIEN": {
+          "name": "Poison Arrows",
+          "summary": "Venom drains enemies over time (+14% bonus damage, extra +10% in Forests)."
+        },
+        "XUYEN_GIAP": {
+          "name": "Armor Piercer",
+          "summary": "Halves counter penalty against shielded Infantry (+12% multiplier)."
+        },
+        "TRAN_KHIEN": {
+          "name": "Shield Wall",
+          "summary": "Reduces damage taken from Archers and wall crossbows by 24%."
+        },
+        "VUNG_NHU_BAN_THACH": {
+          "name": "Unshakable Rock",
+          "summary": "+22% defense when holding Mountain, Forest, or Fortress terrain."
+        },
+        "CHONG_LAY": {
+          "name": "Mud Striders",
+          "summary": "Ignores Rain/mud march slowdowns and gains +12% river crossing speed."
+        },
+        "GIAO_DAI": {
+          "name": "Long Pikes",
+          "summary": "Halts Cavalry charges, adding +15% multiplier when fighting Cavalry."
+        },
+        "XUNG_PHONG": {
+          "name": "Breach Assault",
+          "summary": "+18% damage when storming city walls and +6% march speed."
+        },
+        "DOT_KICH": {
+          "name": "Thunder Charge",
+          "summary": "Bursts +28% damage on first contact in Sun or on open Plains."
+        },
+        "PHI_MA": {
+          "name": "Pursuit",
+          "summary": "+16% speed across open ground and evades 10% of incoming arrow damage."
+        },
+        "KY_BINH_RUNG_SAU": {
+          "name": "Woodland Riders",
+          "summary": "Cuts Forest speed penalty by 60% and adds +12% ambush damage in Fog."
+        },
+        "PHAN_CONG": {
+          "name": "Counter-Charge",
+          "summary": "Wheels around to strike back: -14% damage taken and reflects 18% when intercepted."
+        },
+        "CAN_QUET": {
+          "name": "Sweep",
+          "summary": "+18% damage against Infantry and Siege units in open clashes."
+        },
+        "PHAO_DA_NANG": {
+          "name": "Heavy Trebuchet",
+          "summary": "Adds +35% bonus damage against city walls and fortifications."
+        },
+        "DAN_DAU_LUA": {
+          "name": "Fire Oil Shot",
+          "summary": "Shatters walls rapidly (+48% in Sun or East Wind), weaker in Rain."
+        },
+        "GIAP_GO": {
+          "name": "Ironclad Mantlet",
+          "summary": "Reinforced shields cut damage from Archers and towers by 28%."
+        },
+        "BANH_XE_SAT": {
+          "name": "Reinforced Wheels",
+          "summary": "+25% march speed and less slowdown on dirt roads or in Rain."
+        },
+        "DAO_HAM": {
+          "name": "Siege Sapping",
+          "summary": "Pierces 22% of wall armor when aided by Fog or Mountain terrain."
+        }
+      },
+      "err": {
+        "equipped": "This skill is already equipped.",
+        "noSlots": "No empty skill slots left ({slots} slots).",
+        "notFound": "Skill does not exist.",
+        "needTier": "Requires unlocking Tier {tier} skills.",
+        "wrongUnit": "This skill does not belong to the selected unit."
+      }
+    },
+    "map": {
+      "prov": {
+        "LUONG_CHAU": {
+          "name": "Liangzhou",
+          "short": "LIANG"
+        },
+        "TINH_CHAU": {
+          "name": "Bingzhou",
+          "short": "BING"
+        },
+        "U_CHAU": {
+          "name": "Youzhou",
+          "short": "YOU"
+        },
+        "KY_CHAU": {
+          "name": "Jizhou",
+          "short": "JI"
+        },
+        "THANH_CHAU": {
+          "name": "Qingzhou",
+          "short": "QING"
+        },
+        "DUYEN_CHAU": {
+          "name": "Yanzhou",
+          "short": "YAN"
+        },
+        "TU_LE": {
+          "name": "Sili",
+          "short": "SILI"
+        },
+        "DU_CHAU": {
+          "name": "Yuzhou",
+          "short": "YU"
+        },
+        "TU_CHAU": {
+          "name": "Xuzhou",
+          "short": "XU"
+        },
+        "KINH_CHAU": {
+          "name": "Jingzhou",
+          "short": "JING"
+        },
+        "DUONG_CHAU": {
+          "name": "Yangzhou",
+          "short": "YANG"
+        },
+        "ICH_CHAU": {
+          "name": "Yizhou",
+          "short": "YI"
+        },
+        "GIAO_CHAU": {
+          "name": "Jiaozhou",
+          "short": "JIAO"
+        },
+        "UNG_CHAU": {
+          "name": "Yongzhou",
+          "short": "YONG"
+        }
+      },
+      "outer": {
+        "TAY_VUC": {
+          "name": "Western Regions",
+          "subtitle": "Silk Road oasis route"
+        },
+        "KHUONG": {
+          "name": "Qiang",
+          "subtitle": "Western Qiang tribes"
+        },
+        "HUNG_NO": {
+          "name": "Xiongnu",
+          "subtitle": "Northern steppe"
+        },
+        "TIEN_TI": {
+          "name": "Xianbei",
+          "subtitle": "Steppe confederacy"
+        },
+        "O_HOAN": {
+          "name": "Wuhuan",
+          "subtitle": "Northern cavalry"
+        },
+        "CAO_CAU_LY": {
+          "name": "Goguryeo",
+          "subtitle": "Liaodong frontier"
+        },
+        "SON_VIET": {
+          "name": "Shanyue",
+          "subtitle": "Jiangdong highlands"
+        },
+        "NAM_MAN": {
+          "name": "Nanman",
+          "subtitle": "Southwestern tribes"
+        },
+        "LAM_AP": {
+          "name": "Linyi",
+          "subtitle": "Southern coast"
+        }
+      },
+      "river": {
+        "0": "Yellow River",
+        "1": "Yangtze River",
+        "2": "Han River",
+        "3": "Huai River",
+        "4": "Wei River"
+      },
+      "mtn": {
+        "0": "Mt. Qi",
+        "1": "Qinling",
+        "2": "Bashu Peaks",
+        "3": "Daba Mountains",
+        "4": "Taihang Mountains",
+        "5": "Nanling"
+      },
+      "zone": {
+        "SA_MAC": "Hexi Desert",
+        "DONG_BANG": "North China Plain",
+        "RUNG": "Jing–Jiao Forests",
+        "DOI": "Jiangdong Hills"
+      },
+      "lake": {
+        "0": "Dongting Lake",
+        "1": "Poyang Lake",
+        "2": "Chao Lake"
+      },
+      "road": {
+        "0": "Guanzhong–Luoyang",
+        "1": "Jing–Xiang Highway",
+        "2": "Shu Road",
+        "3": "Jiangdong Waterway"
+      },
+      "pass": {
+        "0": {
+          "name": "Hangu Pass",
+          "note": "Eastern gateway to Guanzhong"
+        },
+        "1": {
+          "name": "Tong Pass",
+          "note": "Chokepoint between Chang'an and Luoyang"
+        },
+        "2": {
+          "name": "Hulao Pass",
+          "note": "Mighty fortress east of Luoyang"
+        },
+        "3": {
+          "name": "Wu Pass",
+          "note": "Southern approach to Guanzhong"
+        },
+        "4": {
+          "name": "San Pass",
+          "note": "Gateway into Hanzhong"
+        },
+        "5": {
+          "name": "Yangping Pass",
+          "note": "Western gate of Hanzhong"
+        },
+        "6": {
+          "name": "Sword Gate",
+          "note": "Treacherous pass into Shu"
+        },
+        "7": {
+          "name": "Yiling",
+          "note": "Yangtze gateway into Jingzhou"
+        }
+      }
+    }
+  },
+  "store": {
+    "campaign": {
+      "CHU_CONG": {
+        "title": "Warlord",
+        "focus": "Army-wide buff & rear recovery"
+      },
+      "DAI_TUONG": {
+        "title": "Grand General",
+        "focus": "Attack power & siege damage"
+      },
+      "TIEN_PHONG": {
+        "title": "Vanguard",
+        "focus": "March speed & flank raids"
+      },
+      "PHO_TUONG_1": {
+        "title": "Deputy 1",
+        "focus": "Defense & wall durability"
+      },
+      "PHO_TUONG_2": {
+        "title": "Deputy 2",
+        "focus": "Casualty reduction & troop recovery"
+      },
+      "HAU_UNG": {
+        "title": "Logistics",
+        "focus": "Lower losses & larger reserve pool"
+      },
+      "invalidUpgrade": "Invalid upgrade type.",
+      "maxLevel": "{name} is already at max level ({max}).",
+      "needGoldUpgrade": "Need {cost} gold to upgrade {name}.",
+      "upgraded": "Upgraded {name} to Lv.{lv}!",
+      "invalidGeneral": "Invalid general.",
+      "needGoldTrain": "Need {cost} gold to train {name}.",
+      "trained": "Trained {name} to Lv.{lv}!",
+      "resetDone": "All campaign progress has been reset."
+    },
+    "army": {
+      "loadErr": "Failed to load Barracks data from server.",
+      "renamed": "Renamed general to \"{name}\".",
+      "renameErr": "Failed to rename general.",
+      "genUpgraded": "Upgraded general to Lv.{lv} (-{cost} gold).",
+      "genUpgradeErr": "Failed to upgrade general.",
+      "genSkillReplaced": "General skill swapped successfully!",
+      "genSkillLearned": "New general skill learned!",
+      "genSkillErr": "Failed to learn general skill.",
+      "unitUpgraded": "Upgraded unit to Lv.{lv} (-{cost} gold).",
+      "unitUpgradeErr": "Failed to upgrade unit.",
+      "unitSkillReplaced": "Unit skill swapped successfully!",
+      "unitSkillLearned": "New unit skill learned!",
+      "unitSkillErr": "Failed to learn unit skill."
+    }
+  },
+  "mic": {
+    "eyebrow": "📊 PRE-BATTLE TERRITORY INTEL",
+    "powerTip": "Estimated power ratio based on provinces, vassals, and total cities",
+    "regions": "regions",
+    "cities": "cities",
+    "subordinate": "Vassal region brought to battle",
+    "native": "Home region",
+    "autoBalance": "⚖️ Auto-Balance Teams"
+  },
+  "ctrl": {
+    "a": {
+      "selectSend": "Select City / March",
+      "ratioUp": "Increase March %",
+      "ratioDown": "Decrease March %",
+      "deployGeneral": "Deploy General",
+      "massRally": "All-Out Rally",
+      "useItem": "Use Item",
+      "buildRoad": "🛤️ Build Road",
+      "buildCamp": "🏕️ Build Temp Camp",
+      "buildCannon": "💣 Place Ambush Cannon",
+      "deployAmbush": "🥷 Deploy Ambush",
+      "up": "Move Cursor: Up",
+      "down": "Move Cursor: Down",
+      "left": "Move Cursor: Left",
+      "right": "Move Cursor: Right"
+    },
+    "h": {
+      "selectSend": "Select source city then target city (Left Click supports both Click & Drag-Drop)",
+      "deployGeneral": "Assign an idle General to garrison the pointed city",
+      "massRally": "March simultaneously from all adjacent cities into the target",
+      "useItem": "Activate 🚧 Barricade / 🔥 Fire Attack / 📯 Rapid Order",
+      "buildRoad": "Send engineers to open a road linking 2 cities",
+      "buildCamp": "Build a 95s field camp with short-range Archers",
+      "buildCannon": "Hide a splash-damage cannon along a road (330px range)",
+      "deployAmbush": "Hide troops mid-road to ambush (+35% DMG) or cut off retreats",
+      "moveKb": "Keyboard only (Mouse mode aims with pointer)",
+      "kbOnly": "Keyboard only"
+    },
+    "p": {
+      "wasdName": "Left Keyboard (WASD)",
+      "wasdShort": "⌨️ Left (WASD)",
+      "wasdSum": "WASD move · F/Space march · Q/E ratio % · R general · G rally · T item · C road · V camp",
+      "arrowName": "Right Keyboard (Arrows + Num)",
+      "arrowShort": "⌨️ Right (↑↓←→)",
+      "arrowSum": "Arrows move · Num0/Enter march · Num7/9 % · Num5 general · Num6 rally · Num8 item · Num1 road · Num3 camp",
+      "mouseName": "Full Mouse (Hover + Scroll + Side Buttons)",
+      "mouseShort": "🖱️ Mouse",
+      "mouseSum": "Hover aim · Left click/drag march · Right general · Middle rally · Scroll % · Side Fwd item · Side Back road!"
+    },
+    "k": {
+      "unbound": "Unbound",
+      "m0": "🖱️ Left Click",
+      "m1": "🖱️ Middle Click",
+      "m2": "🖱️ Right Click",
+      "m3": "🖱️ Side Back",
+      "m4": "🖱️ Side Forward",
+      "wu": "🖱️ Scroll Up",
+      "wd": "🖱️ Scroll Down"
+    }
+  },
+  "sml": {
+    "sameEmpire": "⚠ Invalid: {n1} and {n2} both belong to Empire {emp} this season — cannot fight each other! Pick a rival empire.",
+    "notAdj": "⛔ Not adjacent! {bad} does not border {base} (or current front) — select an adjacent border region 🎯.",
+    "rec1v3": "👑 Recommend 1v3",
+    "rec1v3Full": "👑 {name} is an Overlord ({r} regions · {c} cities) — Recommend a 1v3 coalition!",
+    "rec1v2": "🔥 Recommend 1v2",
+    "rec1v2Full": "🔥 {name} is far stronger ({r} regions · {c} cities) — Bring an ally for 1v2!",
+    "give1v3": "👑 Offer 1v3",
+    "give1v3Full": "👑 Our side ({name}) is overwhelming — Try a 1v3 handicap for excitement!",
+    "give1v2": "⚡ Offer 1v2",
+    "give1v2Full": "⚡ Our side ({name}) holds a clear edge — Consider a 1v2!",
+    "fair": "⚖️ Fair",
+    "fairFull": "⚖️ Fair Match (1v1) — {a} and {b} are evenly matched!",
+    "t1": "🔴 Alliance Team 1",
+    "t2": "🔵 Alliance Team 2",
+    "t3": "🟢 Alliance Team 3",
+    "vFair": "⚖️ Fair Match",
+    "vFairHead": "⚖️ Balanced Matchup · {score}% Fairness",
+    "vFairAdv": "Territory and cities are closely matched — victory will come down to marching, ambushes, and logistics!",
+    "v1v3": "👑 Suggest 1v3",
+    "v1v3Head": "👑 {name} is overwhelming ({r} regions · {c} cities) — Suggest 1v3!",
+    "v1v3Adv": "{s} is {ratio}× stronger than {w}. Form a 3-faction Coalition against the Overlord for a thrilling, balanced fight!",
+    "v1v3Btn": "👑 Form 1v3 vs {boss}",
+    "v1v2": "🔥 Suggest 1v2",
+    "v1v2Head": "🔥 {name} dominates (+{pct}% power) — Suggest 1v2!",
+    "v1v2Adv": "{s} holds {sr} regions ({sc} cities) over {w} ({wr} regions · {wc} cities). Pair 2 sides as Allies for a 1v2 (or click Auto-Balance)!",
+    "v1v2Btn": "🤝 Form 1v2 vs {boss}",
+    "vClose": "⚔️ Close Match",
+    "vCloseHead": "⚔️ Close Match ({score}%) · {name} slightly ahead",
+    "vCloseAdv": "Small gap ({sc} vs {wc} cities) — the system adds a slight starting troop handicap for a fair contest!"
+  },
+  "sr": {
+    "seasonN": "Season {n}",
+    "sameEmp": "{n1} and {n2} are both fully controlled by Empire {emp} this season — cannot declare war on each other!",
+    "notAdj": "⛔ Not adjacent! {bad} does not border {base} — only adjacent regions may battle!",
+    "alliance": "Alliance {names}",
+    "draw": "Draw",
+    "arena": "Arena",
+    "chess": "Geo Chess",
+    "conquest": "Tactician's Spire",
+    "split": "{r} split ({shares})",
+    "yielded": "{r} yielded to {e}",
+    "logDraw": "[{g}] Stalemate — {d}.",
+    "splitFront": "frontline split",
+    "winner": "Winner",
+    "logSurr": "[{g}] {l} surrendered to preserve troops against {w} — {d}.",
+    "cedeHalf": "ceded half",
+    "logWin": "[{g}] {w} defeated {l} — {d}.",
+    "enemy": "enemy",
+    "heldBorder": "borders held"
+  },
+  "stm": {
+    "belongsTo": "held by {name}",
+    "unassigned": "Unassigned",
+    "confirmWipe": "WIPE ALL test data (Reset to Season 1, 22 independent regions & clear Hall of Fame)?",
+    "confirmReset": "Reset Season {n} to start (22 independent regions, delete test battles this season)?",
+    "wipedOk": "✅ Wiped all test data and reset to Season 1!",
+    "resetOk": "✅ Reset current season to 22 original regions!",
+    "resetErr": "⚠ Cannot reset season (Admin / Ruler required).",
+    "updatedOk": "✅ Updated to \"{name}\"!",
+    "updatedErr": "⚠ Failed to save season changes.",
+    "ownerOk": "✅ Transferred {a} → {b}!",
+    "ownerErr": "⚠ Failed to transfer region ownership.",
+    "confirmDelBattle": "Delete this test battle from season history?",
+    "confirmDelHof": "Delete this test champion from the Hall of Fame?",
+    "unified": "👑 UNIFIED · SEASON {n}",
+    "activeTitle": "🗺️ SEASON {n} · STRUGGLE FOR THE REALM",
+    "leader": "Leader:",
+    "regionsUnit": "regions",
+    "factionsLeft": "Remaining",
+    "factionsUnit": "factions",
+    "battlesRecorded": "battles recorded",
+    "editTip": "Edit season number/name, change region owner, or delete test data",
+    "closeEdit": "Close Editor",
+    "editSeason": "Edit / Reset",
+    "resetTip": "Reset current season to 22 independent regions",
+    "resetBtn": "Reset Season {n}",
+    "openNext": "Start Season {n}",
+    "seasonNum": "Season #",
+    "seasonName": "Season Name",
+    "seasonNamePh": "e.g. Season 1 · Official",
+    "saveMeta": "💾 Save Season",
+    "editOwner": "Change Owner",
+    "updateOwner": "🏳️ Update Owner",
+    "wipeBtn": "Wipe Test Data (Season 1 + Clear Hall of Fame)",
+    "champBanner": "🏆 {name} HAS UNIFIED THE REALM · SEASON {n} CHAMPION!",
+    "champSub": "After {b} fierce battles, all 22 provinces stand united. Click Start Season {n} to begin a new era!",
+    "zoomOut": "Zoom out",
+    "zoomReset": "Zoom / Reset 100%",
+    "zoomIn": "Zoom in",
+    "mapAria": "Season 22-region strategic map",
+    "legFull": "Solid color = 100% conquered",
+    "legSplit": "Striped = Partial / Draw / Surrender",
+    "legWar": "Gold line = Active front",
+    "legAlly": "Blue line = Allied team",
+    "selectedEyebrow": "Selected Region on Map",
+    "splitTag": "🌗 Contested",
+    "empireHoldsPre": "Empire",
+    "empireHoldsMid": "currently holds",
+    "citiesUnit": "cities",
+    "borderTargets": "Adjacent regions you can attack:",
+    "tabEmpires": "Rankings",
+    "tabCities": "Cities",
+    "tabBattles": "Battles",
+    "tabHof": "Hall of Fame",
+    "searchCityPh": "Search city, governor, empire...",
+    "all22": "All 22 regions",
+    "lv": "Lv.{n}",
+    "conqueredBy": "Held by {name}",
+    "noCities": "No matching cities found.",
+    "delBattleTip": "Delete this test battle",
+    "noBattles": "No battles in Season {n} yet. Finish any match and the map updates automatically!",
+    "hofRow": "Season {n} · Champion {name}",
+    "battlesUnit": "battles",
+    "endedEarly": "(ended early)",
+    "unified22": "· Unified 22 regions",
+    "delHofTip": "Delete this Hall of Fame entry",
+    "noHof": "No champions yet. Unify all 22 regions to claim Season 1!"
+  },
+  "cv": {
+    "confirmNextSeason": "Archive Season {cur} to the Hall of Fame and start Season {next} for all 22 regions?",
+    "nextSeasonOk": "🏆 Season {next} has begun! All 22 regions have been reset.",
+    "p1": "Player 1",
+    "p2": "Player 2",
+    "nanmanArmy": "Nanman Army",
+    "governor": "Governor",
+    "resetDone": "Reset the 22-region map, military scores, legacy buffs, and generals to a balanced start!",
+    "loadErr": "Failed to load regions & cities from server.",
+    "confirmResetAll": "Reset all 22 regions, military scores, legacy buffs, and battle history?",
+    "autoSelected": "🎯 Selected {name} — auto-arranged adjacent front: {list}!",
+    "cantSelect": "⛔ Cannot select {name}: not adjacent to the current front (or same empire)! Pick a border region 🎯.",
+    "teamSumItem": "Team {i} ({pct}%): {names}",
+    "teamsBalanced": "⚖️ Balanced into {n} teams ({score}% fairness): {summary}",
+    "ffaNotice": "⚔️ Switched to Free-for-All (every region independent).",
+    "coalitionNotice": "{label} — Coalition auto-formed against the Overlord!",
+    "vsLabel": "{badge} vs {name}",
+    "noMatchup": "No suitable adjacent matchup found.",
+    "randNotice": "🎲 Random Fair Match ({score}% · 100% Adjacent): {names}!",
+    "pickDistinct": "Please pick distinct regions for each faction!",
+    "ransomNeed": "Need {cost} reserve troops in {name} to ransom this general!",
+    "ransomOk": "Spent {cost} reserve troops to ransom {gen} back to {name}!",
+    "recKills": "Most troops defeated in 1 match",
+    "recCities": "Most cities captured in 1 match",
+    "recSiege": "Most siege units destroyed in 1 match",
+    "recFirst": "First personal record",
+    "unlockedBuff": "{reg} unlocked {icon} {name} ({desc})",
+    "campLabel": "Campaign Ch.{ch} · {name}",
+    "rankedLabel": "Ranked · {name}",
+    "pkLabel": "PK Room · {name}",
+    "freeLabel": "Free Skirmish ({pair})",
+    "chronTitle": "Tactician's Spire ({fighters}): {winner} triumphs",
+    "chronBody": "{winner} conquered all {total} cities in {fighters} after {m}m{s}s.",
+    "chronOk": "Victory inscribed into the World Chronicle!",
+    "chronErr": "Cannot write chronicle right now (scores & territory map were auto-saved).",
+    "cantOpen": "Cannot open Tactician's Spire",
+    "retry": "Retry",
+    "heroEyebrow": "Grand Map 3200×1800 · 6 Three Kingdoms Biomes · Custom Roads & Field Camps",
+    "heroTitle": "Tactician's Spire · Grand Conquest",
+    "heroDesc": "Choose 2–6 regions to clash: each features living terrain & dynamic weather (Central Plains, Jiangnan, Bashu, Steppe, Snowfields, Nanman Jungle). Send engineers to Build Roads (C / Num1), raise 95s Field Camps (V / Num3), raid Bandit Camps for Barricades, and build Unlimited Armies!",
+    "btnOnline": "🌐 Online Match Lobby (2–6 Regions)",
+    "btnControls": "Key & Mouse Settings",
+    "btnGuide": "Rules & Controls",
+    "btnReset": "Reset Campaign",
+    "guideEyebrow": "Tactical Handbook",
+    "guideTitle": "Sieges · Road Interceptions · Military Score & Legacy Buffs",
+    "g1": "🏛️ 1. City Tiers & Road Outposts (Max Troops = Unlimited ♾️)",
+    "g2": "🚧 2. Tactical Items (Loot from 🏴 Bandit Camps or Buff Chests — Press T / Num8!)",
+    "g3": "⚔️ 3. Road Tactics & Mid-Road Interceptions",
+    "g3a": "Full strength from second one: Each region holds all its cities; actively rally forces, feint, or strike enemy capitals.",
+    "g3b": "Mid-road clashes: Large map (5–11s travel between cities). Opposing armies meet on the road — the stronger force wins and presses on!",
+    "g3c": "Multi-city columns: Queue marches along one road, or press G / Num6 for an All-Out Rally from every adjacent city.",
+    "g3d": "Battlefield Buffs:",
+    "g4": "🏅 4. Military Score & Regional Legacy Buffs (Active in battle!)",
+    "g5": "🎖️ 5. 6 Garrison General Roles (Press R / Num5 / Right Click)",
+    "mapEyebrow": "22-Region Map · Click a region to assign Slot {n}",
+    "mapTitle": "Territory Map & Military Score",
+    "pickEyebrow": "100% Fullscreen Battlefield",
+    "pickTitle": "Select Warring Regions",
+    "btnRandFair": "🎲 Random Fair Match ({n}P)",
+    "preset1": "⚔️ Sili vs Jingzhou",
+    "preset2": "🔥 Central Plains 4P",
+    "frontierHead": "Suggested border targets for Empire {name}",
+    "frontierSub": "auto-analyzes Fair Match or suggests 1v2 / 1v3 if a foe dominates!",
+    "numFactions": "Number of warring factions (2–6 regions):",
+    "regionsCap": "Regions",
+    "pickEach": "Pick each warring region (or click directly on the map on the left):",
+    "team1": "🔴 Team 1",
+    "team2": "🔵 Team 2",
+    "team3": "🟢 Team 3",
+    "notAdjTag": "Not adjacent",
+    "bal2": "⚖️ Balance 2 Teams",
+    "bal3": "⚖️ Balance 3 Teams",
+    "btnFfa": "⚔️ Free-for-All",
+    "t1s": "🔴T1",
+    "t2s": "🔵T2",
+    "t3s": "🟢T3",
+    "playMode": "Play mode:",
+    "pm2p": "2 players · custom keys/mouse",
+    "pm1p": "Mouse or Left/Right keyboard",
+    "pmObs": "👁️ Spectate ({n} AI)",
+    "pmObsSub": "Watch only · Full map vision",
+    "ctrlMode": "Control scheme (3 presets + custom bindings):",
+    "btnCustomize": "Customize Keys",
+    "customTag": "⚙️ Custom",
+    "btnStart": "LAUNCH FULLSCREEN BATTLE",
+    "teamSelTip": "Select Team / Alliance (teammates reinforce each other & win together!)",
+    "optFfa": "⚔️ FFA",
+    "wins": "Wins",
+    "milScore": "Mil. Score",
+    "reserve": "Reserve",
+    "legacyLbl": "Legacy buffs:",
+    "legacyNone": "Locked (reach {score} pts to unlock {icon} {name})",
+    "nextMs": "Next",
+    "troops": "troops",
+    "ransomBtn": "Ransom 5",
+    "histTitle": "Battle Log & Military Score",
+    "emptyHist": "No battles yet. Pick regions (e.g. Sili vs Jingzhou) and launch a match to earn military score & unlock Legacy Buffs!",
+    "resEyebrow": "Battle Complete · {c} Cities · Time {m}m{s}s",
+    "resVictory": "{name} Victorious!",
+    "campWin": "🏆 Stage Conquered: {name}",
+    "reward": "Reward:",
+    "gold": "gold",
+    "replayBonus": "replay reward",
+    "currentGold": "Balance:",
+    "unlockedNext": "🔓 Next stage unlocked:",
+    "allCleared": "👑 Congratulations! You cleared all 24 stages and unified the realm!",
+    "campLose": "⚔️ Defeated at {name}",
+    "campLoseTip": "The enemy was too strong. Return to the map to",
+    "campLoseTip2": "upgrade your Troops & Generals before trying again!",
+    "canUpgradeTip": "💡 You have {gold} gold — enough to upgrade now!",
+    "sumEyebrow": "Match Summary & Performance Rating",
+    "newRecord": "★ New Record: {rec}!",
+    "perfPts": "performance pts",
+    "protectedStar": "0 ★ (Protected)",
+    "promoted": "🎉 PROMOTED!",
+    "bonus1k": "1,000-pt bonus",
+    "rankPts": "Rank Points:",
+    "mKills": "Troops Defeated",
+    "mSiege": "Siege Destroyed",
+    "mCities": "Cities Captured",
+    "mLost": "Troops Lost",
+    "newLegacy": "✨ NEW LEGACY BUFF UNLOCKED:",
+    "fWon": "👑 Victory",
+    "fSurr": "🏳️ Surrendered",
+    "fCaptured": "Captured",
+    "fBandits": "Bandits",
+    "fDefeated": "Defeated",
+    "fCapitals": "Capitals",
+    "fScore": "Regional Score:",
+    "fReserve": "Next match reserve:",
+    "replayStage": "Replay Stage",
+    "backCamp": "Back to Campaign Map",
+    "backUpgrade": "Back to Map & Upgrade",
+    "retryStage": "Retry Stage",
+    "back22": "Back to 22-Region Map",
+    "btnChronicle": "Record to Chronicle",
+    "mode2": "Duel",
+    "mode3": "Three-Way",
+    "mode4": "Four Lords",
+    "mode5": "Five Hegemons",
+    "mode6": "Six States"
+  },
+  "ar": {
+    "b": {
+      "vl": "Granary Heartland",
+      "vls": "+250 starting grain & high morale.",
+      "km": "Cavalry Country",
+      "kms": "+10% aim speed & faster projectiles.",
+      "hd": "Fortified Ground",
+      "hds": "+1 barricade (max 4) & +1 barricade HP.",
+      "xr": "Master Forge",
+      "xrs": "+12% charge speed & faster shield breaking.",
+      "bh": "Coastal Waterway",
+      "bhs": "+25% midline capture speed & +1 recovered troop."
+    },
+    "f": {
+      "1": "Square Fortress (6×7)",
+      "2": "Fish-Scale Stagger (6×7)",
+      "3": "Arrowhead Wedge (6×7)",
+      "4": "Eight Trigrams (6×7)",
+      "5": "Wild Geese Wings (6×7)",
+      "1d": "Solid front barricades, Elites in center, Granary & General guarded in the rear.",
+      "2d": "Staggered formation resisting Fire Attack splash and piercing shots.",
+      "3d": "Concentrates main force mid-lane to seize the 5 center tiles & supply crate.",
+      "4d": "Shields the General in the center with a ring of troops & corner barricades.",
+      "5d": "Wide flanking wings to envelop and control all 5 center tiles."
+    },
+    "g": {
+      "high": "Surplus (+10% reload)",
+      "low": "Low Grain (−22% reload)",
+      "ok": "Steady"
+    },
+    "ai": {
+      "1": "Recruit AI",
+      "2": "Seasoned AI",
+      "3": "Veteran AI",
+      "4": "Master AI"
+    },
+    "e": {
+      "dead": "Fallen permanently",
+      "cap": "Captured (ransom {n} troops)",
+      "inj": "Recovering (rest 1 match)",
+      "rest": "Resting Round {r} (fought Round {p})",
+      "ok": "Ready"
+    },
+    "err": {
+      "noCap": "Captured general not found.",
+      "need": "Need at least {min} troops to pay {cost} ransom."
+    },
+    "log": {
+      "surr": "{m}: {w} ({r}) won by surrender (captured {c}).",
+      "win": "{m}: {w} ({r}) defeated {l} ({a}–{d}), raided +{g} grain & recovered +{rec} troops."
+    },
+    "lord": "Commander"
+  },
+  "arr": {
+    "b": {
+      "vls": "+250 starting grain & faster regen while held.",
+      "kms": "+10% aim speed & faster shots.",
+      "hds": "+1 barricade (max 4) & +1 barricade HP.",
+      "xrs": "+12% charge speed & higher barricade damage."
+    },
+    "rs": {
+      "TAY_VUC": "Western Regions",
+      "KHUONG": "Qiang",
+      "LUONG_CHAU": "Liang",
+      "ICH_CHAU": "Yi",
+      "LAM_AP": "Linyi",
+      "GIAO_CHAU": "Jiao",
+      "SON_VIET": "Shanyue",
+      "DUONG_CHAU": "Yang",
+      "KINH_CHAU": "Jing",
+      "DU_CHAU": "Yu",
+      "TU_LE": "Sili",
+      "TINH_CHAU": "Bing",
+      "HUNG_NO": "Xiongnu",
+      "TIEN_TI": "Xianbei",
+      "KY_CHAU": "Ji",
+      "U_CHAU": "You",
+      "O_HOAN": "Wuhuan",
+      "CAO_CAU_LY": "Goguryeo",
+      "DUYEN_CHAU": "Yan",
+      "TU_CHAU": "Xu",
+      "THANH_CHAU": "Qing"
+    },
+    "matchN": "Match {n}",
+    "g": {
+      "1s": "Trump Card",
+      "1d": "If the Warlord survives all 3 rounds, gain +2 guaranteed recovered troops.",
+      "2s": "Opening Volley",
+      "2d": "Fires 1 preemptive shot just before the round begins.",
+      "3s": "Flank Strike",
+      "3d": "Deploys on an outer wing to draw fire and open crossfire angles.",
+      "4s": "Bodyguard Block",
+      "4d": "Once per round, leaps in to shield an ally or elite troop.",
+      "5s": "Rally Back",
+      "5d": "Once per round, immediately revives 1 knocked-down troop.",
+      "6s": "Rear Safeguard",
+      "6d": "On round defeat, cuts permanent troop losses by 50%.",
+      "high": "Surplus (High Morale)",
+      "low": "Low Grain (Hungry)"
+    },
+    "i": {
+      "1": "Heavy Shield",
+      "2": "Counter Trap",
+      "3": "Quick Reinforce",
+      "4": "Disrupt (5s Delay)",
+      "5": "General Escort",
+      "6": "Fire Attack (Splash)",
+      "7": "Precision Sight",
+      "1d": "Places a shield in front of 1 troop that must be broken first.",
+      "2d": "When this trapped troop falls, 1 random enemy troop falls with it.",
+      "3d": "Immediately deploys +2 reserve troops at the start of the round.",
+      "4d": "When felled, stalls the opponent from firing for 5 seconds.",
+      "5d": "Attach to a General: adds 2 flanking guards to block side shots.",
+      "6d": "Knocking a troop down splashes fire to topple 1 adjacent troop.",
+      "7d": "Hold for 3s to reveal an exact aim line and boost shot speed."
+    },
+    "gov": "Governor of {r}",
+    "rl": {
+      "surr": "{s} SURRENDERED preserving 100% troops ({n}); {c} captured!",
+      "reinf": "{s} activated Quick Reinforce (+2)",
+      "trap1": "{a} hit Counter Trap → downed 1 troop of {d}",
+      "trap2": "{d} triggered Counter Trap → downed 1 troop of {a}",
+      "rear": "{s} Logistics saved 50% troops",
+      "hurt": "{n} ({s}) {st}",
+      "killed": "FALLEN",
+      "wounded": "wounded (rest 1 match)"
+    },
+    "log": {
+      "surr": "{p}{w} won by surrender (captured {c}).",
+      "win": "{p}{w} won {a}–{d} (downed {k} troops, recovered +{r})."
+    }
+  },
+  "cr": {
+    "banditTag": "BND",
+    "wallBroken": "💥 BREACHED",
+    "unknown": "🌫️ Unknown",
+    "neutral": "Neutral",
+    "belongsTo": "{r} · HELD BY {o}",
+    "spd": "spd",
+    "highPeak": "High Peak",
+    "enemyNear": "⚔️ ENEMY NEARBY!"
+  },
+  "ce": {
+    "t": {
+      "do": "Capital (Grand City)",
+      "dos": "75 base troops · +32% DEF · 💣 Cannon along road (490px, 105px splash) · +15% regen & +10% ATK/DEF faction-wide!",
+      "tt": "Stronghold (Medium City)",
+      "tts": "52 base troops · +26% local DEF · 🏹 Repeating Crossbow (360px) · +8% DEF faction-wide.",
+      "ht": "County Town / Gate",
+      "hts": "34 base troops · +14% DEF · 🏹 Wall archers snipe approaching foes (295px).",
+      "st": "Bandit Camp",
+      "sts": "Roaming bandit AI! Clearing grants +18 troops, +35 Mil. Score & drops a tactical item!",
+      "kl": "Roadside Granary",
+      "kls": "Thin-walled granary, easy to seize (basic archer guards). Larger garrison boosts grain output (up to +80%)!",
+      "dt": "Supply Relay",
+      "dts": "+18% faction march speed · Passing allied marches gain +15% reinforcement troops!",
+      "qa": "Border Pass",
+      "qas": "Heavy chokepoint (+38% local DEF, +14% faction DEF) · 💣 Trebuchet bombards roads (445px)!",
+      "tc": "Temporary Field Camp",
+      "tcs": "Built field base (95s): +22% DEF, 🏹 short-range archers (275px), +0.6/s, +10% resupply; safely withdraws on expiry!",
+      "bt": "Naval Dock",
+      "bts": "Grants +35% Warship speed across rivers/seas & ignores Flood penalties faction-wide!",
+      "lr": "Weapons Forge",
+      "lrs": "Forges keen steel: +16% ATK for all allied troops & generals!",
+      "dph": "Beacon Tower (Scout)",
+      "dphs": "Lights signal fires: +230px scout vision through Fog & faster enemy detection!",
+      "nb": "Strategic Crossroads",
+      "nbs": "3/4-way road junction · Holding grants +8% march speed and prime spots for 🥷 Ambushes / 🚧 Barricades!",
+      "yx": "Field Infirmary",
+      "yxs": "Saves +18% wounded troops & doubles wounded General HP recovery (×2)!",
+      "tre": "Bamboo Grove",
+      "tres": "+28% Archer production for connected cities!",
+      "sat": "Iron Mine",
+      "sats": "+25% Infantry & +15% Siege production for connected cities!",
+      "ngua": "Horse Pasture",
+      "nguas": "+30% Cavalry production & +6% march speed for connected cities!",
+      "moc": "Timber Workshop",
+      "mocs": "+35% Siege training speed for connected cities!",
+      "lua": "Golden Rice Field",
+      "luas": "Strategic farmland: +5.5 grain/s, +35 instant grain loot & +12% faction regen (weak defense!).",
+      "cn": "Livestock Ranch",
+      "cns": "Supplies meat & mounts: +4.8 grain/s, +30 loot, +10% march speed & +8% ATK!",
+      "ca": "Fishing Village",
+      "cas": "Year-round seafood: +5.2 grain/s (NO Winter penalty!), +30 loot & +15% warship speed!",
+      "rs": "Hunting Forest & Lumber",
+      "rss": "Game & timber: +4.4 grain/s, +25 loot, +15% Ambush DMG & -20% Road/Camp/Cannon troop cost!"
+    },
+    "tur": {
+      "do": "Capital Cannon",
+      "tt": "Repeating Crossbow",
+      "ht": "Wall Archers",
+      "kl": "Granary Guards",
+      "qa": "Pass Trebuchet",
+      "tc": "Camp Archers",
+      "bt": "Marine Archers"
+    },
+    "ter": {
+      "db": "Plains",
+      "dbp": "+14% march speed · +28% grain output",
+      "dbc": "-8% DEF (open ground, easy to flank)",
+      "nui": "Mountains",
+      "nuip": "+28% DEF · +15% high-ground cannon/archer power",
+      "nuic": "-22% march speed · -18% grain (rocky soil)",
+      "rung": "Forest",
+      "rungp": "+22% Ambush DMG · +16% DEF · +15% hunting grain",
+      "rungc": "-12% march speed · -15% Cannon power (canopy cover)",
+      "song": "Riverbank",
+      "songp": "+22% grain & fish · +14% riverbank DEF (Mid-Crossing Strike)",
+      "songc": "Must board boats to cross (-22% to -44% speed in floods)",
+      "doi": "Hills",
+      "doip": "+16% DEF · +10% cannon power · +5% downhill ATK",
+      "doic": "-8% uphill march speed",
+      "sm": "Desert",
+      "smp": "+12% cavalry charge · sandstorms conceal marches",
+      "smc": "+25% grain upkeep · -28% grain output · -5% DEF",
+      "bien": "Island · Coast",
+      "bienp": "+30% year-round fish grain · +20% island DEF",
+      "bienc": "Requires naval crossing, affected by tides"
+    },
+    "gs": {
+      "high": "Surplus",
+      "highs": "Abundant grain: +15% regen, +12% ATK, +6% march speed!",
+      "ok": "Steady",
+      "oks": "Steady grain — seize Farms / Fisheries / Ranches to stay in surplus!",
+      "low": "Low Grain!",
+      "lows": "Severe shortage (-55% regen, -18% ATK, -16% speed)! Seize Farms / Ranches / Fisheries now!",
+      "empty": "Starving!",
+      "emptys": "Granary empty (0% regen, -28% ATK, -24% speed)! Raid a granary or farm immediately!"
+    },
+    "it": {
+      "cm": "Road Barricade",
+      "cmd": "Blocks 1 road for 22s (enemies halted & take heavy losses; allies pass freely)!",
+      "hc": "Road Fire Attack",
+      "hcd": "Ignites around selected city, burning 32% of all enemy troops within 290px!",
+      "tt": "Rapid March Order",
+      "ttd": "For 12s, all armies gain +85% march speed & +20% attack power!"
+    },
+    "ms": {
+      "1": "Martial Might I",
+      "2": "Hundred Battles",
+      "3": "Iron Wall",
+      "4": "Swift Cavalry",
+      "1d": "+6% ATK army-wide",
+      "2d": "+0.2 troops/s in all cities",
+      "3d": "+10% city defense",
+      "4d": "+12% march speed & +8% ATK"
+    },
+    "tr": {
+      "tt": "Imperial Stronghold",
+      "tts": "+15% regen faction-wide.",
+      "vl": "Granary Heartland",
+      "vls": "+8% regen faction-wide.",
+      "km": "Cavalry Country",
+      "kms": "+20% march & reinforcement speed.",
+      "qa": "Strategic Pass",
+      "qas": "+25% garrison defense.",
+      "xb": "Master Forge",
+      "xbs": "+18% attack power."
+    },
+    "hb": {
+      "1": "Imperial Seal",
+      "2": "Han Granary",
+      "3": "Art of War",
+      "4": "Heavenly Steeds",
+      "1d": "+0.45 troops/s all cities!",
+      "2d": "+0.3 troops/s & +12% DEF!",
+      "3d": "+18% ATK & +12% march speed!",
+      "4d": "+24% march speed & +0.15/s!"
+    },
+    "gb": {
+      "1a": "+0.75 troops/s, +10% adjacent regen, +10% ATK & +12% DEF for led army",
+      "1e": "Imperial Aura: -10% ATK to enemies attacking this city/army",
+      "1s": "+0.75/s, +10% adj. regen · -10% enemy ATK",
+      "2t": "⚔️+Siege",
+      "2a": "+28% charge ATK & +35% wall-breaking damage",
+      "2e": "Armor Sundering: shreds -15% enemy city/troop DEF",
+      "2s": "+28% ATK · +35% siege · -15% enemy DEF",
+      "3t": "🐎+Spd",
+      "3a": "+38% cavalry march speed & +15% ambush ATK",
+      "3e": "Disrupting Raid: -20% road tower DMG taken & -8% enemy DEF",
+      "3s": "+38% speed · -20% road fire taken",
+      "4t": "🛡️+Wall",
+      "4a": "+32% city DEF, +35% wall repair & +1 turret DMG",
+      "4e": "Iron Bastion: -18% wall DMG taken & -12% enemy ATK",
+      "4s": "+32% DEF · +35% repair · -18% siege taken",
+      "5a": "38% casualties saved · +1.2 troops/s marching & +2.2 HP/s to garrison generals",
+      "5e": "Attrition: -8% ATK & -8% DEF to opposing enemies",
+      "5s": "Rapid medic recovery · -8% enemy ATK/DEF",
+      "6t": "🏹+Bow",
+      "6a": "+0.55 troops/s, +12% speed & evacuates 40% troops if city falls",
+      "6e": "Covering Volley: continuous sniper fire & -10% enemy armor",
+      "6s": "Covering fire · +0.55/s & 40% evacuation"
+    },
+    "vassalOf": "{r} · VASSAL OF {o}",
+    "p": {
+      "dep": "Frontline Granary",
+      "deps": "Granary",
+      "farms": "Rice Field",
+      "ranchs": "Ranch",
+      "hunts": "Hunting Forest",
+      "rel": "North Road Relay",
+      "rels": "North Relay",
+      "b1": "Black Mt. Bandits",
+      "b1s": "Black Mt.",
+      "b2": "Greenwood Bandits",
+      "b2s": "Greenwood",
+      "fishs": "Fishery",
+      "dock": "Riverport Dock",
+      "docks": "Naval Dock",
+      "oasis": "Oasis Farm",
+      "med": "Hua Tuo Clinic",
+      "iron": "Iron Ore Mine",
+      "wood": "Siege Workshop"
+    },
+    "bandits": "Bandits",
+    "histPass": "Historic Pass",
+    "resBorder": "Resource · Border",
+    "j": {
+      "4": "Key Crossroads",
+      "3a": "Road Fork",
+      "3b": "Border Fork",
+      "3n": "Fork {n}",
+      "4s": "Crossroads",
+      "3s": "Fork"
+    },
+    "s": {
+      "sp": "Spring",
+      "sps": "Spr",
+      "spu": "Season of growth: +15% regen, +4% march speed, frequent Drizzle & Fog.",
+      "su": "Summer",
+      "sus": "Sum",
+      "suu": "Blazing summer & floods: +12% ATK, frequent High Flood & East Wind!",
+      "au": "Autumn",
+      "auu": "Crisp harvest: +12% march speed, +12% regen, frequent East Wind & Sandstorm!",
+      "wi": "Winter",
+      "wis": "Win",
+      "wiu": "Bitter cold: +12% DEF, -16% regen, -10% march speed, frequent Blizzard & Fog!"
+    },
+    "calLbl": "Year {y} · {i} {s} (M{m})",
+    "w": {
+      "clr": "Clear",
+      "clrs": "Clear skies · Steady marching & scouting (river boats -22% speed).",
+      "fld": "High Flood",
+      "flds": "Rising floodwaters: rivers +52% wider, -44% crossing speed — ambush hazard!",
+      "low": "Low Tide · Shallow",
+      "lows": "Receding tide exposes sandbars: rivers shrink to 58%, +6% crossing speed!",
+      "rain": "Drizzle · Mud",
+      "rains": "Muddy roads (-16% march speed), damp powder (-18% cannon damage).",
+      "fog": "Dense Fog",
+      "fogs": "Thick fog cuts vision to 145px — paradise for Ambushes!",
+      "snow": "Blizzard",
+      "snows": "Blizzard: -28% march speed, -32% mountain passes, -15% regen — favors defenders!",
+      "sand": "Sandstorm",
+      "sands": "Sandstorm cuts vision to 165px & -22% cannon damage — easy to hide ambushes!",
+      "wind": "East Wind · Fire Gale",
+      "winds": "Red Cliffs East Wind: W→E +22% speed, headwind -14%, cannon & fire +20% power!"
+    },
+    "sea": {
+      "gc": "East Sea · Jiaozhi Bay",
+      "la": "South Sea · Linyi Isles",
+      "dc": "East Sea · Jiangdong",
+      "tc": "Bohai Bay · Shandong",
+      "xu": "Yellow Sea · Xuzhou Coast",
+      "uc": "Liaodong Bay",
+      "kc": "Bohai Coast"
+    },
+    "arc": {
+      "nm": "Nanman Peaks & Jungle Swamps",
+      "bt": "Treacherous Peaks · Shu / Taihang",
+      "sm": "Desert Dunes · Canyons & Oases",
+      "rg": "Tropical Jungle · Karst & Swamps",
+      "tn": "Endless Steppe & Northern Snowfields",
+      "dh": "Coastal & Archipelago",
+      "gh": "Rivers · Lakes & Floodplains",
+      "db": "Central Plains & Rolling Hills"
+    },
+    "am": {
+      "nm": "Great Snow Mt.|Huanglian Ridge|Five Venom Peak|Panshe Pass",
+      "shu": "Bashu Peaks|Sword Gate|Daba Mt.|Wuding Ridge",
+      "th": "Taihang Mt.|Luliang Mt.|Hengshan Pass|Yanmen Pass",
+      "sm": "Qilian Snow Mt.|Kunlun Range|Blackstone Ridge",
+      "rg": "Nanling Mt.|Five Ridges|Truong Son Pass",
+      "tn": "Yin Mountains|Yan Snow Peaks|Langjuxu Mt.",
+      "dh": "Mt. Tai Ridge|Reef Isles",
+      "gh": "Dabie Mt.|Mufu Mt.|Red Cliffs",
+      "db": "Mt. Song|Qinling|Hangu Hills"
+    },
+    "wayN": "{n}-Way",
+    "estuary": "Great River Estuary",
+    "yrTrib": "Yellow River Tributary",
+    "l": {
+      "oasis": "Clear Spring Oasis",
+      "jade": "Jade Water Lake",
+      "dragon": "Azure Dragon Marsh"
+    },
+    "m": {
+      "def1": "Tiger Pass"
+    },
+    "sw": {
+      "1": "Miasma Swamp",
+      "2": "Venom Bog"
+    },
+    "fo": {
+      "1": "Primeval Forest",
+      "2": "Misty Woods",
+      "3": "Ancient Bamboo"
+    },
+    "du": {
+      "1": "Shifting Dunes",
+      "2": "Gobi Sands",
+      "3": "Windy Gorge",
+      "4": "Western Dunes"
+    },
+    "md": {
+      "1a": "Cavalry Steppe",
+      "1b": "Golden Plains",
+      "2a": "Pasturelands",
+      "2b": "Alluvial Plain"
+    },
+    "amb": {
+      "own": "Select an allied city first to deploy an ambush!",
+      "road": "Select a connected road or city to place an ambush!",
+      "conn": "Ambushes can only be placed on connected roads!",
+      "max": "Maximum {max} active ambush squads!",
+      "min": "Need at least {min} troops in the city to send an ambush!"
+    }
+  },
+  "cb": {
+    "wd": {
+      "clr1": "March speed: 100% (steady)",
+      "clr2": "River crossing: 78% · Mountains: 85%",
+      "clr3": "Scout vision: 275px · Cannon power: 100%",
+      "clrt": "Balanced weather — ideal for launching a full-scale assault or advancing Siege units.",
+      "fld1": "Rivers swell +52%, crossing speed -44%",
+      "fld2": "Land march: -6% · Troop regen: -5%",
+      "fld3": "Cannon power: -10% · Scout vision: 245px",
+      "fldt": "Avoid direct river crossings; ambush on the far bank or capture a Naval Dock first.",
+      "low1": "Rivers shrink to 58%, crossing speed +6%",
+      "low2": "Land march: +2%",
+      "low3": "Scout vision: 285px · Cannon power: 100%",
+      "lowt": "Golden chance to rush Cavalry and Infantry across rivers to raid the enemy rear!",
+      "rain1": "Muddy roads: march speed -16%",
+      "rain2": "Damp powder & bowstrings: cannon DMG -18%",
+      "rain3": "Troop regen: +4% · Scout vision: 220px",
+      "raint": "Favor defense or shielded Infantry; avoid long Cavalry marches that burn grain.",
+      "fog1": "Scout vision drops sharply to 145px",
+      "fog2": "March speed -8% · River crossing -28%",
+      "fog3": "Cannon damage: -14%",
+      "fogt": "Paradise for hiding Ambushes and Barricades; foes can barely spot incoming armies!",
+      "snow1": "March speed -28% · Mountain passes -32%",
+      "snow2": "Troop regen: -15% · Cannon: -12%",
+      "snow3": "Scout vision: 210px",
+      "snowt": "Strongly favors defenders. Hold cities to save grain and wait for the blizzard to pass.",
+      "sand1": "Scout vision drops to 165px",
+      "sand2": "Cannon DMG: -22% · March speed -16%",
+      "sand3": "Troop regen: -8%",
+      "sandt": "Tower firepower drops sharply — push Siege engines close to enemy walls now.",
+      "wind1": "Tailwind W → E +22% · Headwind -14%",
+      "wind2": "Towers & Fire Attack +20% power",
+      "wind3": "Troop regen: +4% · Scout vision: 285px",
+      "windt": "Trigger Fire Attack or push West-to-East for a decisive breakthrough!"
+    },
+    "f": {
+      "geo": "🗺️ Historic battlefield ({n} cities): {f}",
+      "biome": "{i} Terrain {n}: {s}",
+      "genDead": "💀 General {n} ({f}) fell in battle ({r}) — cannot revive this match!",
+      "bar": "🚧 {f} blocked road {a} ↔ {b} with a Barricade for 22s!",
+      "fire": "🔥 {f} launched Fire Attack around {c}, burning {n} enemies!",
+      "rapid": "📯 {f} activated Rapid March Order (+85% speed & +20% ATK for 12s)!",
+      "genGarr": "{b} {g} ({f}) assigned to garrison {c}.",
+      "rally": "📯 {f} rallied troops from {n} cities into {c}!",
+      "roadBuild": "🛤️ {f} sent {c} engineers to build road {a} ↔ {b}!",
+      "camp": "🏕️ {f} built {c} from {src} ({s}s duration, auto-withdraws on expiry)!",
+      "campExp": "🏕️ {c} expired, safely withdrawing {n} troops to {d}!",
+      "can": "💣 {f} placed an Ambush Cannon on {a} ↔ {b} ({r}px, {s}s)!",
+      "amb": "🥷 {f} secretly sent {n} ambushers onto {a} ↔ {b}!",
+      "ambHit": "🥷 {f} ambushers struck an enemy column mid-road!",
+      "ambRaid": "🥷 {f} ambushers launched a surprise raid on {d}!",
+      "surrSent": "🏳️ Sent surrender order for {f}...",
+      "surrDone": "🏳️ {f} surrendered, preserving {n} reserve troops!",
+      "drawWait": "⏳ Draw offer sent — waiting for opponent...",
+      "drawBotOk": "🤝 Opponent (Bot) accepted the DRAW!",
+      "drawNo": "❌ Enemy declined draw ({r}).",
+      "drawAcc": "🤝 You accepted {n}'s draw offer!",
+      "drawDec": "⚔️ You declined {n}'s draw offer — battle continues!",
+      "season": "📅 YEAR {y} · {i} {n} — {s}",
+      "river": "🌊 {r} SHIFTED COURSE entering Year {y}!",
+      "weather": "{i} WEATHER ({c}): {n} — {s}",
+      "lowGrain": "⚠️ {f} is LOW ON GRAIN ({g} 🌾 · {net}/s) — seize Farms / Ranches / Fisheries now!",
+      "roadDone": "🛤️ Finished building road {a} ↔ {b}!",
+      "buff": "✨ {i} {n} spawned at {c} — capture for {d}",
+      "bandit": "🏴 {a} raided {b}!",
+      "barStop": "🚧 Barricade halted & wiped out a {n}-troop column!",
+      "canBrk": "💥 An Ambush Cannon along the road was destroyed by enemies!",
+      "banditClr": "🏴 {f} cleared {c}, recruited +{n}, looted +{g} grain & {i} {it}!",
+      "capRes": "{i} {f} captured {c} (+{g} grain · +{r}/s)!",
+      "capGran": "🌾 {f} captured {c} (+{n} troops, +{g} grain, +{r} reserve & +25% regen)!",
+      "capRel": "⛺ {f} controls {c} (+18% march speed & resupplies passing troops)!",
+      "cap": "{b}🚩 {f} captured {c} & seized +{g} grain!",
+      "claimBuff": "✨ {f} claimed {n} & looted {bi} {bn}!",
+      "banditCap": "🏴 Bandits captured {c}!",
+      "genEvac": "⚔️ General {g} ({f}) withdrew from {c} to recover ({h}/{m} HP)!",
+      "imeTip": "💡 Tip: Input methods (IME) may intercept letter keys. Disable IME or open ⚙️ Controls to switch to Mouse / Arrow Keys!",
+      "oppDrawOk": "🤝 {n} ACCEPTED the Draw!",
+      "oppDrawNo": "❌ {n} declined the Draw — battle continues!"
+    },
+    "r": {
+      "wiped": "army wiped out",
+      "amb": "ambushed",
+      "tooEarly": "match just started",
+      "ahead": "they hold the advantage",
+      "bar": "destroyed by Barricade",
+      "can": "destroyed by Ambush Cannon",
+      "siegeFail": "failed siege of {c}",
+      "failAt": "defeated at {c}",
+      "starve": "starvation on the march",
+      "clash": "road skirmish",
+      "turret": "city cannon fire",
+      "arrow": "arrow fire"
+    },
+    "fl": {
+      "genDead": "💀 {n} HAS FALLEN!",
+      "genRet": "🩺 {n} retreated to recover!",
+      "blocked": "🚧 Road blocked by Barricade ({s}s)!",
+      "genMarch": "{i} {n} marches!",
+      "noItem": "No items! Clear 🏴 Bandit Camps to loot!",
+      "noRoadBar": "No road found to place Barricade!",
+      "bar": "🚧 {f} PLACED BARRICADE (22s)!",
+      "fire": "🔥 FIRE ATTACK! Burned {n} foes!",
+      "rapid": "📯 RAPID MARCH! (+85% SPD & +20% ATK 12s)",
+      "noGen": "No idle Generals available!",
+      "allGenHere": "All Generals are already in this city!",
+      "genGarr": "{b} {g} garrisons {c}!",
+      "rally": "📯 ALL-OUT RALLY ×{n} FRONTS!",
+      "rallyNeed": "⚠ Need at least 1 adjacent allied city (≥6 troops) to rally!",
+      "roadBusy": "Engineers are already building this road!",
+      "roadBuild": "🛤️ Building road (-{c} troops · {s}s)",
+      "camp": "🏕️ TEMP CAMP BUILT ({s}s · +22% DEF · 🏹 Archers)!",
+      "campExp": "🏕️ Camp expired — withdrew {n} troops to {d}!",
+      "can": "💣 AMBUSH CANNON (-{c} troops · {r}px · {s}s)!",
+      "pickOwn": "Select an allied city/post first!",
+      "amb": "🥷 Sent {n} ambush troops{bush} on {a} ↔ {b}!",
+      "ambNone": "⚠ No enemy in ambush range! Strike a city or keep hiding!",
+      "midRiver": "⛵⚔️ MID-CROSSING STRIKE +45%! ({n} left)!",
+      "ambWin": "🥷 AMBUSH +35%! ({n} left)!",
+      "ambDie": "🥷 HEROIC AMBUSH CHARGE!",
+      "ambRaid": "🥷 Ambushers raid {d} (+28% SPD)!",
+      "season": "📅 YEAR {y} · {i} {n}!",
+      "river": "🌊 RIVER SHIFTED COURSE!",
+      "ambHid": "🥷 Ambushers hidden!",
+      "roadDone": "🛤️ ROAD OPENED {a} ↔ {b}!",
+      "buff": "✨ {i} {n} at {c}!",
+      "bandit": "🏴 Bandits raid {c}!",
+      "barStop": "🚧 BARRICADE HALTED {n} FOES!",
+      "barBrk": "💥 BARRICADE BROKEN! {n} left",
+      "canBrk": "💥 CANNON DESTROYED! {n} left",
+      "canHold": "💣 CANNON HELD! {hp} HP left",
+      "resup": "{i} +{n} resupply!",
+      "wagonOk": "🌾 +{n} grain reached {c}!",
+      "wagonLoot": "💀 Wagon raided for {n}🌾!",
+      "reinfAlly": "+{n} allied reinforcements 🤝",
+      "reinf": "+{n} reinforced",
+      "fireTag": "🔥 FIRE ATTACK!",
+      "wallHold": "🧱 WALL HELD! (-{d} HP · {h}/{m})",
+      "banditClr": "🏴 BANDITS CLEARED! +{n} · +{g}🌾 & {i} {it}!",
+      "capRes": "{i} CAPTURED {c}! +{g}🌾 (+{r}/s)",
+      "capGran": "🌾 GRANARY TAKEN! +{n} · +{g}🌾 · +25% regen!",
+      "capRel": "⛺ RELAY TAKEN! (+18% SPD · +{g}🌾)",
+      "cap": "{b}🚩 {f} TOOK {c}! (+{g}🌾){n}",
+      "claimBuff": "✨ CLAIMED {i} {n} + {bi}!",
+      "banditCap": "🏴 BANDITS SEIZED {c}!",
+      "evac": "🏕️ Evacuated +{n}",
+      "brkHold": "💥 WALL BREACHED! Yet {c} held!",
+      "held": "🛡️ {c} held!",
+      "starve": "⚠ Out of grain!",
+      "escort": "🛡️ Escort saved wagon! Lost {n}🌾",
+      "raided": "💰 Enemy looted all {n}🌾 from wagon!",
+      "clash": "⚔️ ROAD CLASH!",
+      "clashWin": "⚔️ {w} won clash ({n} left)",
+      "shotDown": "🏹 Column wiped out!",
+      "scoutBig": "👁️ SCOUT: {c} massing troops ({n}) · revealed 7s!",
+      "retWagon": "↩ Recalled {n}🌾 to {c}!",
+      "retTroop": "↩ Recalled {n} troops to {c}!",
+      "retTurn": "↩ Turning back to {c}!"
+    },
+    "t": {
+      "noRoad": "⚠ No allied road connects to this city — build a new road or capture a city in between!",
+      "noTroops": "⚠ No troops left in this city to march!",
+      "noCitySupply": "⚠ You have no city or granary to send grain from!",
+      "minGrain": "⚠ Need at least {n} grain to send a supply wagon!",
+      "noAllyRoad": "⚠ No allied road to the destination city!",
+      "sentWagon": "🐴 Sent wagon carrying {n} grain from {a} → {b}!",
+      "thruAlly": "🛤️ Marching through {n} allied cities → {d}!",
+      "noItem": "🎒 No items — clear 🏴 Bandit Camps or Buff Chests to loot!",
+      "roadBusy": "🛤️ Engineers are already building this road!",
+      "roadBuild": "🛤️ Building road {a} ↔ {b} ({s}s)",
+      "camp": "🏕️ Built {c} from {src}!",
+      "can": "💣 Placed Ambush Cannon on {a} ↔ {b}!",
+      "drawCd": "⏳ Enemy declined draw — retry in {s}s!",
+      "drawNo": "⚔️ Enemy declined draw ({r})! Retry in 25s.",
+      "retAlready": "This march is already returning.",
+      "retLost": "⚠ Origin city was captured — cannot recall!",
+      "ambHint": "🥷 Tap any ✕ marker (or 🌿 bush) along nearby roads to place an Ambush!",
+      "ambPick": "⚠ Tap a red/green ✕ marker on a nearby road to place an Ambush!",
+      "tapOwn": "👆 Tap your own city first, then tap here to attack (triple-tap to inspect)"
+    },
+    "campName": "{f} Camp #{n}",
+    "campShort": "Camp #{n}",
+    "bushTag": " (🌿Bush +15% DMG)",
+    "c": {
+      "surr": "{f} SURRENDER to preserve troops? Keep up to {n} reserves for the next battle, but your Commander is captured (5-troop ransom)!",
+      "drawOn": "Send a DRAW / CEASEFIRE offer to your opponent? No stars are lost if accepted.",
+      "drawBot": "Offer a DRAW? The enemy evaluates current force balance. Accepted draws are saved to match history."
+    },
+    "drawTitle": "Draw · Ceasefire Partition",
+    "ban": {
+      "draw": "🤝 CEASEFIRE AGREED — MATCH ENDS IN A DRAW!",
+      "win": "👑 {n} CONQUERED THE BATTLEFIELD!"
+    },
+    "greatRivers": "The great rivers",
+    "breachTag": "💥 BREACHED · ",
+    "capNote": " 🏛️ (+15% regen & +10% ATK!)",
+    "fogged": "Hidden in fog",
+    "unitBreak": "Unit counts & output:",
+    "t1": "Team 1",
+    "t2": "Team 2",
+    "t3": "Team 3",
+    "ac": {
+      "name": "💣 Roadside Ambush Cannon",
+      "tier": "Artillery Emplacement",
+      "ter": "Roadside Concealment",
+      "pros": "Long range {r}px · Wide splash {s}px",
+      "cons": "Lasts {s}s · Reveals 4.2s when firing",
+      "gun": "Ambush Cannon",
+      "note": "Fires {sps}/s (every {i}s) · −{d} troops/shot"
+    },
+    "ours": "Allied",
+    "shotsSec": "shots/s",
+    "canSec": "shells/s",
+    "arrSec": "arrows/s",
+    "tur": {
+      "can": "Fires {sps}/s (every {i}s) · −{d} troops/shot{sp}",
+      "sp": " · splash {r}px",
+      "arr": "Fires {sps}/s (every {i}s) · −{d} troops/arrow"
+    },
+    "intelOver": "👁️ Overwhelm Intel ({s}s)",
+    "scoutS": "👁️ Intel {s}s",
+    "reconS": "👁️ Scout {s}s",
+    "curSend": "⚔️ {tag} · Send {pct}%",
+    "opponent": "Opponent",
+    "u": {
+      "showHudTip": "Show top HUD bar",
+      "showHud": "Show HUD",
+      "leftS": "{s}s left",
+      "tipLbl": "Tactical tip:",
+      "grainTitle": "🌾 Granary & Supply",
+      "grainCur": "Current grain",
+      "grainIn": "Total income / s",
+      "grainOut": "Total upkeep / s",
+      "grainNet": "Net balance",
+      "grainTip": "Capture Granaries, Farms, or Hunting Forests to sustain large armies on long marches.",
+      "prodTitle": "🏰 Outposts & Production",
+      "totalRegen": "Total +{n}/s",
+      "perUnit": "Output by unit type",
+      "outpostsHeld": "Held resource outposts",
+      "noOutposts": "No roadside resource outposts held yet.",
+      "allFactions": "View all factions",
+      "toggleDock": "Toggle quick command bar",
+      "ctrlTip": "Key & mouse settings",
+      "logTip": "Battle log",
+      "rulesTip": "Rules",
+      "zoomTip": "Zoom in / out",
+      "fsTip": "Fullscreen",
+      "unmute": "Unmute",
+      "mute": "Mute",
+      "hideHud": "Collapse HUD",
+      "clickDetail": "Click for details",
+      "seaTag": "⛵Naval",
+      "returning": "↩ Returning to {c}",
+      "cityLost": "⚠ Origin lost",
+      "recallFree": "↩ Recall ({s}s)",
+      "recallTo": "↩ Recall to {c}",
+      "close": "Close",
+      "showBtns": "Show controls",
+      "hideBtns": "Hide controls for 100% map",
+      "obsPill": "👁️ SPECTATOR (100%)",
+      "toggleFactions": "Toggle factions panel",
+      "rulesKeys": "Rules & Keys",
+      "unlockAudio": "Tap to unlock mobile audio",
+      "drawTip": "Offer draw",
+      "surrTip": "Surrender",
+      "exitFs": "Exit Fullscreen",
+      "exitLobby": "Back to lobby (keep match)",
+      "factions": "📊 Factions",
+      "surrShort": "FF",
+      "drawOffer": "🤝 {n} offers a CEASEFIRE / DRAW and partition by current cities!",
+      "acceptDraw": "✅ Accept Draw",
+      "declineDraw": "❌ Decline",
+      "range": "Range",
+      "needFire": "⚠️ Need ≥{n} troops to fire",
+      "output": "Output:",
+      "garrBonus": "Garrison +{n}%",
+      "maxSustain": "Est. max sustained:",
+      "maxMarch": "1 march wave:",
+      "sendWagon": "🐴 Send Supply Wagon",
+      "fogDesc": "🌫️ Shrouded in Fog of War — move troops closer, place an Ambush nearby, or wait for Scout Intel when foes outnumber you ≥1.5×!",
+      "recovering": "🩺 Recovering",
+      "enemyLbl": "Enemy:",
+      "ambushTitle": "🥷 Ambush",
+      "hidden": "Hidden",
+      "moving": "Moving into position",
+      "ambStrikeNow": "STRIKE PASSING ENEMY (+35% DMG)!",
+      "ambStrike": "Ambush enemy in range",
+      "ambRaid": "🏰 Raid → {c}",
+      "ambBack": "↩️ Return → {c}",
+      "logTitle": "📜 Live Battle Log",
+      "logEmpty": "No battlefield events yet.",
+      "helpTitle": "📖 Controls & Rules",
+      "changeKeys": "Change Keys / Mouse",
+      "mobTip": "📱 Mobile: Tap your city → tap target to march (or drag-drop). Pinch to zoom, drag empty ground to pan!"
+    },
+    "d": {
+      "rallyT": "All-out rally from adjacent cities",
+      "rally": "⚔️Rally",
+      "grainT": "Send supply wagon to city/ally",
+      "grain": "🐴Grain",
+      "ambT": "Deploy ambush squad mid-road",
+      "amb": "🥷Ambush",
+      "genT": "Assign General to selected city",
+      "gen": "🎖️Gen",
+      "roadT": "Build road between 2 cities",
+      "road": "🛤️Road",
+      "campT": "Build Temp Camp with Archers",
+      "camp": "🏕️Camp",
+      "canT": "Place Ambush Cannon along road",
+      "can": "💣Cannon",
+      "itemT": "Use item (🚧 Barricade / 🔥 Fire Attack / 📯 Rapid Order)",
+      "use": "Use",
+      "item": "🚧Item",
+      "hide": "Hide command bar"
+    },
+    "h": {
+      "1": "👆 Inspect City (Triple-Tap): Tap a city 3 times to inspect Terrain, Granary & Generals without interrupting commands!",
+      "2": "🌾 GRANARY: Cities generate grain; capture Farms, Fisheries, Ranches, Granaries & Hunting Forests to grow surplus. Too many troops without food causes negative balance (−/s). Capturing a city loots all its stored grain!",
+      "3": "🛤️ Roads & Allied Transit: Armies follow connected roads and can march smoothly through multiple linked allied cities!",
+      "4": "⛵ Naval Crossings: Troops automatically board Warships across wide rivers/seas and disembark on land!",
+      "5": "🥷 Ambush & Terrain: Select city → tap Ambush to show ✕ markers; bushes grant +15% ambush DMG! Passing lakes grants +8% speed!",
+      "6": "⛰️ 7 Terrains: Mountains (+28% DEF, +15% cannon, slow), Plains (+14% SPD, +28% grain), Forest (+22% ambush), River/Sea (+22–30% fish), Hills & Desert!",
+      "7": "🏅 Legacy Buffs:"
+    }
   }
 }

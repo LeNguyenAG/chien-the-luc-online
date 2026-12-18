@@ -1,3 +1,4 @@
+import { tr } from '../i18n/runtime.js';
 import { evaluateAiExperience } from './arenaEngine.js';
 import {
   GENERAL_SKILLS,
@@ -37,7 +38,7 @@ export const CONQUEST_CONSTANTS = Object.freeze({
 export const CITY_TIER_RULES = Object.freeze({
   DO_THANH: {
     tier: 'DO_THANH',
-    name: 'Đô Thành (Thành Lớn)',
+    get name() { return tr('ce.t.do', "Capital (Grand City)"); },
     icon: '🏛️',
     defaultTroops: 75,
     cap: Infinity,
@@ -49,12 +50,12 @@ export const CITY_TIER_RULES = Object.freeze({
     globalRegenPct: 0.15,
     globalAttackBonus: 0.1,
     globalDefenseBonus: 0.1,
-    turret: { kind: 'CANNON', name: 'Đại Bác Thành Lớn', range: 490, interval: 1.75, baseDmg: 4, splashRadius: 105, minTroops: 10 },
-    summary: '75 quân nền · +32% thủ · Trang bị 💣 Đại Bác bắn dọc đường (tầm 490px, nổ lan 105px) · +15% hồi & +10% công/thủ toàn phe!',
+    turret: { kind: 'CANNON', get name() { return tr('ce.tur.do', "Capital Cannon"); }, range: 490, interval: 1.75, baseDmg: 4, splashRadius: 105, minTroops: 10 },
+    get summary() { return tr('ce.t.dos', "75 base troops · +32% DEF · 💣 Cannon along road (490px, 105px splash) · +15% regen & +10% ATK/DEF faction-wide!"); },
   },
   TRONG_TRAN: {
     tier: 'TRONG_TRAN',
-    name: 'Trọng Trấn (Thành Vừa)',
+    get name() { return tr('ce.t.tt', "Stronghold (Medium City)"); },
     icon: '🏯',
     defaultTroops: 52,
     cap: Infinity,
@@ -64,12 +65,12 @@ export const CITY_TIER_RULES = Object.freeze({
     radius: 72,
     defenseBonus: 0.26,
     globalDefenseBonus: 0.08,
-    turret: { kind: 'CROSSBOW', name: 'Nỏ Liên Châu', range: 360, interval: 1.4, baseDmg: 2, splashRadius: 0, minTroops: 8 },
-    summary: '52 quân nền · +26% thủ tại chỗ · 🏹 Nỏ Liên Châu bắn chặn địch tầm 360px · +8% thủ toàn phe.',
+    turret: { kind: 'CROSSBOW', get name() { return tr('ce.tur.tt', "Repeating Crossbow"); }, range: 360, interval: 1.4, baseDmg: 2, splashRadius: 0, minTroops: 8 },
+    get summary() { return tr('ce.t.tts', "52 base troops · +26% local DEF · 🏹 Repeating Crossbow (360px) · +8% DEF faction-wide."); },
   },
   HUYEN_THANH: {
     tier: 'HUYEN_THANH',
-    name: 'Huyện Thành / Cửa Ải',
+    get name() { return tr('ce.t.ht', "County Town / Gate"); },
     icon: '🏘️',
     defaultTroops: 34,
     cap: Infinity,
@@ -78,12 +79,12 @@ export const CITY_TIER_RULES = Object.freeze({
     wallRegenPerSec: 0.75,
     radius: 62,
     defenseBonus: 0.14,
-    turret: { kind: 'ARCHER', name: 'Cung Thủ Thành Trì', range: 295, interval: 1.6, baseDmg: 1, splashRadius: 0, minTroops: 6 },
-    summary: '34 quân nền · +14% thủ · 🏹 Cung thủ giữ tường bắn tỉa địch tiếp cận tầm 295px.',
+    turret: { kind: 'ARCHER', get name() { return tr('ce.tur.ht', "Wall Archers"); }, range: 295, interval: 1.6, baseDmg: 1, splashRadius: 0, minTroops: 6 },
+    get summary() { return tr('ce.t.hts', "34 base troops · +14% DEF · 🏹 Wall archers snipe approaching foes (295px)."); },
   },
   TRAI_SON_TAC: {
     tier: 'TRAI_SON_TAC',
-    name: 'Trại Sơn Tặc',
+    get name() { return tr('ce.t.st', "Bandit Camp"); },
     icon: '🏴',
     defaultTroops: 22,
     cap: Infinity,
@@ -94,11 +95,11 @@ export const CITY_TIER_RULES = Object.freeze({
     radius: 60,
     farmBonusTroops: 18,
     farmMilitaryScore: 35,
-    summary: 'Sơn tặc AI tự phát (lúc đánh lúc không)! Dẹp trại thưởng +18 quân chiêu hàng, +35 điểm QĐ & rơi Vật phẩm chiến thuật!',
+    get summary() { return tr('ce.t.sts', "Roaming bandit AI! Clearing grants +18 troops, +35 Mil. Score & drops a tactical item!"); },
   },
   KHO_LUONG: {
     tier: 'KHO_LUONG',
-    name: 'Kho Lương Dọc Đường',
+    get name() { return tr('ce.t.kl', "Roadside Granary"); },
     icon: '🌾',
     defaultTroops: 12,
     cap: Infinity,
@@ -113,12 +114,12 @@ export const CITY_TIER_RULES = Object.freeze({
     globalAttackBonus: 0.08,
     captureBonusTroops: 12,
     captureReserveBonus: 8,
-    turret: { kind: 'ARCHER', name: 'Lính Canh Kho Lúa', range: 235, interval: 1.9, baseDmg: 1, splashRadius: 0, minTroops: 4 },
-    summary: 'Kho lúa tường mỏng, dễ công (chỉ có cung thủ canh gác cơ bản). Đồn trú càng đông càng tăng sản lượng lúa (tối đa +80%)!',
+    turret: { kind: 'ARCHER', get name() { return tr('ce.tur.kl', "Granary Guards"); }, range: 235, interval: 1.9, baseDmg: 1, splashRadius: 0, minTroops: 4 },
+    get summary() { return tr('ce.t.kls', "Thin-walled granary, easy to seize (basic archer guards). Larger garrison boosts grain output (up to +80%)!"); },
   },
   DICH_TRAM: {
     tier: 'DICH_TRAM',
-    name: 'Dịch Trạm Tiếp Tế',
+    get name() { return tr('ce.t.dt', "Supply Relay"); },
     icon: '⛺',
     defaultTroops: 14,
     cap: Infinity,
@@ -128,11 +129,11 @@ export const CITY_TIER_RULES = Object.freeze({
     radius: 58,
     marchSpeedPct: 0.18,
     transitHealPct: 0.15,
-    summary: '+18% tốc độ hành quân toàn phe · Đoàn quân đồng minh đi qua được tiếp tế thêm +15% lính!',
+    get summary() { return tr('ce.t.dts', "+18% faction march speed · Passing allied marches gain +15% reinforcement troops!"); },
   },
   QUAN_AI_BIEN: {
     tier: 'QUAN_AI_BIEN',
-    name: 'Quan Ải Biên Giới',
+    get name() { return tr('ce.t.qa', "Border Pass"); },
     icon: '🏰',
     defaultTroops: 44,
     cap: Infinity,
@@ -142,12 +143,12 @@ export const CITY_TIER_RULES = Object.freeze({
     radius: 72,
     defenseBonus: 0.38,
     globalDefenseBonus: 0.14,
-    turret: { kind: 'CANNON', name: 'Pháo Thạch Quan Ải', range: 445, interval: 1.9, baseDmg: 3, splashRadius: 88, minTroops: 8 },
-    summary: 'Chốt chặn siêu trâu (+38% thủ tại chỗ, +14% thủ toàn phe) · 💣 Pháo Thạch oanh tạc đường tiến quân tầm 445px!',
+    turret: { kind: 'CANNON', get name() { return tr('ce.tur.qa', "Pass Trebuchet"); }, range: 445, interval: 1.9, baseDmg: 3, splashRadius: 88, minTroops: 8 },
+    get summary() { return tr('ce.t.qas', "Heavy chokepoint (+38% local DEF, +14% faction DEF) · 💣 Trebuchet bombards roads (445px)!"); },
   },
   DOANH_TRAI_TAM: {
     tier: 'DOANH_TRAI_TAM',
-    name: 'Doanh Trại Dã Chiến (Tạm)',
+    get name() { return tr('ce.t.tc', "Temporary Field Camp"); },
     icon: '🏕️',
     defaultTroops: 18,
     cap: Infinity,
@@ -157,12 +158,12 @@ export const CITY_TIER_RULES = Object.freeze({
     radius: 60,
     defenseBonus: 0.22,
     transitHealPct: 0.1,
-    turret: { kind: 'ARCHER', name: 'Cung Thủ Doanh Trại', range: 275, interval: 1.5, baseDmg: 2, splashRadius: 0, minTroops: 5 },
-    summary: 'Căn cứ dã chiến tự xây (95s): +22% thủ, 🏹 Cung thủ bắn địch tầm gần (275px — thấp hơn Pháo), +0.6/s, tiếp tế +10%; hết hạn tự rút quân an toàn!',
+    turret: { kind: 'ARCHER', get name() { return tr('ce.tur.tc', "Camp Archers"); }, range: 275, interval: 1.5, baseDmg: 2, splashRadius: 0, minTroops: 5 },
+    get summary() { return tr('ce.t.tcs', "Built field base (95s): +22% DEF, 🏹 short-range archers (275px), +0.6/s, +10% resupply; safely withdraws on expiry!"); },
   },
   BEN_THUY_QUAN: {
     tier: 'BEN_THUY_QUAN',
-    name: 'Bến Thủy Quân (Cảng Thuyền)',
+    get name() { return tr('ce.t.bt', "Naval Dock"); },
     icon: '⚓',
     defaultTroops: 20,
     cap: Infinity,
@@ -172,12 +173,12 @@ export const CITY_TIER_RULES = Object.freeze({
     radius: 60,
     defenseBonus: 0.16,
     boatSpeedBonus: 0.35,
-    turret: { kind: 'ARCHER', name: 'Thủy Cung Thủ', range: 295, interval: 1.55, baseDmg: 2, splashRadius: 0, minTroops: 6 },
-    summary: 'Chiếm được tăng +35% tốc Chiến Thuyền vượt sông/biển & miễn phạt Lũ Dâng cho toàn phe!',
+    turret: { kind: 'ARCHER', get name() { return tr('ce.tur.bt', "Marine Archers"); }, range: 295, interval: 1.55, baseDmg: 2, splashRadius: 0, minTroops: 6 },
+    get summary() { return tr('ce.t.bts', "Grants +35% Warship speed across rivers/seas & ignores Flood penalties faction-wide!"); },
   },
   LO_REN: {
     tier: 'LO_REN',
-    name: 'Lò Rèn Binh Khí',
+    get name() { return tr('ce.t.lr', "Weapons Forge"); },
     icon: '⚒️',
     defaultTroops: 22,
     cap: Infinity,
@@ -187,11 +188,11 @@ export const CITY_TIER_RULES = Object.freeze({
     radius: 60,
     defenseBonus: 0.15,
     globalAttackBonus: 0.16,
-    summary: 'Rèn giáp sắt & đao sắc: tăng +16% sức công cho toàn bộ quân & tướng phe chiếm giữ!',
+    get summary() { return tr('ce.t.lrs', "Forges keen steel: +16% ATK for all allied troops & generals!"); },
   },
   DAI_PHONG_HOA: {
     tier: 'DAI_PHONG_HOA',
-    name: 'Đài Phong Hỏa (Trinh Sát)',
+    get name() { return tr('ce.t.dph', "Beacon Tower (Scout)"); },
     icon: '🗼',
     defaultTroops: 16,
     cap: Infinity,
@@ -201,11 +202,11 @@ export const CITY_TIER_RULES = Object.freeze({
     radius: 58,
     defenseBonus: 0.18,
     scoutRangeBonus: 230,
-    summary: 'Đốt khói báo hiệu: mở rộng tầm trinh sát xuyên Sương Mù +230px & tăng tốc phát hiện địch!',
+    get summary() { return tr('ce.t.dphs', "Lights signal fires: +230px scout vision through Fog & faster enemy detection!"); },
   },
   GIAO_LO: {
     tier: 'GIAO_LO',
-    name: 'Ngã Ba / Ngã Tư Yết Hầu',
+    get name() { return tr('ce.t.nb', "Strategic Crossroads"); },
     icon: '🚏',
     defaultTroops: 8,
     cap: Infinity,
@@ -217,11 +218,11 @@ export const CITY_TIER_RULES = Object.freeze({
     marchSpeedPct: 0.08,
     grainPerSec: 0.6,
     grainLoot: 10,
-    summary: 'Nút giao Ngã 3 / Ngã 4 rẽ nhánh tới nhiều thành khác nhau · Chiếm giữ tăng +8% tốc hành quân & cực dễ đặt 🥷 Mai Phục / 🚧 Cự Mã chặn cùng lúc nhiều hướng!',
+    get summary() { return tr('ce.t.nbs', "3/4-way road junction · Holding grants +8% march speed and prime spots for 🥷 Ambushes / 🚧 Barricades!"); },
   },
   Y_XA: {
     tier: 'Y_XA',
-    name: 'Y Xá Dã Chiến',
+    get name() { return tr('ce.t.yx', "Field Infirmary"); },
     icon: '🏥',
     defaultTroops: 16,
     cap: Infinity,
@@ -234,11 +235,11 @@ export const CITY_TIER_RULES = Object.freeze({
     generalHealMult: 2.0,
     grainPerSec: 1.2,
     grainLoot: 15,
-    summary: 'Cứu chữa thương binh +18% & giúp Tướng trọng thương hồi máu nhanh gấp đôi (×2)!',
+    get summary() { return tr('ce.t.yxs', "Saves +18% wounded troops & doubles wounded General HP recovery (×2)!"); },
   },
   CANH_DONG_TRE: {
     tier: 'CANH_DONG_TRE',
-    name: 'Cánh Đồng Tre',
+    get name() { return tr('ce.t.tre', "Bamboo Grove"); },
     icon: '🎋',
     defaultTroops: 14,
     cap: Infinity,
@@ -250,11 +251,11 @@ export const CITY_TIER_RULES = Object.freeze({
     productionBonus: { ARCHER: 0.28 },
     grainPerSec: 0.6,
     grainLoot: 12,
-    summary: 'Tăng +28% sản lượng Cung Thủ cho các thành nối liền!',
+    get summary() { return tr('ce.t.tres', "+28% Archer production for connected cities!"); },
   },
   QUANG_SAT: {
     tier: 'QUANG_SAT',
-    name: 'Quặng Sắt',
+    get name() { return tr('ce.t.sat', "Iron Mine"); },
     icon: '⛏️',
     defaultTroops: 18,
     cap: Infinity,
@@ -266,11 +267,11 @@ export const CITY_TIER_RULES = Object.freeze({
     productionBonus: { INFANTRY: 0.25, SIEGE: 0.15 },
     grainPerSec: 0.4,
     grainLoot: 12,
-    summary: 'Tăng +25% sản lượng Bộ Binh & +15% Công Thành cho các thành nối liền!',
+    get summary() { return tr('ce.t.sats', "+25% Infantry & +15% Siege production for connected cities!"); },
   },
   THAO_NGUYEN_NGUA: {
     tier: 'THAO_NGUYEN_NGUA',
-    name: 'Thảo Nguyên Ngựa',
+    get name() { return tr('ce.t.ngua', "Horse Pasture"); },
     icon: '🐎',
     defaultTroops: 20,
     cap: Infinity,
@@ -283,11 +284,11 @@ export const CITY_TIER_RULES = Object.freeze({
     productionBonus: { CAVALRY: 0.3 },
     grainPerSec: 0.8,
     grainLoot: 14,
-    summary: 'Tăng +30% sản lượng Kỵ Binh & +6% tốc hành quân cho các thành nối liền!',
+    get summary() { return tr('ce.t.nguas', "+30% Cavalry production & +6% march speed for connected cities!"); },
   },
   XUONG_MOC: {
     tier: 'XUONG_MOC',
-    name: 'Xưởng Mộc',
+    get name() { return tr('ce.t.moc', "Timber Workshop"); },
     icon: '🪵',
     defaultTroops: 22,
     cap: Infinity,
@@ -299,11 +300,11 @@ export const CITY_TIER_RULES = Object.freeze({
     productionBonus: { SIEGE: 0.35 },
     grainPerSec: 0.4,
     grainLoot: 14,
-    summary: 'Tăng +35% tốc độ tạo Công Thành cho các thành nối liền!',
+    get summary() { return tr('ce.t.mocs', "+35% Siege training speed for connected cities!"); },
   },
   CANH_DONG: {
     tier: 'CANH_DONG',
-    name: 'Cánh Đồng Lúa Vàng',
+    get name() { return tr('ce.t.lua', "Golden Rice Field"); },
     icon: '🌾',
     defaultTroops: 15,
     cap: Infinity,
@@ -315,11 +316,11 @@ export const CITY_TIER_RULES = Object.freeze({
     globalRegenPct: 0.12,
     grainPerSec: 5.5,
     grainLoot: 35,
-    summary: 'Vựa lúa chiến lược: +5.5 lương/giây, chiếm cướp ngay +35 lương & +12% hồi quân toàn phe (thủ yếu, cần bảo vệ!).',
+    get summary() { return tr('ce.t.luas', "Strategic farmland: +5.5 grain/s, +35 instant grain loot & +12% faction regen (weak defense!)."); },
   },
   TRAI_CHAN_NUOI: {
     tier: 'TRAI_CHAN_NUOI',
-    name: 'Trại Chăn Nuôi & Mục Trường',
+    get name() { return tr('ce.t.cn', "Livestock Ranch"); },
     icon: '🐄',
     defaultTroops: 16,
     cap: Infinity,
@@ -332,11 +333,11 @@ export const CITY_TIER_RULES = Object.freeze({
     globalAttackBonus: 0.08,
     grainPerSec: 4.8,
     grainLoot: 30,
-    summary: 'Cung cấp thịt quân lương & chiến mã: +4.8 lương/giây, cướp +30 lương, +10% tốc hành quân & +8% sức công!',
+    get summary() { return tr('ce.t.cns', "Supplies meat & mounts: +4.8 grain/s, +30 loot, +10% march speed & +8% ATK!"); },
   },
   BAI_CA: {
     tier: 'BAI_CA',
-    name: 'Làng Chài · Bãi Đánh Cá',
+    get name() { return tr('ce.t.ca', "Fishing Village"); },
     icon: '🐟',
     defaultTroops: 15,
     cap: Infinity,
@@ -349,11 +350,11 @@ export const CITY_TIER_RULES = Object.freeze({
     grainPerSec: 5.2,
     winterImmuneGrain: true,
     grainLoot: 30,
-    summary: 'Nguồn thủy sản dồi dào quanh năm: +5.2 lương/giây (KHÔNG giảm sản lượng Mùa Đông!), cướp +30 lương & +15% tốc chiến thuyền!',
+    get summary() { return tr('ce.t.cas', "Year-round seafood: +5.2 grain/s (NO Winter penalty!), +30 loot & +15% warship speed!"); },
   },
   RUNG_SAN: {
     tier: 'RUNG_SAN',
-    name: 'Rừng Săn Bắn & Lâm Trường',
+    get name() { return tr('ce.t.rs', "Hunting Forest & Lumber"); },
     icon: '🦌',
     defaultTroops: 17,
     cap: Infinity,
@@ -366,7 +367,7 @@ export const CITY_TIER_RULES = Object.freeze({
     buildDiscountPct: 0.2,
     grainPerSec: 4.4,
     grainLoot: 25,
-    summary: 'Thú rừng & gỗ công sự: +4.4 lương/giây, cướp +25 lương, +15% sát thương Mai Phục & giảm 20% quân phí xây Đường/Trại/Pháo!',
+    get summary() { return tr('ce.t.rss', "Game & timber: +4.4 grain/s, +25 loot, +15% Ambush DMG & -20% Road/Camp/Cannon troop cost!"); },
   },
 });
 
@@ -374,7 +375,7 @@ export const CITY_TIER_RULES = Object.freeze({
 export const TERRAIN_TACTICAL_RULES = Object.freeze({
   DONG_BANG: {
     code: 'DONG_BANG',
-    name: 'Đồng Bằng',
+    get name() { return tr('ce.ter.db', "Plains"); },
     icon: '🌾',
     color: '#9ad66b',
     defenseBonus: -0.08,
@@ -384,12 +385,12 @@ export const TERRAIN_TACTICAL_RULES = Object.freeze({
     grainUpkeepMult: 1.0,
     ambushBonus: 0,
     cannonMult: 1.05,
-    pros: '+14% tốc hành quân · +28% sản lượng lương thực',
-    cons: '-8% phòng thủ (địa thế trống trải dễ bị bao vây)',
+    get pros() { return tr('ce.ter.dbp', "+14% march speed · +28% grain output"); },
+    get cons() { return tr('ce.ter.dbc', "-8% DEF (open ground, easy to flank)"); },
   },
   NUI: {
     code: 'NUI',
-    name: 'Núi Hiểm',
+    get name() { return tr('ce.ter.nui', "Mountains"); },
     icon: '⛰️',
     color: '#c7b299',
     defenseBonus: 0.28,
@@ -399,12 +400,12 @@ export const TERRAIN_TACTICAL_RULES = Object.freeze({
     grainUpkeepMult: 1.08,
     ambushBonus: 0.14,
     cannonMult: 1.15,
-    pros: '+28% phòng thủ địa hiểm · +15% uy lực pháo/cung từ trên cao',
-    cons: '-22% tốc hành quân · -18% lương thực (đất đá cằn cỗi)',
+    get pros() { return tr('ce.ter.nuip', "+28% DEF · +15% high-ground cannon/archer power"); },
+    get cons() { return tr('ce.ter.nuic', "-22% march speed · -18% grain (rocky soil)"); },
   },
   RUNG: {
     code: 'RUNG',
-    name: 'Rừng Rậm',
+    get name() { return tr('ce.ter.rung', "Forest"); },
     icon: '🌲',
     color: '#5ec776',
     defenseBonus: 0.16,
@@ -414,12 +415,12 @@ export const TERRAIN_TACTICAL_RULES = Object.freeze({
     grainUpkeepMult: 0.95,
     ambushBonus: 0.22,
     cannonMult: 0.85,
-    pros: '+22% sát thương Mai Phục · +16% thủ · +15% lương săn bắn',
-    cons: '-12% tốc hành quân · -15% uy lực Đại Bác (vướng tán cây)',
+    get pros() { return tr('ce.ter.rungp', "+22% Ambush DMG · +16% DEF · +15% hunting grain"); },
+    get cons() { return tr('ce.ter.rungc', "-12% march speed · -15% Cannon power (canopy cover)"); },
   },
   SONG: {
     code: 'SONG',
-    name: 'Ven Sông',
+    get name() { return tr('ce.ter.song', "Riverbank"); },
     icon: '🌊',
     color: '#6ecdf2',
     defenseBonus: 0.14,
@@ -429,12 +430,12 @@ export const TERRAIN_TACTICAL_RULES = Object.freeze({
     grainUpkeepMult: 0.96,
     ambushBonus: 0.12,
     cannonMult: 1.0,
-    pros: '+22% lương & thủy sản · +14% thủ bờ sông (Bán Độ Nhi Kích)',
-    cons: 'Hành quân qua sông phải lên thuyền (-22% đến -44% tốc khi lũ)',
+    get pros() { return tr('ce.ter.songp', "+22% grain & fish · +14% riverbank DEF (Mid-Crossing Strike)"); },
+    get cons() { return tr('ce.ter.songc', "Must board boats to cross (-22% to -44% speed in floods)"); },
   },
   DOI: {
     code: 'DOI',
-    name: 'Đồi Cao',
+    get name() { return tr('ce.ter.doi', "Hills"); },
     icon: '🏔️',
     color: '#d4b77a',
     defenseBonus: 0.16,
@@ -444,12 +445,12 @@ export const TERRAIN_TACTICAL_RULES = Object.freeze({
     grainUpkeepMult: 1.0,
     ambushBonus: 0.08,
     cannonMult: 1.1,
-    pros: '+16% phòng thủ · +10% uy lực pháo trên cao · +5% công đổ dốc',
-    cons: '-8% tốc hành quân leo dốc',
+    get pros() { return tr('ce.ter.doip', "+16% DEF · +10% cannon power · +5% downhill ATK"); },
+    get cons() { return tr('ce.ter.doic', "-8% uphill march speed"); },
   },
   SA_MAC: {
     code: 'SA_MAC',
-    name: 'Sa Mạc',
+    get name() { return tr('ce.ter.sm', "Desert"); },
     icon: '🏜️',
     color: '#f0be67',
     defenseBonus: -0.05,
@@ -459,12 +460,12 @@ export const TERRAIN_TACTICAL_RULES = Object.freeze({
     grainUpkeepMult: 1.25,
     ambushBonus: 0.06,
     cannonMult: 0.92,
-    pros: '+12% sức xung kích kỵ binh · bão cát dễ che giấu hành quân',
-    cons: 'Tiêu hao lương +25% · -28% sản lượng lương · -5% phòng thủ',
+    get pros() { return tr('ce.ter.smp', "+12% cavalry charge · sandstorms conceal marches"); },
+    get cons() { return tr('ce.ter.smc', "+25% grain upkeep · -28% grain output · -5% DEF"); },
   },
   BIEN: {
     code: 'BIEN',
-    name: 'Hải Đảo · Ven Biển',
+    get name() { return tr('ce.ter.bien', "Island · Coast"); },
     icon: '⛵',
     color: '#66d9ff',
     defenseBonus: 0.2,
@@ -474,8 +475,8 @@ export const TERRAIN_TACTICAL_RULES = Object.freeze({
     grainUpkeepMult: 0.95,
     ambushBonus: 0.08,
     cannonMult: 1.0,
-    pros: '+30% lương cá biển quanh năm · +20% thủ đảo hiểm trở',
-    cons: 'Buộc phải thủy chiến vượt biển, chịu ảnh hưởng thủy triều',
+    get pros() { return tr('ce.ter.bienp', "+30% year-round fish grain · +20% island DEF"); },
+    get cons() { return tr('ce.ter.bienc', "Requires naval crossing, affected by tides"); },
   },
 });
 
@@ -567,48 +568,48 @@ export function evaluateGrainStatus(grain = GRAIN_LOGISTICS_RULES.INITIAL_GRAIN)
   if (g >= GRAIN_LOGISTICS_RULES.ABUNDANT_THRESHOLD) {
     return {
       code: 'DU_LUONG',
-      label: 'Dư Lương',
+      label: tr('ce.gs.high', 'Surplus'),
       icon: '🌾',
       color: '#8ff5b5',
       attackMult: 1.12,
       regenMult: 1.15,
       speedMult: 1.06,
-      summary: 'Quân lương dồi dào: +15% hồi quân, +12% công, +6% tốc hành quân!',
+      summary: tr('ce.gs.highs', 'Abundant grain!'),
     };
   }
   if (g >= GRAIN_LOGISTICS_RULES.STARVE_THRESHOLD) {
     return {
       code: 'ON_DINH',
-      label: 'Ổn Định',
+      label: tr('ce.gs.ok', 'Steady'),
       icon: '🌾',
       color: '#ffe694',
       attackMult: 1.0,
       regenMult: 1.0,
       speedMult: 1.0,
-      summary: 'Quân lương ổn định — hãy chiếm thêm Cánh Đồng / Bãi Cá / Trại Chăn để giữ thế dư lương!',
+      summary: tr('ce.gs.oks', 'Steady grain!'),
     };
   }
   if (g > 0) {
     return {
       code: 'THIEU_LUONG',
-      label: 'Thiếu Lương!',
+      label: tr('ce.gs.low', 'Low Grain!'),
       icon: '⚠️',
       color: '#ffab5e',
       attackMult: 0.82,
       regenMult: 0.45,
       speedMult: 0.84,
-      summary: 'Thiếu lương nghiêm trọng (-55% hồi quân, -18% công, -16% tốc)! Cần chiếm ngay Cánh Đồng / Trại Chăn / Bãi Cá!',
+      summary: tr('ce.gs.lows', 'Severe shortage!'),
     };
   }
   return {
     code: 'CAN_KIET',
-    label: 'Cạn Lương!',
+    label: tr('ce.gs.empty', 'Starving!'),
     icon: '💀',
     color: '#ff6e5c',
     attackMult: 0.72,
     regenMult: 0.0,
     speedMult: 0.76,
-    summary: 'Kho lương cạn sạch (0% hồi quân, -28% công, -24% tốc)! Phải đánh cướp kho lương hoặc vùng nông nghiệp ngay!',
+    summary: tr('ce.gs.emptys', 'Granary empty!'),
   };
 }
 
@@ -694,51 +695,51 @@ export function computeCitadelTurretDamage(node, hasPho1 = false) {
 export const CONQUEST_TACTICAL_ITEMS = Object.freeze({
   CHAN_DUONG: {
     code: 'CHAN_DUONG',
-    name: 'Cự Mã Chặn Đường',
+    get name() { return tr('ce.it.cm', "Road Barricade"); },
     icon: '🚧',
     duration: CONQUEST_CONSTANTS.ROADBLOCK_DURATION_SEC,
     hp: CONQUEST_CONSTANTS.ROADBLOCK_HP,
-    desc: 'Dựng rào Cự Mã chặn cứng 1 tuyến quan đạo trong 22s (địch không thể đi qua & chịu tổn thất nặng nếu lao vào; quân mình vẫn qua được)!',
+    get desc() { return tr('ce.it.cmd', "Blocks 1 road for 22s (enemies halted & take heavy losses; allies pass freely)!"); },
   },
   HOA_CONG: {
     code: 'HOA_CONG',
-    name: 'Hỏa Công Quan Đạo',
+    get name() { return tr('ce.it.hc', "Road Fire Attack"); },
     icon: '🔥',
     radius: 290,
     damagePct: 0.32,
-    desc: 'Phóng hỏa quanh thành đang chọn, thiêu rụi 32% quân số mọi đoàn quân địch trong bán kính 290px!',
+    get desc() { return tr('ce.it.hcd', "Ignites around selected city, burning 32% of all enemy troops within 290px!"); },
   },
   THAN_TOC: {
     code: 'THAN_TOC',
-    name: 'Quân Lệnh Thần Tốc',
+    get name() { return tr('ce.it.tt', "Rapid March Order"); },
     icon: '📯',
     duration: 12,
     speedBonus: 0.85,
     attackBonus: 0.2,
-    desc: 'Kích hoạt 12s toàn quân +85% tốc độ hành quân & +20% sức công phá!',
+    get desc() { return tr('ce.it.ttd', "For 12s, all armies gain +85% march speed & +20% attack power!"); },
   },
 });
 
 export const REGION_LEGACY_MILESTONES = Object.freeze([
-  { minScore: 100, code: 'QUAN_UY_1', icon: '🏅', name: 'Quân Uy I', attackBonus: 0.06, regenBonus: 0, defenseBonus: 0, speedBonus: 0, desc: '+6% công toàn quân' },
-  { minScore: 250, code: 'BACH_CHIEN', icon: '🎖️', name: 'Bách Chiến', attackBonus: 0, regenBonus: 0.2, defenseBonus: 0, speedBonus: 0, desc: '+0.2 lính/giây mọi thành' },
-  { minScore: 450, code: 'THIET_BICH', icon: '🛡️', name: 'Thiết Bích', attackBonus: 0, regenBonus: 0, defenseBonus: 0.1, speedBonus: 0, desc: '+10% thủ thành trì' },
-  { minScore: 700, code: 'KY_DAO', icon: '🐎', name: 'Kỵ Đạo Thần Tốc', attackBonus: 0.08, regenBonus: 0, defenseBonus: 0, speedBonus: 0.12, desc: '+12% tốc hành quân & +8% công' },
+  { minScore: 100, code: 'QUAN_UY_1', icon: '🏅', get name() { return tr('ce.ms.1', "Martial Might I"); }, attackBonus: 0.06, regenBonus: 0, defenseBonus: 0, speedBonus: 0, get desc() { return tr('ce.ms.1d', "+6% ATK army-wide"); } },
+  { minScore: 250, code: 'BACH_CHIEN', icon: '🎖️', get name() { return tr('ce.ms.2', "Hundred Battles"); }, attackBonus: 0, regenBonus: 0.2, defenseBonus: 0, speedBonus: 0, get desc() { return tr('ce.ms.2d', "+0.2 troops/s in all cities"); } },
+  { minScore: 450, code: 'THIET_BICH', icon: '🛡️', get name() { return tr('ce.ms.3', "Iron Wall"); }, attackBonus: 0, regenBonus: 0, defenseBonus: 0.1, speedBonus: 0, get desc() { return tr('ce.ms.3d', "+10% city defense"); } },
+  { minScore: 700, code: 'KY_DAO', icon: '🐎', get name() { return tr('ce.ms.4', "Swift Cavalry"); }, attackBonus: 0.08, regenBonus: 0, defenseBonus: 0, speedBonus: 0.12, get desc() { return tr('ce.ms.4d', "+12% march speed & +8% ATK"); } },
 ]);
 
 export const CONQUEST_NODE_TRAITS = Object.freeze({
-  TRONG_TRAN: { code: 'TRONG_TRAN', name: 'Trọng Trấn Kinh Đô', icon: '🏛️', color: '#f2c14e', localRegenBonus: 0.6, globalRegenPct: 0.15, summary: '+15% hồi lính toàn thế lực.' },
-  VUA_LUONG: { code: 'VUA_LUONG', name: 'Vựa Lương Thảo', icon: '🌾', color: '#75c484', localRegenBonus: 0.4, globalRegenPct: 0.08, summary: '+8% hồi lính toàn thế lực.' },
-  KY_MA: { code: 'KY_MA', name: 'Đất Kỵ Mã', icon: '🐎', color: '#e89543', localRegenBonus: 0.2, marchSpeedPct: 0.2, summary: '+20% tốc độ hành quân & viện binh.' },
-  QUAN_AI: { code: 'QUAN_AI', name: 'Quan Ải Hiểm Yếu', icon: '🏯', color: '#6bb6ce', localRegenBonus: 0.15, defenseBonus: 0.25, summary: '+25% phòng thủ giữ thành.' },
-  XUONG_BINH: { code: 'XUONG_BINH', name: 'Xưởng Rèn Binh Công', icon: '⚒️', color: '#e36455', localRegenBonus: 0.25, attackBonus: 0.18, summary: '+18% sức công kích.' },
+  TRONG_TRAN: { code: 'TRONG_TRAN', get name() { return tr('ce.tr.tt', "Imperial Stronghold"); }, icon: '🏛️', color: '#f2c14e', localRegenBonus: 0.6, globalRegenPct: 0.15, get summary() { return tr('ce.tr.tts', "+15% regen faction-wide."); } },
+  VUA_LUONG: { code: 'VUA_LUONG', get name() { return tr('ce.tr.vl', "Granary Heartland"); }, icon: '🌾', color: '#75c484', localRegenBonus: 0.4, globalRegenPct: 0.08, get summary() { return tr('ce.tr.vls', "+8% regen faction-wide."); } },
+  KY_MA: { code: 'KY_MA', get name() { return tr('ce.tr.km', "Cavalry Country"); }, icon: '🐎', color: '#e89543', localRegenBonus: 0.2, marchSpeedPct: 0.2, get summary() { return tr('ce.tr.kms', "+20% march & reinforcement speed."); } },
+  QUAN_AI: { code: 'QUAN_AI', get name() { return tr('ce.tr.qa', "Strategic Pass"); }, icon: '🏯', color: '#6bb6ce', localRegenBonus: 0.15, defenseBonus: 0.25, get summary() { return tr('ce.tr.qas', "+25% garrison defense."); } },
+  XUONG_BINH: { code: 'XUONG_BINH', get name() { return tr('ce.tr.xb', "Master Forge"); }, icon: '⚒️', color: '#e36455', localRegenBonus: 0.25, attackBonus: 0.18, get summary() { return tr('ce.tr.xbs', "+18% attack power."); } },
 });
 
 export const CONQUEST_HUNT_BUFFS = Object.freeze([
-  { code: 'AN_TIN_HOANG_DE', name: 'Ấn Tín Thiên Tử', icon: '👑', regenBonus: 0.45, attackBonus: 0, defenseBonus: 0, speedBonus: 0, desc: '+0.45 lính/s mọi thành!' },
-  { code: 'KHO_LUONG_CO', name: 'Kho Lương Đại Hán', icon: '🌾', regenBonus: 0.3, attackBonus: 0, defenseBonus: 0.12, speedBonus: 0, desc: '+0.3 lính/s & +12% thủ!' },
-  { code: 'BINH_PHAP_TON_TU', name: 'Binh Pháp Tôn Tử', icon: '📜', regenBonus: 0, attackBonus: 0.18, defenseBonus: 0, speedBonus: 0.12, desc: '+18% công & +12% tốc hành quân!' },
-  { code: 'THIEN_MA_QUAN', name: 'Đàn Thiên Mã', icon: '🐎', regenBonus: 0.15, attackBonus: 0.1, defenseBonus: 0, speedBonus: 0.24, desc: '+24% tốc hành quân & +0.15/s!' },
+  { code: 'AN_TIN_HOANG_DE', get name() { return tr('ce.hb.1', "Imperial Seal"); }, icon: '👑', regenBonus: 0.45, attackBonus: 0, defenseBonus: 0, speedBonus: 0, get desc() { return tr('ce.hb.1d', "+0.45 troops/s all cities!"); } },
+  { code: 'KHO_LUONG_CO', get name() { return tr('ce.hb.2', "Han Granary"); }, icon: '🌾', regenBonus: 0.3, attackBonus: 0, defenseBonus: 0.12, speedBonus: 0, get desc() { return tr('ce.hb.2d', "+0.3 troops/s & +12% DEF!"); } },
+  { code: 'BINH_PHAP_TON_TU', get name() { return tr('ce.hb.3', "Art of War"); }, icon: '📜', regenBonus: 0, attackBonus: 0.18, defenseBonus: 0, speedBonus: 0.12, get desc() { return tr('ce.hb.3d', "+18% ATK & +12% march speed!"); } },
+  { code: 'THIEN_MA_QUAN', get name() { return tr('ce.hb.4', "Heavenly Steeds"); }, icon: '🐎', regenBonus: 0.15, attackBonus: 0.1, defenseBonus: 0, speedBonus: 0.24, get desc() { return tr('ce.hb.4d', "+24% march speed & +0.15/s!"); } },
 ]);
 
 export const GENERAL_GARRISON_BUFFS = Object.freeze({
@@ -758,9 +759,9 @@ export const GENERAL_GARRISON_BUFFS = Object.freeze({
     woundedShare: 0.25,
     auraTag: '👑+Uy',
     animStyle: 'EMPEROR',
-    allySummary: '+0.75 lính/s, +10% hồi thành kề, +10% công & +12% thủ toàn quân đi cùng',
-    enemySummary: 'Uy Hiếp Đế Vương: giảm -10% sức công của quân địch tấn công vào thành/đoàn',
-    summary: '+0.75 lính/s, +10% hồi thành kề · Giảm -10% công địch',
+    get allySummary() { return tr('ce.gb.1a', "+0.75 troops/s, +10% adjacent regen, +10% ATK & +12% DEF for led army"); },
+    get enemySummary() { return tr('ce.gb.1e', "Imperial Aura: -10% ATK to enemies attacking this city/army"); },
+    get summary() { return tr('ce.gb.1s', "+0.75/s, +10% adj. regen · -10% enemy ATK"); },
   },
   DAI_TUONG: {
     maxHp: 160,
@@ -776,11 +777,11 @@ export const GENERAL_GARRISON_BUFFS = Object.freeze({
     enemyAttackDebuff: 0.06,
     enemyDefenseDebuff: 0.15,
     woundedShare: 0.25,
-    auraTag: '⚔️+Phá',
+    get auraTag() { return tr('ce.gb.2t', "⚔️+Siege"); },
     animStyle: 'WARLORD',
-    allySummary: '+28% sức công khi xung phong & +35% sát thương phá vỡ tường thành',
-    enemySummary: 'Phá Giáp Chấn Nhiếp: xuyên giảm -15% phòng thủ của thành/quân địch',
-    summary: '+28% công · +35% phá tường · Xuyên -15% thủ địch',
+    get allySummary() { return tr('ce.gb.2a', "+28% charge ATK & +35% wall-breaking damage"); },
+    get enemySummary() { return tr('ce.gb.2e', "Armor Sundering: shreds -15% enemy city/troop DEF"); },
+    get summary() { return tr('ce.gb.2s', "+28% ATK · +35% siege · -15% enemy DEF"); },
   },
   TIEN_PHONG: {
     maxHp: 120,
@@ -797,11 +798,11 @@ export const GENERAL_GARRISON_BUFFS = Object.freeze({
     enemyDefenseDebuff: 0.08,
     enemyRangeMitigation: 0.2,
     woundedShare: 0.25,
-    auraTag: '🐎+Tốc',
+    get auraTag() { return tr('ce.gb.3t', "🐎+Spd"); },
     animStyle: 'VANGUARD',
-    allySummary: '+38% tốc độ hành quân kỵ binh & +15% công đánh úp',
-    enemySummary: 'Đột Kích Rối Loạn: né -20% sát thương cung/pháo bắn dọc đường & -8% thủ địch',
-    summary: '+38% tốc độ kỵ binh · Né -20% hỏa lực dọc đường',
+    get allySummary() { return tr('ce.gb.3a', "+38% cavalry march speed & +15% ambush ATK"); },
+    get enemySummary() { return tr('ce.gb.3e', "Disrupting Raid: -20% road tower DMG taken & -8% enemy DEF"); },
+    get summary() { return tr('ce.gb.3s', "+38% speed · -20% road fire taken"); },
   },
   PHO_TUONG_1: {
     maxHp: 150,
@@ -817,11 +818,11 @@ export const GENERAL_GARRISON_BUFFS = Object.freeze({
     enemyAttackDebuff: 0.12,
     enemyDefenseDebuff: 0,
     woundedShare: 0.25,
-    auraTag: '🛡️+Tường',
+    get auraTag() { return tr('ce.gb.4t', "🛡️+Wall"); },
     animStyle: 'BULWARK',
-    allySummary: '+32% thủ thành, +35% tốc sửa máu tường & +1 sát thương hỏa lực thành',
-    enemySummary: 'Kiên Bích Phản Chấn: giảm -18% sát thương phá tường & -12% công địch',
-    summary: '+32% thủ · +35% hồi tường · Giảm -18% sát thương tường',
+    get allySummary() { return tr('ce.gb.4a', "+32% city DEF, +35% wall repair & +1 turret DMG"); },
+    get enemySummary() { return tr('ce.gb.4e', "Iron Bastion: -18% wall DMG taken & -12% enemy ATK"); },
+    get summary() { return tr('ce.gb.4s', "+32% DEF · +35% repair · -18% siege taken"); },
   },
   PHO_TUONG_2: {
     maxHp: 115,
@@ -841,9 +842,9 @@ export const GENERAL_GARRISON_BUFFS = Object.freeze({
     woundedShare: 0.38,
     auraTag: '🩺+Y',
     animStyle: 'STRATEGIST',
-    allySummary: '38% lính hóa thương binh hồi lại · Hồi +1.2 lính/s khi hành quân & +2.2 HP/s cho tướng cùng thành',
-    enemySummary: 'Mưu Lược Tiêu Hao: giảm -8% công & -8% thủ quân địch đối đầu',
-    summary: 'Quân Y hồi lính & tướng cực nhanh · -8% công/thủ địch',
+    get allySummary() { return tr('ce.gb.5a', "38% casualties saved · +1.2 troops/s marching & +2.2 HP/s to garrison generals"); },
+    get enemySummary() { return tr('ce.gb.5e', "Attrition: -8% ATK & -8% DEF to opposing enemies"); },
+    get summary() { return tr('ce.gb.5s', "Rapid medic recovery · -8% enemy ATK/DEF"); },
   },
   HAU_UNG: {
     maxHp: 125,
@@ -860,11 +861,11 @@ export const GENERAL_GARRISON_BUFFS = Object.freeze({
     enemyDefenseDebuff: 0.1,
     skirmishVolleyDmg: 3,
     woundedShare: 0.3,
-    auraTag: '🏹+Tiễn',
+    get auraTag() { return tr('ce.gb.6t', "🏹+Bow"); },
     animStyle: 'ARCHER_LORD',
-    allySummary: '+0.55 lính/s, +12% tốc & sơ tán 40% quân nếu thành thất thủ',
-    enemySummary: 'Mưa Tiễn Yểm Trợ: bắn tỉa liên tục gây sát thương địch & xuyên -10% giáp địch',
-    summary: 'Bắn tỉa yểm trợ · +0.55/s & sơ tán 40% quân khi thất thủ',
+    get allySummary() { return tr('ce.gb.6a', "+0.55 troops/s, +12% speed & evacuates 40% troops if city falls"); },
+    get enemySummary() { return tr('ce.gb.6e', "Covering Volley: continuous sniper fire & -10% enemy armor"); },
+    get summary() { return tr('ce.gb.6s', "Covering fire · +0.55/s & 40% evacuation"); },
   },
 });
 
@@ -1638,7 +1639,7 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
         labelX: Math.round(Math.max(300, Math.min(W - 300, lx))),
         labelY: Math.round(Math.max(130, Math.min(H - 130, ly))),
         bannerText: re.isSubordinate
-          ? `${re.regionName.toUpperCase()} · TRỰC THUỘC ${re.ownerName.toUpperCase()}`
+          ? tr('ce.vassalOf', '{r} · VASSAL OF {o}', { r: re.regionName.toUpperCase(), o: re.ownerName.toUpperCase() })
           : re.regionName.toUpperCase(),
       };
     })
@@ -1726,13 +1727,13 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
   });
 
   const corridorPois = [
-    { code: 'DEPOT_MID', name: 'Kho Lương Tiền Tuyến', short: 'Kho Lương', tier: 'KHO_LUONG', terrain: 'DONG_BANG', ...clampPt(midAllX, midAllY), ownerId: null },
-    { code: 'FARM_MID', name: 'Cánh Đồng Lúa Vàng', short: 'Cánh Đồng Lúa', tier: 'CANH_DONG', terrain: 'DONG_BANG', ...clampPt(midAllX - ux * (spread * 0.48) + px * (spread * 0.72), midAllY - uy * (spread * 0.48) + py * (spread * 0.72)), ownerId: null },
-    { code: 'RANCH_MID', name: 'Trại Chăn Nuôi Mục Trường', short: 'Trại Chăn Nuôi', tier: 'TRAI_CHAN_NUOI', terrain: 'DOI', ...clampPt(midAllX + ux * (spread * 0.48) - px * (spread * 0.72), midAllY + uy * (spread * 0.48) - py * (spread * 0.72)), ownerId: null },
-    { code: 'FOREST_HUNT', name: 'Rừng Săn Bắn & Lâm Trường', short: 'Rừng Săn Bắn', tier: 'RUNG_SAN', terrain: 'RUNG', ...clampPt(midAllX - px * (spread * 1.15), midAllY - py * (spread * 1.15)), ownerId: null },
-    { code: 'RELAY_FLANK_A', name: 'Dịch Trạm Bắc Đạo', short: 'Trạm Bắc Đạo', tier: 'DICH_TRAM', terrain: 'DONG_BANG', ...clampPt(midAllX + px * (spread * 1.15), midAllY + py * (spread * 1.15)), ownerId: null },
-    { code: 'BANDIT_1', name: 'Trại Sơn Tặc Hắc Sơn', short: 'Sơn Tặc Hắc Sơn', tier: 'TRAI_SON_TAC', terrain: 'RUNG', ...clampPt(midAllX - ux * (spread * 0.35) + px * (spread * 1.55), midAllY - uy * (spread * 0.35) + py * (spread * 1.55)), ownerId: CONQUEST_CONSTANTS.BANDIT_FACTION_ID },
-    { code: 'BANDIT_2', name: 'Trại Sơn Tặc Lục Lâm', short: 'Sơn Tặc Lục Lâm', tier: 'TRAI_SON_TAC', terrain: 'RUNG', ...clampPt(midAllX + ux * (spread * 0.35) - px * (spread * 1.55), midAllY + uy * (spread * 0.35) - py * (spread * 1.55)), ownerId: CONQUEST_CONSTANTS.BANDIT_FACTION_ID },
+    { code: 'DEPOT_MID', get name() { return tr('ce.p.dep', 'Frontline Granary'); }, get short() { return tr('ce.p.deps', 'Granary'); }, tier: 'KHO_LUONG', terrain: 'DONG_BANG', ...clampPt(midAllX, midAllY), ownerId: null },
+    { code: 'FARM_MID', get name() { return tr('ce.t.lua', 'Golden Rice Field'); }, get short() { return tr('ce.p.farms', 'Rice Field'); }, tier: 'CANH_DONG', terrain: 'DONG_BANG', ...clampPt(midAllX - ux * (spread * 0.48) + px * (spread * 0.72), midAllY - uy * (spread * 0.48) + py * (spread * 0.72)), ownerId: null },
+    { code: 'RANCH_MID', get name() { return tr('ce.t.cn', 'Livestock Ranch'); }, get short() { return tr('ce.p.ranchs', 'Ranch'); }, tier: 'TRAI_CHAN_NUOI', terrain: 'DOI', ...clampPt(midAllX + ux * (spread * 0.48) - px * (spread * 0.72), midAllY + uy * (spread * 0.48) - py * (spread * 0.72)), ownerId: null },
+    { code: 'FOREST_HUNT', get name() { return tr('ce.t.rs', 'Hunting Forest'); }, get short() { return tr('ce.p.hunts', 'Hunting Forest'); }, tier: 'RUNG_SAN', terrain: 'RUNG', ...clampPt(midAllX - px * (spread * 1.15), midAllY - py * (spread * 1.15)), ownerId: null },
+    { code: 'RELAY_FLANK_A', get name() { return tr('ce.p.rel', 'North Relay'); }, get short() { return tr('ce.p.rels', 'North Relay'); }, tier: 'DICH_TRAM', terrain: 'DONG_BANG', ...clampPt(midAllX + px * (spread * 1.15), midAllY + py * (spread * 1.15)), ownerId: null },
+    { code: 'BANDIT_1', get name() { return tr('ce.p.b1', 'Black Mt. Bandits'); }, get short() { return tr('ce.p.b1s', 'Black Mt.'); }, tier: 'TRAI_SON_TAC', terrain: 'RUNG', ...clampPt(midAllX - ux * (spread * 0.35) + px * (spread * 1.55), midAllY - uy * (spread * 0.35) + py * (spread * 1.55)), ownerId: CONQUEST_CONSTANTS.BANDIT_FACTION_ID },
+    { code: 'BANDIT_2', get name() { return tr('ce.p.b2', 'Greenwood Bandits'); }, get short() { return tr('ce.p.b2s', 'Greenwood'); }, tier: 'TRAI_SON_TAC', terrain: 'RUNG', ...clampPt(midAllX + ux * (spread * 0.35) - px * (spread * 1.55), midAllY + uy * (spread * 0.35) - py * (spread * 1.55)), ownerId: CONQUEST_CONSTANTS.BANDIT_FACTION_ID },
   ];
 
   if (hasWater) {
@@ -1752,18 +1753,18 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
         fishPos = clampPt(wp.x, wp.y);
       }
     }
-    corridorPois.push({ code: 'FISHERY_MID', name: 'Làng Chài · Bãi Đánh Cá', short: 'Bãi Đánh Cá', tier: 'BAI_CA', terrain: 'SONG', ...fishPos, ownerId: null });
-    corridorPois.push({ code: 'DOCK_MID', name: 'Bến Thủy Quân Giang Tân', short: 'Bến Thủy Quân', tier: 'BEN_THUY_QUAN', terrain: 'SONG', ...dockPos, ownerId: null });
+    corridorPois.push({ code: 'FISHERY_MID', get name() { return tr('ce.t.ca', 'Fishing Village'); }, get short() { return tr('ce.p.fishs', 'Fishery'); }, tier: 'BAI_CA', terrain: 'SONG', ...fishPos, ownerId: null });
+    corridorPois.push({ code: 'DOCK_MID', get name() { return tr('ce.p.dock', 'Riverport Dock'); }, get short() { return tr('ce.p.docks', 'Naval Dock'); }, tier: 'BEN_THUY_QUAN', terrain: 'SONG', ...dockPos, ownerId: null });
   } else {
-    corridorPois.push({ code: 'FARM_OASIS', name: 'Cánh Đồng Ốc Đảo', short: 'Cánh Đồng Ốc Đảo', tier: 'CANH_DONG', terrain: 'DONG_BANG', ...clampPt(midAllX + ux * (spread * 0.52), midAllY + uy * (spread * 0.52)), ownerId: null });
-    corridorPois.push({ code: 'MEDIC_MID', name: 'Y Xá Hoa Đà', short: 'Y Xá Dã Chiến', tier: 'Y_XA', terrain: 'DOI', ...clampPt(midAllX - ux * (spread * 0.52), midAllY - uy * (spread * 0.52)), ownerId: null });
+    corridorPois.push({ code: 'FARM_OASIS', get name() { return tr('ce.p.oasis', 'Oasis Farm'); }, get short() { return tr('ce.p.oasis', 'Oasis Farm'); }, tier: 'CANH_DONG', terrain: 'DONG_BANG', ...clampPt(midAllX + ux * (spread * 0.52), midAllY + uy * (spread * 0.52)), ownerId: null });
+    corridorPois.push({ code: 'MEDIC_MID', get name() { return tr('ce.p.med', 'Hua Tuo Clinic'); }, get short() { return tr('ce.t.yx', 'Field Infirmary'); }, tier: 'Y_XA', terrain: 'DOI', ...clampPt(midAllX - ux * (spread * 0.52), midAllY - uy * (spread * 0.52)), ownerId: null });
   }
 
   corridorPois.push(
-    { code: 'OUTPOST_BAMBOO', name: 'Cánh Đồng Tre', short: 'Cánh Đồng Tre', tier: 'CANH_DONG_TRE', terrain: 'RUNG', ...clampPt(midAllX + px * (spread * 1.15), midAllY + py * (spread * 1.15)), ownerId: null },
-    { code: 'OUTPOST_IRON', name: 'Mỏ Quặng Sắt', short: 'Quặng Sắt', tier: 'QUANG_SAT', terrain: 'NUI', ...clampPt(midAllX - px * (spread * 1.15), midAllY - py * (spread * 1.15)), ownerId: null },
-    { code: 'OUTPOST_HORSE', name: 'Thảo Nguyên Ngựa', short: 'Thảo Nguyên Ngựa', tier: 'THAO_NGUYEN_NGUA', terrain: 'DONG_BANG', ...clampPt(midAllX - ux * (spread * 0.85) + px * (spread * 0.78), midAllY - uy * (spread * 0.85) + py * (spread * 0.78)), ownerId: null },
-    { code: 'OUTPOST_WOOD', name: 'Xưởng Mộc Công Thành', short: 'Xưởng Mộc', tier: 'XUONG_MOC', terrain: 'RUNG', ...clampPt(midAllX + ux * (spread * 0.85) - px * (spread * 0.78), midAllY + uy * (spread * 0.85) - py * (spread * 0.78)), ownerId: null },
+    { code: 'OUTPOST_BAMBOO', get name() { return tr('ce.t.tre', 'Bamboo Grove'); }, get short() { return tr('ce.t.tre', 'Bamboo Grove'); }, tier: 'CANH_DONG_TRE', terrain: 'RUNG', ...clampPt(midAllX + px * (spread * 1.15), midAllY + py * (spread * 1.15)), ownerId: null },
+    { code: 'OUTPOST_IRON', get name() { return tr('ce.p.iron', 'Iron Ore Mine'); }, get short() { return tr('ce.t.sat', 'Iron Mine'); }, tier: 'QUANG_SAT', terrain: 'NUI', ...clampPt(midAllX - px * (spread * 1.15), midAllY - py * (spread * 1.15)), ownerId: null },
+    { code: 'OUTPOST_HORSE', get name() { return tr('ce.t.ngua', 'Horse Pasture'); }, get short() { return tr('ce.t.ngua', 'Horse Pasture'); }, tier: 'THAO_NGUYEN_NGUA', terrain: 'DONG_BANG', ...clampPt(midAllX - ux * (spread * 0.85) + px * (spread * 0.78), midAllY - uy * (spread * 0.85) + py * (spread * 0.78)), ownerId: null },
+    { code: 'OUTPOST_WOOD', get name() { return tr('ce.p.wood', 'Siege Workshop'); }, get short() { return tr('ce.t.moc', 'Timber Workshop'); }, tier: 'XUONG_MOC', terrain: 'RUNG', ...clampPt(midAllX + ux * (spread * 0.85) - px * (spread * 0.78), midAllY + uy * (spread * 0.85) - py * (spread * 0.78)), ownerId: null },
   );
 
   for (const cp of corridorPois) neutralTemplates.push(cp);
@@ -1775,7 +1776,7 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
       name: nt.name,
       short: nt.short,
       regionCode: 'NEUTRAL',
-      regionName: nt.ownerId === CONQUEST_CONSTANTS.BANDIT_FACTION_ID ? 'Sơn Tặc' : (nt.isHistoricalPass ? 'Quan Ải Lịch Sử' : 'Tài Nguyên · Biên Giới'),
+      regionName: nt.ownerId === CONQUEST_CONSTANTS.BANDIT_FACTION_ID ? tr('ce.bandits', 'Bandits') : (nt.isHistoricalPass ? tr('ce.histPass', 'Historic Pass') : tr('ce.resBorder', 'Resource · Border')),
       isDbCity: false,
       tier: nt.tier,
       trait: traitFromTerrain(nt.terrain || 'DONG_BANG', nt.tier),
@@ -2002,7 +2003,7 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
     };
 
     const usedInJunction = new Set();
-    const junctionNames = ['Ngã Tư Yết Hầu', 'Ngã Ba Quan Đạo', 'Ngã Ba Biên Cảnh'];
+    const junctionNames = [tr('ce.j.4', 'Key Crossroads'), tr('ce.j.3a', 'Road Fork'), tr('ce.j.3b', 'Border Fork')];
     let createdJunctions = 0;
     const maxJunctions = nodes.length >= 9 ? 2 : 1;
 
@@ -2057,11 +2058,11 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
       const jTier = CITY_TIER_RULES.GIAO_LO;
       const isFourWay = group.length >= 4;
       const jCode = `GIAO_LO_${createdJunctions + 1}`;
-      const jName = isFourWay ? 'Ngã Tư Yết Hầu' : (junctionNames[createdJunctions + 1] || `Ngã Ba ${createdJunctions + 1}`);
+      const jName = isFourWay ? tr('ce.j.4', 'Key Crossroads') : (junctionNames[createdJunctions + 1] || tr('ce.j.3n', 'Fork', { n: createdJunctions + 1 }));
       const jNode = {
         code: jCode,
         name: jName,
-        short: isFourWay ? 'Ngã Tư' : 'Ngã Ba',
+        short: isFourWay ? tr('ce.j.4s', 'Crossroads') : tr('ce.j.3s', 'Fork'),
         tier: 'GIAO_LO',
         trait: 'KY_MA',
         terrain: 'DONG_BANG',
@@ -2528,35 +2529,35 @@ export const BATTLE_SEASONS = Object.freeze([
   {
     idx: 0,
     code: 'XUAN',
-    name: 'Mùa Xuân',
-    short: 'Xuân',
+    get name() { return tr('ce.s.sp', "Spring"); },
+    get short() { return tr('ce.s.sps', "Spr"); },
     icon: '🌸',
     color: '#ffb7d5',
     regenMult: 1.15,
     attackMult: 1.0,
     defenseMult: 1.0,
     marchSpeedMult: 1.04,
-    summary: 'Vạn vật sinh sôi: hồi quân +15%, hành quân +4%, dễ có Mưa Phùn & Sương Mù.',
+    get summary() { return tr('ce.s.spu', "Season of growth: +15% regen, +4% march speed, frequent Drizzle & Fog."); },
     weatherPool: ['QUANG_DANG', 'MUA_PHUN', 'SUONG_MU', 'NUOC_RONG'],
   },
   {
     idx: 1,
     code: 'HA',
-    name: 'Mùa Hạ',
-    short: 'Hạ',
+    get name() { return tr('ce.s.su', "Summer"); },
+    get short() { return tr('ce.s.sus', "Sum"); },
     icon: '☀️',
     color: '#ffcf66',
     regenMult: 1.02,
     attackMult: 1.12,
     defenseMult: 0.96,
     marchSpeedMult: 1.0,
-    summary: 'Hè rực lửa & mưa lũ: sức công +12%, dễ gặp Nước Lớn / Lũ Dâng & Gió Đông Hỏa Phong!',
+    get summary() { return tr('ce.s.suu', "Blazing summer & floods: +12% ATK, frequent High Flood & East Wind!"); },
     weatherPool: ['QUANG_DANG', 'NUOC_LEN', 'GIO_DONG', 'MUA_PHUN', 'BAO_CAT'],
   },
   {
     idx: 2,
     code: 'THU',
-    name: 'Mùa Thu',
+    get name() { return tr('ce.s.au', "Autumn"); },
     short: 'Thu',
     icon: '🍂',
     color: '#f2a452',
@@ -2564,21 +2565,21 @@ export const BATTLE_SEASONS = Object.freeze([
     attackMult: 1.05,
     defenseMult: 1.0,
     marchSpeedMult: 1.12,
-    summary: 'Thu cao khí sảng, mùa gặt no đủ: hành quân +12%, hồi quân +12%, dễ gặp Gió Đông & Bão Cát!',
+    get summary() { return tr('ce.s.auu', "Crisp harvest: +12% march speed, +12% regen, frequent East Wind & Sandstorm!"); },
     weatherPool: ['QUANG_DANG', 'GIO_DONG', 'NUOC_RONG', 'BAO_CAT', 'SUONG_MU'],
   },
   {
     idx: 3,
     code: 'DONG',
-    name: 'Mùa Đông',
-    short: 'Đông',
+    get name() { return tr('ce.s.wi', "Winter"); },
+    get short() { return tr('ce.s.wis', "Win"); },
     icon: '❄️',
     color: '#a8dcff',
     regenMult: 0.84,
     attackMult: 0.96,
     defenseMult: 1.12,
     marchSpeedMult: 0.9,
-    summary: 'Hàn khí buốt giá: thủ thành +12%, hồi quân -16%, hành quân -10%, hay có Bão Tuyết & Sương Mù!',
+    get summary() { return tr('ce.s.wiu', "Bitter cold: +12% DEF, -16% regen, -10% march speed, frequent Blizzard & Fog!"); },
     weatherPool: ['BAO_TUYET', 'SUONG_MU', 'NUOC_RONG', 'QUANG_DANG'],
   },
 ]);
@@ -2600,7 +2601,7 @@ export function computeBattleCalendar(elapsedSeconds = 0) {
     monthInSeason,
     monthOfYear,
     seasonSecondsLeft,
-    label: `Năm ${year} · ${season.icon} ${season.short} (Th.${monthOfYear})`,
+    label: tr('ce.calLbl', 'Year {y}', { y: year, i: season.icon, s: season.short, m: monthOfYear }),
     shortLabel: `N${year}·${season.icon}${season.short}`,
   };
 }
@@ -2609,7 +2610,7 @@ export function computeBattleCalendar(elapsedSeconds = 0) {
 export const CONQUEST_WEATHER_EVENTS = Object.freeze({
   QUANG_DANG: {
     code: 'QUANG_DANG',
-    name: 'Quang Đãng',
+    get name() { return tr('ce.w.clr', "Clear"); },
     icon: '☀️',
     color: '#ffe699',
     durationSec: 20,
@@ -2621,11 +2622,11 @@ export const CONQUEST_WEATHER_EVENTS = Object.freeze({
     cannonDmgMult: 1.0,
     riverWidthScale: 1.0,
     windX: 0,
-    summary: 'Trời quang mây tạnh · Hành quân & trinh sát ổn định (thuyền qua sông chậm 22%).',
+    get summary() { return tr('ce.w.clrs', "Clear skies · Steady marching & scouting (river boats -22% speed)."); },
   },
   NUOC_LEN: {
     code: 'NUOC_LEN',
-    name: 'Nước Lớn · Lũ Dâng',
+    get name() { return tr('ce.w.fld', "High Flood"); },
     icon: '🌊',
     color: '#5ed6ff',
     durationSec: 17,
@@ -2637,11 +2638,11 @@ export const CONQUEST_WEATHER_EVENTS = Object.freeze({
     cannonDmgMult: 0.9,
     riverWidthScale: 1.52, // Sông phình rộng to!
     windX: 0,
-    summary: 'Triều cường & lũ lớn: sông mở rộng +52%, chảy xiết (-44% tốc vượt sông) — dễ bị phục kích bên bờ kia!',
+    get summary() { return tr('ce.w.flds', "Rising floodwaters: rivers +52% wider, -44% crossing speed — ambush hazard!"); },
   },
   NUOC_RONG: {
     code: 'NUOC_RONG',
-    name: 'Nước Ròng · Sông Cạn',
+    get name() { return tr('ce.w.low', "Low Tide · Shallow"); },
     icon: '🏖️',
     color: '#f2d085',
     durationSec: 16,
@@ -2653,11 +2654,11 @@ export const CONQUEST_WEATHER_EVENTS = Object.freeze({
     cannonDmgMult: 1.0,
     riverWidthScale: 0.58, // Sông thu nhỏ cạn dòng!
     windX: 0,
-    summary: 'Nước ròng lộ bãi cát nông: sông thu hẹp còn 58%, quân vượt sông nhanh +6% — thời cơ vượt giang tổng công!',
+    get summary() { return tr('ce.w.lows', "Receding tide exposes sandbars: rivers shrink to 58%, +6% crossing speed!"); },
   },
   MUA_PHUN: {
     code: 'MUA_PHUN',
-    name: 'Mưa Phùn · Đường Lầy',
+    get name() { return tr('ce.w.rain', "Drizzle · Mud"); },
     icon: '🌧️',
     color: '#88c9f2',
     durationSec: 16,
@@ -2669,11 +2670,11 @@ export const CONQUEST_WEATHER_EVENTS = Object.freeze({
     cannonDmgMult: 0.82,
     riverWidthScale: 1.15,
     windX: -0.2,
-    summary: 'Mưa dầm đường trơn lầy (-16% tốc bộ binh), thuốc súng ẩm (-18% sát thương pháo).',
+    get summary() { return tr('ce.w.rains', "Muddy roads (-16% march speed), damp powder (-18% cannon damage)."); },
   },
   SUONG_MU: {
     code: 'SUONG_MU',
-    name: 'Sương Mù Dày Đặc',
+    get name() { return tr('ce.w.fog', "Dense Fog"); },
     icon: '🌫️',
     color: '#d4e2ed',
     durationSec: 16,
@@ -2685,11 +2686,11 @@ export const CONQUEST_WEATHER_EVENTS = Object.freeze({
     cannonDmgMult: 0.86,
     riverWidthScale: 1.0,
     windX: 0,
-    summary: 'Sương mù phủ kín chiến trường (tầm nhìn chỉ còn 145px) — thiên đường giấu Phục Binh & đánh úp!',
+    get summary() { return tr('ce.w.fogs', "Thick fog cuts vision to 145px — paradise for Ambushes!"); },
   },
   BAO_TUYET: {
     code: 'BAO_TUYET',
-    name: 'Bão Tuyết',
+    get name() { return tr('ce.w.snow', "Blizzard"); },
     icon: '❄️',
     color: '#c9ecff',
     durationSec: 16,
@@ -2701,11 +2702,11 @@ export const CONQUEST_WEATHER_EVENTS = Object.freeze({
     cannonDmgMult: 0.88,
     riverWidthScale: 0.92,
     windX: -0.6,
-    summary: 'Bão tuyết phủ kín: hành quân chậm -28%, đèo núi đóng băng -32%, hồi lính -15% — ưu thế phòng thủ!',
+    get summary() { return tr('ce.w.snows', "Blizzard: -28% march speed, -32% mountain passes, -15% regen — favors defenders!"); },
   },
   BAO_CAT: {
     code: 'BAO_CAT',
-    name: 'Bão Cát Mù Mịt',
+    get name() { return tr('ce.w.sand', "Sandstorm"); },
     icon: '🏜️',
     color: '#f5c26b',
     durationSec: 15,
@@ -2717,11 +2718,11 @@ export const CONQUEST_WEATHER_EVENTS = Object.freeze({
     cannonDmgMult: 0.78,
     riverWidthScale: 0.88,
     windX: 1.0,
-    summary: 'Bão cát giảm mạnh tầm trinh sát (165px) & giảm -22% sát thương pháo — dễ giấu quân Mai Phục!',
+    get summary() { return tr('ce.w.sands', "Sandstorm cuts vision to 165px & -22% cannon damage — easy to hide ambushes!"); },
   },
   GIO_DONG: {
     code: 'GIO_DONG',
-    name: 'Gió Đông · Hỏa Phong',
+    get name() { return tr('ce.w.wind', 'East Wind · Fire Gale'); },
     icon: '🔥',
     color: '#9ef5c8',
     durationSec: 15,
@@ -2733,12 +2734,12 @@ export const CONQUEST_WEATHER_EVENTS = Object.freeze({
     cannonDmgMult: 1.2,
     riverWidthScale: 1.04,
     windX: 1.15,
-    summary: 'Gió Đông Xích Bích: đi xuôi Tây→Đông +22% tốc, ngược gió -14%, pháo & hỏa công +20% uy lực!',
+    get summary() { return tr('ce.w.winds', 'East Wind!'); },
   },
   // Giữ alias tương thích cũ cho THUAN_PHONG nếu còn snapshot cũ
   THUAN_PHONG: {
     code: 'GIO_DONG',
-    name: 'Gió Đông · Hỏa Phong',
+    get name() { return tr('ce.w.wind', 'East Wind · Fire Gale'); },
     icon: '🔥',
     color: '#9ef5c8',
     durationSec: 15,
@@ -2750,7 +2751,7 @@ export const CONQUEST_WEATHER_EVENTS = Object.freeze({
     cannonDmgMult: 1.2,
     riverWidthScale: 1.04,
     windX: 1.15,
-    summary: 'Gió Đông Xích Bích: đi xuôi Tây→Đông +22% tốc, ngược gió -14%, pháo & hỏa công +20% uy lực!',
+    get summary() { return tr('ce.w.winds', 'East Wind!'); },
   },
 });
 
@@ -2782,13 +2783,13 @@ export function rollNextWeather(prevCode = 'QUANG_DANG', biomeId = '', seasonCod
 
 // Hồ sơ địa lý Bờ Biển & Hải Đảo theo đúng bản đồ Tam Quốc thực tế!
 export const COASTAL_REGION_PROFILES = Object.freeze({
-  GIAO_CHAU: { coastal: true, islandHeavy: true, seaName: 'Biển Đông · Vịnh Giao Chỉ', seaRatio: 0.36 },
-  LAM_AP: { coastal: true, islandHeavy: true, seaName: 'Biển Nam Hải · Đảo Lâm Ấp', seaRatio: 0.38 },
-  DUONG_CHAU: { coastal: true, islandHeavy: true, seaName: 'Đông Hải · Giang Đông', seaRatio: 0.34 },
-  THANH_CHAU: { coastal: true, islandHeavy: true, seaName: 'Vịnh Bột Hải · Bán Đảo Sơn Đông', seaRatio: 0.32 },
-  TU_CHAU: { coastal: true, islandHeavy: false, seaName: 'Hoàng Hải · Bờ Đông Từ Châu', seaRatio: 0.24 },
-  U_CHAU: { coastal: true, islandHeavy: false, seaName: 'Vịnh Liêu Đông', seaRatio: 0.22 },
-  KY_CHAU: { coastal: true, islandHeavy: false, seaName: 'Bờ Biển Bột Hải', seaRatio: 0.2 },
+  GIAO_CHAU: { coastal: true, islandHeavy: true, get seaName() { return tr('ce.sea.gc', "East Sea · Jiaozhi Bay"); }, seaRatio: 0.36 },
+  LAM_AP: { coastal: true, islandHeavy: true, get seaName() { return tr('ce.sea.la', "South Sea · Linyi Isles"); }, seaRatio: 0.38 },
+  DUONG_CHAU: { coastal: true, islandHeavy: true, get seaName() { return tr('ce.sea.dc', "East Sea · Jiangdong"); }, seaRatio: 0.34 },
+  THANH_CHAU: { coastal: true, islandHeavy: true, get seaName() { return tr('ce.sea.tc', "Bohai Bay · Shandong"); }, seaRatio: 0.32 },
+  TU_CHAU: { coastal: true, islandHeavy: false, get seaName() { return tr('ce.sea.xu', "Yellow Sea · Xuzhou Coast"); }, seaRatio: 0.24 },
+  U_CHAU: { coastal: true, islandHeavy: false, get seaName() { return tr('ce.sea.uc', "Liaodong Bay"); }, seaRatio: 0.22 },
+  KY_CHAU: { coastal: true, islandHeavy: false, get seaName() { return tr('ce.sea.kc', "Bohai Coast"); }, seaRatio: 0.2 },
 });
 
 export function resolveMaritimeProfile(regionCodes = []) {
@@ -2910,20 +2911,20 @@ export function resolveTheaterTerrainArchetype(regionCodes = [], nodes = []) {
   if (has('NAM_MAN')) {
     return {
       code: 'DAI_SON_NAM_MAN',
-      name: 'Đại Sơn & Rừng Đầm Lầy Nam Man',
+      get name() { return tr('ce.arc.nm', "Nanman Peaks & Jungle Swamps"); },
       icon: '⛰️🌿',
       giantMountains: true,
       hasSwamps: true,
       hasJungles: true,
       hasDunes: false,
       hasMeadows: false,
-      mountainNames: ['Đại Tuyết Sơn', 'Hoàng Liên Lĩnh', 'Ngũ Độc Sơn', 'Đèo Bàn Xà'],
+      get mountainNames() { return tr('ce.am.nm', 'Great Snow Mt.|Huanglian Ridge|Five Venom Peak|Panshe Pass').split('|'); },
     };
   }
   if (has('ICH_CHAU', 'TINH_CHAU')) {
     return {
       code: 'DAI_SON_HIEM_DIA',
-      name: 'Đại Sơn Hiểm Địa · Thục Đạo / Thái Hành',
+      get name() { return tr('ce.arc.bt', "Treacherous Peaks · Shu / Taihang"); },
       icon: '🏔️',
       giantMountains: true,
       hasSwamps: false,
@@ -2931,85 +2932,85 @@ export function resolveTheaterTerrainArchetype(regionCodes = [], nodes = []) {
       hasDunes: false,
       hasMeadows: false,
       mountainNames: has('ICH_CHAU')
-        ? ['Ba Thục Quần Sơn', 'Đỉnh Kiếm Các', 'Đại Ba Sơn', 'Ngũ Đinh Lĩnh']
-        : ['Thái Hành Đại Sơn', 'Lữ Lương Sơn', 'Hằng Sơn Hiểm Đạo', 'Đèo Nhạn Môn'],
+        ? tr('ce.am.shu', 'Bashu Peaks|Sword Gate|Daba Mt.|Wuding Ridge').split('|')
+        : tr('ce.am.th', 'Taihang Mt.|Luliang Mt.|Hengshan Pass|Yanmen Pass').split('|'),
     };
   }
   if (has('TAY_VUC', 'LUONG_CHAU', 'KHUONG')) {
     return {
       code: 'SA_MAC_OC_DAO',
-      name: 'Sa Mạc Cồn Cát · Hẻm Núi & Ốc Đảo',
+      get name() { return tr('ce.arc.sm', "Desert Dunes · Canyons & Oases"); },
       icon: '🏜️',
       giantMountains: has('KHUONG'),
       hasSwamps: false,
       hasJungles: false,
       hasDunes: true,
       hasMeadows: false,
-      mountainNames: ['Kỳ Liên Tuyết Sơn', 'Côn Lôn Sơn Mạch', 'Hắc Thạch Lĩnh'],
+      get mountainNames() { return tr('ce.am.sm', 'Qilian Snow Mt.|Kunlun Range|Blackstone Ridge').split('|'); },
     };
   }
   if (has('GIAO_CHAU', 'SON_VIET')) {
     return {
       code: 'RUNG_NHIET_DOI',
-      name: 'Rừng Rậm Nhiệt Đới · Núi Đá Vôi & Đầm Lầy',
+      get name() { return tr('ce.arc.rg', "Tropical Jungle · Karst & Swamps"); },
       icon: '🌴',
       giantMountains: false,
       hasSwamps: true,
       hasJungles: true,
       hasDunes: false,
       hasMeadows: false,
-      mountainNames: ['Nam Lĩnh Sơn', 'Ngũ Lĩnh Đá Vôi', 'Trường Sơn Đèo'],
+      get mountainNames() { return tr('ce.am.rg', 'Nanling Mt.|Five Ridges|Truong Son Pass').split('|'); },
     };
   }
   if (has('HUNG_NO', 'TIEN_TI', 'O_HOAN')) {
     return {
       code: 'THAO_NGUYEN_TUYET',
-      name: 'Thảo Nguyên Bạt Ngàn & Tuyết Lĩnh Phương Bắc',
+      get name() { return tr('ce.arc.tn', "Endless Steppe & Northern Snowfields"); },
       icon: '❄️🐎',
       giantMountains: false,
       hasSwamps: false,
       hasJungles: false,
       hasDunes: false,
       hasMeadows: true,
-      mountainNames: ['Âm Sơn Đại Lĩnh', 'Yên Sơn Tuyết Phong', 'Lang Cư Tư Sơn'],
+      get mountainNames() { return tr('ce.am.tn', 'Yin Mountains|Yan Snow Peaks|Langjuxu Mt.').split('|'); },
     };
   }
   if (hasRealSeaCity && has('LAM_AP', 'CAO_CAU_LY', 'THANH_CHAU', 'U_CHAU', 'DUONG_CHAU')) {
     return {
       code: 'HAI_VUC_QUAN_DAO',
-      name: 'Duyên Hải & Quần Đảo Thủy Chiến',
+      get name() { return tr('ce.arc.dh', "Coastal & Archipelago"); },
       icon: '⛵',
       giantMountains: false,
       hasSwamps: false,
       hasJungles: has('LAM_AP'),
       hasDunes: false,
       hasMeadows: false,
-      mountainNames: ['Thái Sơn Lĩnh', 'Hải Đảo Đá Ngầm'],
+      get mountainNames() { return tr('ce.am.dh', 'Mt. Tai Ridge|Reef Isles').split('|'); },
     };
   }
   if (has('KINH_CHAU', 'DUONG_CHAU')) {
     return {
       code: 'GIANG_HA_DAM_HO',
-      name: 'Giang Hà · Đầm Hồ & Đồng Bằng Phù Sa',
+      get name() { return tr('ce.arc.gh', "Rivers · Lakes & Floodplains"); },
       icon: '🌊🌾',
       giantMountains: false,
       hasSwamps: false,
       hasJungles: true,
       hasDunes: false,
       hasMeadows: true,
-      mountainNames: ['Đại Biệt Sơn', 'Mạc Phụ Sơn', 'Núi Xích Bích'],
+      get mountainNames() { return tr('ce.am.gh', 'Dabie Mt.|Mufu Mt.|Red Cliffs').split('|'); },
     };
   }
   return {
     code: 'TRUNG_NGUYEN_BINH_NGUYEN',
-    name: 'Trung Nguyên Đại Bình Nguyên & Gò Đồi',
+    get name() { return tr('ce.arc.db', "Central Plains & Rolling Hills"); },
     icon: '🌾',
     giantMountains: false,
     hasSwamps: false,
     hasJungles: false,
     hasDunes: false,
     hasMeadows: true,
-    mountainNames: ['Tung Sơn', 'Tần Lĩnh', 'Hàm Cốc Đồi'],
+    get mountainNames() { return tr('ce.am.db', 'Mt. Song|Qinling|Hangu Hills').split('|'); },
   };
 }
 
@@ -3192,7 +3193,7 @@ export function detectRoadJunctions(edges = [], edgeWaypoints = {}, nodeByCode =
   for (const [code, deg] of degMap.entries()) {
     if (deg >= 3 && nodeByCode[code]) {
       const n = nodeByCode[code];
-      junctions.push({ x: n.x, y: n.y, degree: deg, kind: 'NODE_HUB', label: `Ngã ${Math.min(5, deg)}` });
+      junctions.push({ x: n.x, y: n.y, degree: deg, kind: 'NODE_HUB', label: tr('ce.wayN', '{n}-Way', { n: Math.min(5, deg) }) });
     }
   }
   // 2. Giao lộ cắt nhau giữa 2 tuyến đường trên chiến trường (Ngã 4 ngoài đồng!)
@@ -3214,7 +3215,7 @@ export function detectRoadJunctions(edges = [], edgeWaypoints = {}, nodeByCode =
         }
       }
       if (hit && !junctions.some((jn) => Math.hypot(jn.x - hit.x, jn.y - hit.y) < 160)) {
-        junctions.push({ x: hit.x, y: hit.y, degree: 4, kind: 'CROSSROAD', label: 'Ngã 4' });
+        junctions.push({ x: hit.x, y: hit.y, degree: 4, kind: 'CROSSROAD', label: tr('ce.wayN', '4-Way', { n: 4 }) });
       }
     }
   }
@@ -3315,7 +3316,7 @@ export function buildTacticalTerrainFeatures(
       const last = projected[projected.length - 1];
       basePoints.push({ x: Math.round(last.x), y: Math.round(last.y) });
 
-      const baseWidth = mr.name === 'Trường Giang' ? 94 : mr.name === 'Hoàng Hà' ? 86 : 66;
+      const baseWidth = mr.name === tr('data.map.river.1', 'Yangtze River') ? 94 : mr.name === tr('data.map.river.0', 'Yellow River') ? 86 : 66;
       const rObj = {
         name: mr.name,
         baseWidth,
@@ -3336,7 +3337,7 @@ export function buildTacticalTerrainFeatures(
       amp,
       seedPhase: seed % 5,
       baseWidth: riverWidth,
-      name: biome?.id === 'GIANG_NAM' ? 'Trường Giang' : maritime.coastal ? 'Cửa Biển Đại Giang' : 'Hoàng Hà Chi Lưu',
+      name: biome?.id === 'GIANG_NAM' ? tr('data.map.river.1', 'Yangtze River') : maritime.coastal ? tr('ce.estuary', 'Great River Estuary') : tr('ce.yrTrib', 'Yellow River Tributary'),
       points: [],
     };
     fallbackRiver.points = computeShiftedRiverPoints(fallbackRiver, W, H, 0);
@@ -3358,8 +3359,8 @@ export function buildTacticalTerrainFeatures(
   // Bổ sung 1-2 Hồ Nước / Suối Nguồn (ốc đảo lấy nước hồi sức quân!) nếu bản đồ cắt chưa có hồ lớn
   if (lakes.length < 1 && nodes.length >= 2) {
     const lakeCandidates = [
-      { x: Math.round(W * 0.34), y: Math.round(H * 0.72), rx: 112, ry: 72, name: biome?.code === 'THAO_NGUYEN' ? 'Hồ Ốc Đảo Thanh Tuyền' : 'Hồ Bích Thủy' },
-      { x: Math.round(W * 0.66), y: Math.round(H * 0.28), rx: 102, ry: 66, name: 'Đầm Thanh Long' },
+      { x: Math.round(W * 0.34), y: Math.round(H * 0.72), rx: 112, ry: 72, name: biome?.code === 'THAO_NGUYEN' ? tr('ce.l.oasis', 'Clear Spring Oasis') : tr('ce.l.jade', 'Jade Water Lake') },
+      { x: Math.round(W * 0.66), y: Math.round(H * 0.28), rx: 102, ry: 66, name: tr('ce.l.dragon', 'Azure Dragon Marsh') },
     ];
     for (const cand of lakeCandidates) {
       if (lakes.length >= 2) break;
@@ -3508,7 +3509,7 @@ export function buildTacticalTerrainFeatures(
         my = Math.round(Math.max(250, Math.min(H - 250, my + Math.sin(ang) * 165)));
       }
       if (!safe && mountains.length > 0) continue;
-      const mNames = archetype.mountainNames || ['Đèo Hổ Cứ', 'Núi Kỳ Sơn', 'Ải Kiếm Các'];
+      const mNames = archetype.mountainNames || [tr('ce.m.def1', 'Tiger Pass'), tr('data.map.mtn.0', 'Mt. Qi'), tr('data.map.pass.6.name', 'Sword Gate')];
       mountains.push({
         x: mx,
         y: my,
@@ -3525,8 +3526,8 @@ export function buildTacticalTerrainFeatures(
   const swamps = [];
   if (archetype.hasSwamps) {
     const swampCand = [
-      { x: W * 0.40, y: H * 0.62, rx: 165, ry: 105, name: 'Đầm Lầy Lam Chướng' },
-      { x: W * 0.62, y: H * 0.34, rx: 155, ry: 98, name: 'Vũng Lầy Độc Thủy' },
+      { x: W * 0.40, y: H * 0.62, rx: 165, ry: 105, name: tr('ce.sw.1', 'Miasma Swamp') },
+      { x: W * 0.62, y: H * 0.34, rx: 155, ry: 98, name: tr('ce.sw.2', 'Venom Bog') },
     ];
     for (const sc of swampCand) {
       const blocked = (nodes || []).some((n) => Math.hypot(n.x - sc.x, n.y - sc.y) < 230)
@@ -3538,9 +3539,9 @@ export function buildTacticalTerrainFeatures(
   const jungles = [];
   if (archetype.hasJungles) {
     const jCand = [
-      { x: W * 0.26, y: H * 0.44, r: 165, name: 'Rừng Già Nguyên Sinh' },
-      { x: W * 0.72, y: H * 0.56, r: 160, name: 'Rừng Rậm Mê Vụ' },
-      { x: W * 0.50, y: H * 0.22, r: 150, name: 'Rừng Trúc Ngàn Năm' },
+      { x: W * 0.26, y: H * 0.44, r: 165, name: tr('ce.fo.1', 'Primeval Forest') },
+      { x: W * 0.72, y: H * 0.56, r: 160, name: tr('ce.fo.2', 'Misty Woods') },
+      { x: W * 0.50, y: H * 0.22, r: 150, name: tr('ce.fo.3', 'Ancient Bamboo') },
     ];
     for (const jc of jCand) {
       const blocked = (nodes || []).some((n) => Math.hypot(n.x - jc.x, n.y - jc.y) < 210);
@@ -3551,9 +3552,9 @@ export function buildTacticalTerrainFeatures(
   const dunes = [];
   if (archetype.hasDunes) {
     const dCand = [
-      { x: W * 0.36, y: H * 0.32, rx: 240, ry: 120, name: 'Đồi Cát Lưu Sa' },
-      { x: W * 0.64, y: H * 0.68, rx: 255, ry: 125, name: 'Bãi Cát Gobi' },
-      { x: W * 0.50, y: H * 0.50, rx: 210, ry: 110, name: 'Hẻm Gió Tây Vực' },
+      { x: W * 0.36, y: H * 0.32, rx: 240, ry: 120, name: tr('ce.du.1', 'Shifting Dunes') },
+      { x: W * 0.64, y: H * 0.68, rx: 255, ry: 125, name: tr('ce.du.2', 'Gobi Sands') },
+      { x: W * 0.50, y: H * 0.50, rx: 210, ry: 110, name: tr('ce.du.3', 'Windy Gorge') },
     ];
     for (const dc of dCand) {
       const blocked = (nodes || []).some((n) => Math.hypot(n.x - dc.x, n.y - dc.y) < 220);
@@ -3564,8 +3565,8 @@ export function buildTacticalTerrainFeatures(
   const meadows = [];
   if (archetype.hasMeadows) {
     const mdCand = [
-      { x: W * 0.42, y: H * 0.36, rx: 250, ry: 135, isSteppe: archetype.code === 'THAO_NGUYEN_TUYET', name: archetype.code === 'THAO_NGUYEN_TUYET' ? 'Thảo Nguyên Kỵ Mã' : 'Bình Nguyên Lúa Vàng' },
-      { x: W * 0.60, y: H * 0.64, rx: 240, ry: 130, isSteppe: archetype.code === 'THAO_NGUYEN_TUYET', name: archetype.code === 'THAO_NGUYEN_TUYET' ? 'Bãi Cỏ Mục Trường' : 'Đồng Bằng Phù Sa' },
+      { x: W * 0.42, y: H * 0.36, rx: 250, ry: 135, isSteppe: archetype.code === 'THAO_NGUYEN_TUYET', name: archetype.code === 'THAO_NGUYEN_TUYET' ? tr('ce.md.1a', 'Cavalry Steppe') : tr('ce.md.1b', 'Golden Plains') },
+      { x: W * 0.60, y: H * 0.64, rx: 240, ry: 130, isSteppe: archetype.code === 'THAO_NGUYEN_TUYET', name: archetype.code === 'THAO_NGUYEN_TUYET' ? tr('ce.md.2a', 'Pasturelands') : tr('ce.md.2b', 'Alluvial Plain') },
     ];
     for (const mc of mdCand) {
       const blocked = (nodes || []).some((n) => Math.hypot(n.x - mc.x, n.y - mc.y) < 200);
@@ -3648,7 +3649,7 @@ export function buildTacticalTerrainFeatures(
       const clash = (nodes || []).some((n) => Math.hypot(n.x - p.x, n.y - p.y) < 180)
         || dunes.some((d) => Math.hypot(d.x - p.x, d.y - p.y) < 220);
       if (!clash) {
-        dunes.push({ x: Math.round(p.x), y: Math.round(p.y), rx: 215, ry: 108, name: 'Cồn Cát Tây Vực' });
+        dunes.push({ x: Math.round(p.x), y: Math.round(p.y), rx: 215, ry: 108, name: tr('ce.du.4', 'Western Dunes') });
       }
     }
   }
@@ -4069,21 +4070,21 @@ export const AMBUSH_RULES = Object.freeze({
 
 export function canDeployAmbushSquad({ fromNode, toNode, factionId, adjacency, existingAmbushes = 0, ratio = 0.5 }) {
   if (!fromNode || fromNode.ownerId !== factionId) {
-    return { ok: false, reason: 'Hãy chọn thành phe mình trước để cử quân mai phục!' };
+    return { ok: false, reason: tr('ce.amb.own', 'Select allied city') };
   }
   if (!toNode || fromNode.code === toNode.code) {
-    return { ok: false, reason: 'Hãy chọn 1 tuyến đường / thành nối liền để đặt điểm mai phục!' };
+    return { ok: false, reason: tr('ce.amb.road', 'Select connected road') };
   }
   if (!adjacency?.get(fromNode.code)?.has(toNode.code)) {
-    return { ok: false, reason: 'Chỉ đặt quân mai phục trên tuyến quan đạo nối liền!' };
+    return { ok: false, reason: tr('ce.amb.conn', 'Connected roads only') };
   }
   if (existingAmbushes >= AMBUSH_RULES.MAX_PER_FACTION) {
-    return { ok: false, reason: `Tối đa ${AMBUSH_RULES.MAX_PER_FACTION} đạo quân mai phục cùng lúc!` };
+    return { ok: false, reason: tr('ce.amb.max', 'Max ambushes', { max: AMBUSH_RULES.MAX_PER_FACTION }) };
   }
   const available = Math.floor(fromNode.troops || 0);
   const sendCount = Math.min(available - 1, Math.max(AMBUSH_RULES.MIN_TROOPS, Math.floor(available * ratio)));
   if (available < AMBUSH_RULES.MIN_TROOPS + 1 || sendCount < AMBUSH_RULES.MIN_TROOPS) {
-    return { ok: false, reason: `Cần ít nhất ${AMBUSH_RULES.MIN_TROOPS + 1} quân tại thành để cử đội mai phục!` };
+    return { ok: false, reason: tr('ce.amb.min', 'Not enough troops', { min: AMBUSH_RULES.MIN_TROOPS + 1 }) };
   }
   return { ok: true, sendCount };
 }

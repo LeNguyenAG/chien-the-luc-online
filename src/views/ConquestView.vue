@@ -1,4 +1,6 @@
 <script setup>
+import { t } from '../i18n/index.js';
+import { getGradeMeta } from '../data/rank.data.js';
 import { computed, onMounted, ref, watch } from 'vue';
 import {
   Award,
@@ -166,10 +168,10 @@ watch(factionCount, (nextCnt) => {
 
 async function handleAdvanceSeason() {
   const nextNum = (mp.season?.seasonNumber || 1) + 1;
-  if (!window.confirm(`Chốt sổ Mùa ${mp.season?.seasonNumber || 1} vào Bảng Vàng và mở Mùa ${nextNum} cho toàn bộ 22 vùng?`)) return;
+  if (!window.confirm(t('cv.confirmNextSeason', { cur: mp.season?.seasonNumber || 1, next: nextNum }))) return;
   try {
     await mp.advanceSeason();
-    notice.value = `🏆 Đã khởi tranh MÙA ${nextNum}! Toàn bộ bản đồ 22 vùng đã đặt lại mới.`;
+    notice.value = t('cv.nextSeasonOk', { next: nextNum });
   } catch { /* ignore */ }
 }
 
@@ -247,9 +249,9 @@ const selectedParticipants = computed(() => activeRegionCodes.value.map((code, i
     nextMilestone,
     isAi: controlMode.value === 'AI_VS_AI' ? true : controlMode.value === 'PVE_1P' ? idx > 0 : idx >= 2,
     roleTag: controlMode.value === 'PVP_2P'
-      ? (idx === 0 ? 'Người chơi P1' : idx === 1 ? 'Người chơi P2' : `AI · ${evaluateAiExperience(rec?.aiExp || 0).rank}`)
+      ? (idx === 0 ? t('cv.p1') : idx === 1 ? t('cv.p2') : `AI · ${evaluateAiExperience(rec?.aiExp || 0).rank}`)
       : controlMode.value === 'PVE_1P'
-        ? (idx === 0 ? 'Người chơi P1' : `AI · ${evaluateAiExperience(rec?.aiExp || 0).rank}`)
+        ? (idx === 0 ? t('cv.p1') : `AI · ${evaluateAiExperience(rec?.aiExp || 0).rank}`)
         : `AI · ${evaluateAiExperience(rec?.aiExp || 0).rank}`,
   };
 }));
@@ -308,9 +310,9 @@ const battleConfig = computed(() => {
           regionCode: playerCode,
           empireCode: playerCode,
           extraRegionShares: [],
-          regionName: 'Quân Nam Man',
-          baseName: 'Quân Nam Man',
-          name: `${auth.user?.displayName || 'Thái Thú'} (P1)`,
+          regionName: t('cv.nanmanArmy'),
+          baseName: t('cv.nanmanArmy'),
+          name: `${auth.user?.displayName || t('cv.governor')} (P1)`,
           color: '#3aa86f',
           isAi: false,
           militaryScore: Number(playerRec.militaryScore || 0),
@@ -501,16 +503,16 @@ async function loadBootstrap(forceReset = false) {
     regionRecords.value = fresh;
     matchHistory.value = [];
     saveState();
-    if (forceReset) notice.value = 'Đã đặt lại bản đồ 22 vùng, điểm quân đội, buff lịch sử và võ tướng về xuất phát điểm cân bằng!';
+    if (forceReset) notice.value = t('cv.resetDone');
   } catch (err) {
-    error.value = err?.response?.data?.message || 'Không thể tải dữ liệu vùng & thành trì từ máy chủ.';
+    error.value = err?.response?.data?.message || t('cv.loadErr');
   } finally {
     loading.value = false;
   }
 }
 
 function resetAll() {
-  if (!window.confirm('Đặt lại toàn bộ 22 vùng đất, điểm quân đội, buff lịch sử và lịch sử giao chiến?')) return;
+  if (!window.confirm(t('cv.confirmResetAll'))) return;
   stage.value = 'LOBBY';
   loadBootstrap(true);
 }
@@ -523,13 +525,13 @@ function setSlotRegion(slotIdx, code) {
     selectedCodes.value = auto.codes;
     if (n >= 3) applyAutoBalancedTeams(n >= 5 ? 3 : 2);
     notice.value = auto.suggestedNames.length
-      ? `🎯 Đã chọn ${regionsByCode.value[code]?.name || code} — tự sắp đặt mặt trận giáp ranh: ${auto.suggestedNames.join(', ')}!`
+      ? t('cv.autoSelected', { name: regionsByCode.value[code]?.name || code, list: auto.suggestedNames.join(', ') })
       : '';
     return true;
   }
   const allowed = allowedRegionsForSlot(slotIdx);
   if (!allowed.has(code)) {
-    notice.value = `⛔ Không thể chọn ${regionsByCode.value[code]?.name || code}: vùng này KHÔNG giáp ranh với mặt trận hiện tại (hoặc cùng chủ đế chế)! Hãy chọn các vùng giáp biên 🎯.`;
+    notice.value = t('cv.cantSelect', { name: regionsByCode.value[code]?.name || code });
     return false;
   }
   const next = [...selectedCodes.value];
@@ -583,13 +585,13 @@ function applyAutoBalancedTeams(teamCount = 2) {
   const next = [...slotTeams.value];
   res.teamAssignments.forEach((tid, idx) => { next[idx] = tid; });
   slotTeams.value = next;
-  const summary = res.teamTotals.map((t, i) => `Đội ${i + 1} (${t.pct}%): ${t.names.join(' + ')}`).join(' ⚔ ');
-  notice.value = `⚖️ Đã chia ${teamCount} Team cân bằng (độ cân ${res.balanceScore}%): ${summary}`;
+  const summary = res.teamTotals.map((tm, i) => t('cv.teamSumItem', { i: i + 1, pct: tm.pct, names: tm.names.join(' + ') })).join(' ⚔ ');
+  notice.value = t('cv.teamsBalanced', { n: teamCount, score: res.balanceScore, summary });
 }
 
 function clearTeamsToFfa() {
   slotTeams.value = ['FFA', 'FFA', 'FFA', 'FFA', 'FFA', 'FFA'];
-  notice.value = '⚔️ Đã chuyển về chế độ Tự Do (mỗi vùng độc lập).';
+  notice.value = t('cv.ffaNotice');
 }
 
 function applyCoalitionSuggestion(coalition) {
@@ -602,7 +604,7 @@ function applyCoalitionSuggestion(coalition) {
   const nextTeams = ['FFA', 'FFA', 'FFA', 'FFA', 'FFA', 'FFA'];
   (coalition.teamAssignments || []).forEach((tid, i) => { nextTeams[i] = tid; });
   slotTeams.value = nextTeams;
-  notice.value = `${coalition.buttonLabel} — Đã tự ghép liên minh chống Bá Chủ cực cân kèo!`;
+  notice.value = t('cv.coalitionNotice', { label: coalition.buttonLabel });
 }
 
 function quickSelectFrontierTarget(tg) {
@@ -611,7 +613,7 @@ function quickSelectFrontierTarget(tg) {
     const codes = [selfCode, tg.regionCode, ...tg.fairness.helpers.map((h) => h.regionCode)];
     const teams = codes.map((c) => (c === tg.regionCode ? 'TEAM_1' : 'TEAM_2'));
     applyCoalitionSuggestion({
-      buttonLabel: `${tg.fairness.shortBadge} chống ${tg.defenderEmpireName}`,
+      buttonLabel: t('cv.vsLabel', { badge: tg.fairness.shortBadge, name: tg.defenderEmpireName }),
       regionCodes: codes,
       teamAssignments: teams,
     });
@@ -634,7 +636,7 @@ function drawRandomBorderMatchup(anchorSelf = false) {
     fallbackLocalRecords: regionRecords.value,
   });
   if (!rolled || rolled.regionCodes.length < 2) {
-    notice.value = 'Chưa tìm thấy kèo giáp ranh phù hợp.';
+    notice.value = t('cv.noMatchup');
     return;
   }
   factionCount.value = rolled.regionCodes.length;
@@ -649,13 +651,13 @@ function drawRandomBorderMatchup(anchorSelf = false) {
   (rolled.teamAssignments || []).forEach((tid, idx) => { nextTeams[idx] = tid; });
   slotTeams.value = nextTeams;
   const names = rolled.regionCodes.map((c) => regionsByCode.value[c]?.name || c).join(' ⚔ ');
-  notice.value = `🎲 Random Trận Công Bằng (${rolled.balanceScore}% · 100% Giáp Ranh): ${names}!`;
+  notice.value = t('cv.randNotice', { score: rolled.balanceScore, names });
 }
 
 function startBattle() {
   const unique = new Set(activeRegionCodes.value);
   if (unique.size < factionCount.value) {
-    notice.value = 'Hãy chọn các vùng khác nhau cho mỗi thế lực tham chiến!';
+    notice.value = t('cv.pickDistinct');
     return;
   }
   const matchupCheck = validateClientMatchup(mp.season, activeRegionCodes.value, regionsByCode.value, regionRecords.value);
@@ -679,12 +681,12 @@ function ransomGeneral(code, role) {
   const idx = rec.generals.findIndex((g) => g.role === role && g.status === 'BAT_SONG');
   if (idx < 0) return;
   if (Number(rec.carryoverReserve || 0) < CONQUEST_CONSTANTS.RANSOM_COST) {
-    notice.value = `Cần ${CONQUEST_CONSTANTS.RANSOM_COST} lính trong Kho Tích Dư của ${rec.name} để chuộc tướng!`;
+    notice.value = t('cv.ransomNeed', { cost: CONQUEST_CONSTANTS.RANSOM_COST, name: rec.name });
     return;
   }
   rec.carryoverReserve -= CONQUEST_CONSTANTS.RANSOM_COST;
   rec.generals[idx] = { ...rec.generals[idx], status: 'SAN_SANG', lives: Math.max(1, rec.generals[idx].lives || 1) };
-  notice.value = `Đã xuất ${CONQUEST_CONSTANTS.RANSOM_COST} lính dự bị chuộc ${rec.generals[idx].name} về ${rec.name}!`;
+  notice.value = t('cv.ransomOk', { cost: CONQUEST_CONSTANTS.RANSOM_COST, gen: rec.generals[idx].name, name: rec.name });
   saveState();
 }
 
@@ -720,11 +722,11 @@ function recordMatchHistoryOnce(result) {
   const prev = prevPersonalRecords.value;
   const newRecords = [];
   if (prev && Number(prev.totalMatches || 0) > 0) {
-    if (troopsKilled > Number(prev.maxTroopsKilled || 0)) newRecords.push('Diệt nhiều lính nhất 1 trận');
-    if (citiesCaptured > Number(prev.maxCitiesCaptured || 0)) newRecords.push('Hạ nhiều thành nhất 1 trận');
-    if (siegeKilled > 0 && siegeKilled > Number(prev.maxSiegeKilled || 0)) newRecords.push('Diệt nhiều công thành nhất 1 trận');
+    if (troopsKilled > Number(prev.maxTroopsKilled || 0)) newRecords.push(t('cv.recKills'));
+    if (citiesCaptured > Number(prev.maxCitiesCaptured || 0)) newRecords.push(t('cv.recCities'));
+    if (siegeKilled > 0 && siegeKilled > Number(prev.maxSiegeKilled || 0)) newRecords.push(t('cv.recSiege'));
   } else if (troopsKilled > 0 || citiesCaptured > 0) {
-    newRecords.push('Kỷ lục đầu tiên');
+    newRecords.push(t('cv.recFirst'));
   }
 
   const teamSize = Math.max(1, Math.min(6, Number(matched?.targetPlayers || result.factions.length || 2)));
@@ -820,7 +822,7 @@ function recordMatchHistoryOnce(result) {
 
   const matchSummary = {
     duration_sec: durationSec,
-    main_weather: result.weather?.name || 'Quang đãng',
+    main_weather: result.weather?.name || t('histExtra.clearWeather'),
     weather_code: result.weather?.code || 'QUANG_DANG',
     weather_icon: result.weather?.icon || '☀️',
     cities_changed: Number(result.citiesChanged ?? result.factions.reduce((s, f) => s + Number(f.citiesCaptured || 0), 0)),
@@ -897,7 +899,7 @@ function onMatchEnd(result) {
     const nextLegacy = evaluateRegionLegacyBuffs(rec.militaryScore);
     if (nextLegacy.active.length > prevBuffCount) {
       const unlocked = nextLegacy.active.slice(prevBuffCount);
-      for (const u of unlocked) newlyUnlocked.push(`${rec.name} mở khóa ${u.icon} ${u.name} (${u.desc})`);
+      for (const u of unlocked) newlyUnlocked.push(t('cv.unlockedBuff', { reg: rec.name, icon: u.icon, name: u.name, desc: u.desc }));
     }
 
     if (resF.won) {
@@ -919,7 +921,7 @@ function onMatchEnd(result) {
     fighters: fightersLabel,
     winnerName: result.winnerName,
     duration: `${Math.floor(result.elapsed / 60)}p${result.elapsed % 60}s`,
-    scores: result.factions.map((f) => `${f.regionName} +${f.militaryScoreGain}đ`).join(' · '),
+    scores: result.factions.map((f) => `${f.regionName} +${f.militaryScoreGain}${t('histExtra.ptsShort')}`).join(' · '),
     unlocked: newlyUnlocked,
   });
   saveState();
@@ -988,10 +990,10 @@ const battleSessionMeta = computed(() => {
   const cs = props.campaignStage || props.resumeSession?.campaignStage || null;
   const mode = cs ? 'campaign' : (room ? 'multiplayer' : 'campaign');
   const title = cs
-    ? `Chiến dịch Ch.${cs.chapter} · ${cs.name}`
+    ? t('cv.campLabel', { ch: cs.chapter, name: cs.name })
     : room
-      ? (isRanked ? `Đấu Rank · ${room.name}` : `Phòng PK · ${room.name}`)
-      : `Chiến dịch tự do (${activeRegionCodes.value.slice(0, 2).map((c) => regionsByCode.value[c]?.short || c).join(' vs ')})`;
+      ? (isRanked ? t('cv.rankedLabel', { name: room.name }) : t('cv.pkLabel', { name: room.name }))
+      : t('cv.freeLabel', { pair: activeRegionCodes.value.slice(0, 2).map((c) => regionsByCode.value[c]?.short || c).join(' vs ') });
   const matchId = matched?.matchKey || (room?.id ? `mm-${room.id}` : (props.resumeSession?.matchId || `local-${auth.user?.id || 'u'}-${cs?.id || 'free'}`));
   return {
     matchId,
@@ -1027,13 +1029,13 @@ async function recordToChronicle() {
   try {
     const fighters = lastResult.value.factions.map((f) => f.regionName).join(' vs ');
     await api.post('/arena/record', {
-      title: `Thao Lược Đài (${fighters}): ${lastResult.value.winnerName} đại thắng`,
-      content: `${lastResult.value.winnerName} công phá toàn bộ ${lastResult.value.totalCities} thành trì trong chiến dịch ${fighters} sau ${Math.floor(lastResult.value.elapsed / 60)}p${lastResult.value.elapsed % 60}s.`,
+      title: t('cv.chronTitle', { fighters, winner: lastResult.value.winnerName }),
+      content: t('cv.chronBody', { winner: lastResult.value.winnerName, total: lastResult.value.totalCities, fighters, m: Math.floor(lastResult.value.elapsed / 60), s: lastResult.value.elapsed % 60 }),
       metadata: { mode: 'CONQUEST_CITIES', winner: lastResult.value.winnerName, fighters, elapsed: lastResult.value.elapsed },
     });
-    notice.value = 'Đã khắc chiến tích Thao Lược Đài vào Sử Ký Thế Giới!';
+    notice.value = t('cv.chronOk');
   } catch {
-    notice.value = 'Không thể ghi sử ký lúc này (điểm quân đội & bản đồ vùng chiếm đã lưu tự động).';
+    notice.value = t('cv.chronErr');
   }
 }
 
@@ -1093,23 +1095,23 @@ onMounted(async () => {
   <LoadingState v-if="loading" />
   <section v-else-if="error" class="panel err-box">
     <Swords :size="38" />
-    <h2>Không thể mở Thao Lược Đài</h2>
+    <h2>{{ t('cv.cantOpen') }}</h2>
     <p>{{ error }}</p>
-    <button class="button button-primary" @click="loadBootstrap(false)">Thử lại</button>
+    <button class="button button-primary" @click="loadBootstrap(false)">{{ t('cv.retry') }}</button>
   </section>
 
   <div v-else class="conquest-page">
     <header class="cq-hero panel">
       <div>
-        <span class="eyebrow">Đại Sa Bàn 3200×1800 · 6 Sinh Cảnh Tam Quốc · Tự Mở Đường &amp; Lập Doanh Trại Tạm (Dùng chung 2 chế độ!)</span>
-        <h1>Thao Lược Đài · Công Thành Đoạt Địa</h1>
-        <p>Chọn <b>2–4 vùng đất</b> giao chiến: mỗi vùng mang <b>địa hình sinh cảnh &amp; thời tiết thật</b> (Trung Nguyên, Giang Nam, Ba Thục, Thảo Nguyên, Bắc Cương Tuyết Lĩnh, Nam Man Rừng Rậm). Cử công binh <b>🛤️ Mở Đường Mới (C / Num1)</b>, <b>🏕️ Lập Doanh Trại Dã Chiến Tạm 95s (V / Num3)</b>, dẹp <b>🏴 Trại Sơn Tặc</b> săn <b>🚧 Cự Mã Chặn Đường</b> và tích <b>♾️ Quân Vô Hạn</b>!</p>
+        <span class="eyebrow">{{ t('cv.heroEyebrow') }}</span>
+        <h1>{{ t('cv.heroTitle') }}</h1>
+        <p>{{ t('cv.heroDesc') }}</p>
       </div>
       <div class="hero-btns">
-        <button type="button" class="button button-primary" @click="emit('open-lobby')">🌐 Sảnh Phòng Đấu Online (2–6 Vùng)</button>
-        <button class="button button-secondary" @click="showControlSetup = true"><Sliders :size="16" /> Cài đặt Phím &amp; Chuột</button>
-        <button class="button button-secondary" @click="showGuide = true"><BookOpen :size="16" /> Luật &amp; Phím bấm</button>
-        <button class="button button-secondary" @click="resetAll"><RotateCcw :size="16" /> Reset chiến dịch</button>
+        <button type="button" class="button button-primary" @click="emit('open-lobby')">{{ t('cv.btnOnline') }}</button>
+        <button class="button button-secondary" @click="showControlSetup = true"><Sliders :size="16" /> {{ t('cv.btnControls') }}</button>
+        <button class="button button-secondary" @click="showGuide = true"><BookOpen :size="16" /> {{ t('cv.btnGuide') }}</button>
+        <button class="button button-secondary" @click="resetAll"><RotateCcw :size="16" /> {{ t('cv.btnReset') }}</button>
       </div>
     </header>
 
@@ -1142,39 +1144,39 @@ onMounted(async () => {
     <div v-if="showGuide" class="guide-backdrop" @click.self="showGuide = false">
       <section class="guide-modal panel">
         <header>
-          <div><span class="eyebrow">Cẩm Nang Chiến Thuật</span><h2>Công Thành · Chặn Đánh Dọc Đường · Điểm Quân Đội &amp; Buff Lịch Sử</h2></div>
+          <div><span class="eyebrow">{{ t('cv.guideEyebrow') }}</span><h2>{{ t('cv.guideTitle') }}</h2></div>
           <button class="icon-close" @click="showGuide = false"><X :size="20" /></button>
         </header>
         <div class="guide-body">
           <article>
-            <h3>🏛️ 1. Các Cấp Thành Trì &amp; Địa Điểm Dọc Đường (Quân Tối Đa = Vô Hạn ♾️)</h3>
+            <h3>{{ t('cv.g1') }}</h3>
             <div class="trait-grid">
               <span v-for="(t, k) in CITY_TIER_RULES" :key="k"><b>{{ t.icon }} {{ t.name }}:</b> {{ t.summary }}</span>
             </div>
           </article>
           <article>
-            <h3>🚧 2. Vật Phẩm Chiến Thuật (Nhặt khi dẹp 🏴 Trại Sơn Tặc hoặc Rương Buff — Bấm T / Num8!)</h3>
+            <h3>{{ t('cv.g2') }}</h3>
             <div class="trait-grid">
               <span v-for="(it, k) in CONQUEST_TACTICAL_ITEMS" :key="k"><b>{{ it.icon }} {{ it.name }}:</b> {{ it.desc }}</span>
             </div>
           </article>
           <article>
-            <h3>⚔️ 2. Chiến Thuật Quan Đạo &amp; Chặn Đánh Dọc Đường</h3>
+            <h3>{{ t('cv.g3') }}</h3>
             <ul>
-              <li><b>Toàn lực hai bên ngay từ giây đầu:</b> Mỗi vùng tham chiến sở hữu đầy đủ các thành của vùng mình; bạn phải chủ động dồn quân, dương đông kích tây hoặc đánh úp Đô Thành địch.</li>
-              <li><b>Chặn đánh dọc đường:</b> Bản đồ rộng (di chuyển 5–11s giữa 2 thành). Khi thành A đánh thành B mà thành B xuất quân ngược về A, hai đạo quân đụng độ giữa đường — phe đông &amp; công cao hơn thắng rồi tiếp tục tiến công!</li>
-              <li><b>Nhiều thành đi chung 1 tuyến:</b> Bạn có thể điều quân nối đuôi từ nhiều thành hậu phương lên cùng 1 trục quan đạo, hoặc bấm <b>G / Num6</b> để phát lệnh <b>Tổng Lực</b> từ mọi thành kề.</li>
-              <li><b>Săn Buff chiến trường:</b> {{ CONQUEST_HUNT_BUFFS.map((b) => `${b.icon} ${b.name} (${b.desc})`).join(' · ') }}</li>
+              <li>{{ t('cv.g3a') }}</li>
+              <li>{{ t('cv.g3b') }}</li>
+              <li>{{ t('cv.g3c') }}</li>
+              <li><b>{{ t('cv.g3d') }}</b> {{ CONQUEST_HUNT_BUFFS.map((b) => `${b.icon} ${b.name} (${b.desc})`).join(' · ') }}</li>
             </ul>
           </article>
           <article>
-            <h3>🏅 3. Điểm Quân Đội &amp; Buff Lịch Sử Vùng (Hiện trực tiếp trong trận!)</h3>
+            <h3>{{ t('cv.g4') }}</h3>
             <div class="trait-grid">
-              <span v-for="m in REGION_LEGACY_MILESTONES" :key="m.code"><b>{{ m.icon }} {{ m.name }} (≥ {{ m.minScore }}đ):</b> {{ m.desc }}</span>
+              <span v-for="m in REGION_LEGACY_MILESTONES" :key="m.code"><b>{{ m.icon }} {{ m.name }} (≥ {{ m.minScore }}{{ t('histExtra.ptsShort') }}):</b> {{ m.desc }}</span>
             </div>
           </article>
           <article>
-            <h3>🎖️ 4. 6 Vị Trí Tướng Trấn Thủ Thành (Bấm R / Num5 / Chuột phải)</h3>
+            <h3>{{ t('cv.g5') }}</h3>
             <div class="trait-grid">
               <span v-for="(info, role) in bootstrap.generalsCatalog" :key="role"><b>{{ info.badge }} {{ info.title }}:</b> {{ GENERAL_GARRISON_BUFFS[role]?.summary }}</span>
             </div>
@@ -1190,8 +1192,8 @@ onMounted(async () => {
         <article class="panel map-card">
           <header>
             <div>
-              <span class="eyebrow">Bản đồ thế cục 22 vùng · Bấm vào vùng để chọn cho Ô {{ activeSlot + 1 }}</span>
-              <h2><MapIcon :size="18" /> Bản Đồ Vùng Chiếm Được &amp; Điểm Quân Đội</h2>
+              <span class="eyebrow">{{ t('cv.mapEyebrow', { n: activeSlot + 1 }) }}</span>
+              <h2><MapIcon :size="18" /> {{ t('cv.mapTitle') }}</h2>
             </div>
             <div class="slot-indicator">
               <button
@@ -1249,7 +1251,7 @@ onMounted(async () => {
 
           <div class="ownership-strip">
             <span v-for="o in ownershipStats" :key="o.code" :style="{ '--oc': o.color }">
-              <i /><b>{{ o.name }}</b>: {{ o.count }} vùng <small v-if="o.score > 0">(★{{ o.score }})</small>
+              <i /><b>{{ o.name }}</b>: {{ o.count }} {{ t('stm.regionsUnit') }} <small v-if="o.score > 0">(★{{ o.score }})</small>
             </span>
           </div>
         </article>
@@ -1257,21 +1259,21 @@ onMounted(async () => {
         <!-- THIẾT LẬP MẶT TRẬN -->
         <article class="panel config-card">
           <header>
-            <div><span class="eyebrow">Mở mặt trận toàn màn hình 100%</span><h2>Chọn Các Vùng Giao Chiến</h2></div>
+            <div><span class="eyebrow">{{ t('cv.pickEyebrow') }}</span><h2>{{ t('cv.pickTitle') }}</h2></div>
             <Gamepad2 :size="20" />
           </header>
 
           <div class="quick-presets">
-            <button class="fair-rand-btn" @click="drawRandomBorderMatchup(false)"><Dices :size="14" /> 🎲 Random Trận Công Bằng ({{ factionCount }}P)</button>
+            <button class="fair-rand-btn" @click="drawRandomBorderMatchup(false)"><Dices :size="14" /> {{ t('cv.btnRandFair', { n: factionCount }) }}</button>
             <button @click="drawRandomBorderMatchup(true)"><Dices :size="14" /> 🎯 Random quanh {{ regionsByCode[selectedCodes[0]]?.short || 'Phe 1' }}</button>
-            <button @click="applyPreset(2, ['TU_LE', 'KINH_CHAU'])">⚔️ Tư Lệ vs Kinh Châu</button>
-            <button @click="applyPreset(4, ['TU_LE', 'KY_CHAU', 'KINH_CHAU', 'DU_CHAU'])">🔥 Trung Nguyên 4 Vùng</button>
+            <button @click="applyPreset(2, ['TU_LE', 'KINH_CHAU'])">{{ t('cv.preset1') }}</button>
+            <button @click="applyPreset(4, ['TU_LE', 'KY_CHAU', 'KINH_CHAU', 'DU_CHAU'])">{{ t('cv.preset2') }}</button>
           </div>
 
           <div v-if="empireFrontierSuggestion.targets.length" class="frontier-suggest-box">
             <small>
-              🎯 <b>Gợi ý vùng biên giới Đế chế {{ empireFrontierSuggestion.empireName }} có thể tiến đánh</b>
-              (tự phân tích <b>⚖️ Trận Công Bằng</b> hoặc <b>🔥 Khuyên đánh 1 cân 2 / 1 cân 3</b> nếu địch quá mạnh!):
+              🎯 <b>{{ t('cv.frontierHead', { name: empireFrontierSuggestion.empireName }) }}</b>
+              ({{ t('cv.frontierSub') }}):
             </small>
             <div class="frontier-chips">
               <button
@@ -1285,7 +1287,7 @@ onMounted(async () => {
               >
                 ⚔️ {{ tg.regionName }}
                 <small v-if="tg.defenderEmpireCode !== tg.regionCode">({{ tg.defenderEmpireName }})</small>
-                <small v-else-if="tg.isSplit">(🌗 Đang chia)</small>
+                <small v-else-if="tg.isSplit">({{ t('stm.splitTag') }})</small>
                 <em
                   v-if="tg.fairness"
                   class="fair-chip-tag"
@@ -1296,23 +1298,23 @@ onMounted(async () => {
           </div>
 
           <div class="selector-group">
-            <label>Số thế lực giao chiến (2–6 vùng):</label>
+            <label>{{ t('cv.numFactions') }}</label>
             <div class="btn-row">
               <button v-for="n in [2, 3, 4, 5, 6]" :key="n" :class="{ active: factionCount === n }" @click="factionCount = n">
-                <b>{{ n }} Vùng</b>
-                <small>{{ n === 2 ? 'Đôi Công' : n === 3 ? 'Tam Phân' : n === 4 ? 'Tứ Hùng' : n === 5 ? 'Ngũ Bá' : 'Lục Quốc' }}</small>
+                <b>{{ n }} {{ t('cv.regionsCap') }}</b>
+                <small>{{ t('cv.mode' + n) }}</small>
               </button>
             </div>
           </div>
 
           <div class="selector-group">
-            <label>Chọn từng vùng tham chiến (hoặc bấm trực tiếp trên bản đồ bên trái):</label>
+            <label>{{ t('cv.pickEach') }}</label>
             <div class="slot-selects">
               <div v-for="i in factionCount" :key="i" class="slot-select-item" :style="{ '--fc': FACTION_PALETTE[(i - 1) % FACTION_PALETTE.length] }">
                 <span>
                   Phe {{ i }}
                   <em v-if="slotTeams[i - 1] && slotTeams[i - 1] !== 'FFA'" class="team-mini-tag">
-                    {{ slotTeams[i - 1] === 'TEAM_1' ? '🔴 Đội 1' : slotTeams[i - 1] === 'TEAM_2' ? '🔵 Đội 2' : '🟢 Đội 3' }}
+                    {{ slotTeams[i - 1] === 'TEAM_1' ? t('cv.team1') : slotTeams[i - 1] === 'TEAM_2' ? t('cv.team2') : t('cv.team3') }}
                   </em>
                 </span>
                 <select :value="selectedCodes[i - 1]" @change="setSlotRegion(i - 1, $event.target.value)">
@@ -1322,37 +1324,37 @@ onMounted(async () => {
                     :value="r.code"
                     :disabled="i > 1 && selectedCodes[i - 1] !== r.code && !allowedRegionsForSlot(i - 1).has(r.code)"
                   >
-                    {{ (i > 1 && allowedRegionsForSlot(i - 1).has(r.code)) ? '⚔️ ' : (i > 1 && selectedCodes[i - 1] !== r.code ? '⛔ ' : '') }}{{ r.name }} ({{ (r.cities || []).length }} thành · ★{{ regionRecords[r.code]?.militaryScore || 0 }}){{ (i > 1 && selectedCodes[i - 1] !== r.code && !allowedRegionsForSlot(i - 1).has(r.code)) ? ' [Không giáp]' : '' }}
+                    {{ (i > 1 && allowedRegionsForSlot(i - 1).has(r.code)) ? '⚔️ ' : (i > 1 && selectedCodes[i - 1] !== r.code ? '⛔ ' : '') }}{{ r.name }} ({{ (r.cities || []).length }} {{ t('stm.citiesUnit') }} · ★{{ regionRecords[r.code]?.militaryScore || 0 }}){{ (i > 1 && selectedCodes[i - 1] !== r.code && !allowedRegionsForSlot(i - 1).has(r.code)) ? ' [' + t('cv.notAdjTag') + ']' : '' }}
                   </option>
                 </select>
               </div>
             </div>
             <div v-if="factionCount >= 3" class="balance-team-bar">
-              <button type="button" class="bal-btn gold" @click="applyAutoBalancedTeams(2)">⚖️ Chia 2 Team Cân Bằng</button>
-              <button v-if="factionCount >= 5" type="button" class="bal-btn gold" @click="applyAutoBalancedTeams(3)">⚖️ Chia 3 Team Cân Bằng</button>
-              <button type="button" class="bal-btn" @click="clearTeamsToFfa">⚔️ Đánh Tự Do</button>
+              <button type="button" class="bal-btn gold" @click="applyAutoBalancedTeams(2)">{{ t('cv.bal2') }}</button>
+              <button v-if="factionCount >= 5" type="button" class="bal-btn gold" @click="applyAutoBalancedTeams(3)">{{ t('cv.bal3') }}</button>
+              <button type="button" class="bal-btn" @click="clearTeamsToFfa">{{ t('cv.btnFfa') }}</button>
               <span v-if="teamBalancePreview" class="bal-summary">
-                <b v-for="t in teamBalancePreview" :key="t.teamId">
-                  {{ t.teamId === 'TEAM_1' ? '🔴Đ1' : t.teamId === 'TEAM_2' ? '🔵Đ2' : '🟢Đ3' }} ({{ t.pct }}%)
+                <b v-for="tm in teamBalancePreview" :key="tm.teamId">
+                  {{ tm.teamId === 'TEAM_1' ? t('cv.t1s') : tm.teamId === 'TEAM_2' ? t('cv.t2s') : t('cv.t3s') }} ({{ tm.pct }}%)
                 </b>
               </span>
             </div>
           </div>
 
           <div class="selector-group">
-            <label>Chế độ đấu:</label>
+            <label>{{ t('cv.playMode') }}</label>
             <div class="btn-row">
               <button :class="{ active: controlMode === 'PVP_2P' }" @click="controlMode = 'PVP_2P'">
                 <Users :size="15" /><b>2P + {{ Math.max(0, factionCount - 2) }} AI</b>
-                <small>2 người tùy chọn Phím/Chuột</small>
+                <small>{{ t('cv.pm2p') }}</small>
               </button>
               <button :class="{ active: controlMode === 'PVE_1P' }" @click="controlMode = 'PVE_1P'">
                 <Swords :size="15" /><b>1P vs {{ factionCount - 1 }} AI</b>
-                <small>Chọn Chuột hoặc Phím Trái/Phải</small>
+                <small>{{ t('cv.pm1p') }}</small>
               </button>
               <button :class="{ active: controlMode === 'AI_VS_AI' }" @click="controlMode = 'AI_VS_AI'">
-                <Bot :size="15" /><b>👁️ Quan Sát ({{ factionCount }} AI)</b>
-                <small>Không chơi · Thấy 100% không ẩn</small>
+                <Bot :size="15" /><b>{{ t('cv.pmObs', { n: factionCount }) }}</b>
+                <small>{{ t('cv.pmObsSub') }}</small>
               </button>
             </div>
           </div>
@@ -1360,8 +1362,8 @@ onMounted(async () => {
           <!-- CHỌN 3 KIỂU ĐIỀU KHIỂN (BÀN TRÁI / BÀN PHẢI / CHUỘT) & TÙY CHỈNH NÚT RIÊNG -->
           <div v-if="controlMode !== 'AI_VS_AI'" class="selector-group ctrl-quick-box">
             <div class="ctrl-quick-head">
-              <label>Kiểu điều khiển (3 bộ chuẩn + tự gán từng nút):</label>
-              <button class="tiny-cfg-btn" @click="showControlSetup = true"><Sliders :size="12" /> Tùy chỉnh từng nút</button>
+              <label>{{ t('cv.ctrlMode') }}</label>
+              <button class="tiny-cfg-btn" @click="showControlSetup = true"><Sliders :size="12" /> {{ t('cv.btnCustomize') }}</button>
             </div>
             <div class="ctrl-player-row">
               <span>🔴 P1:</span>
@@ -1372,7 +1374,7 @@ onMounted(async () => {
                   :class="{ active: controlProfiles.F1?.preset === p.id }"
                   @click="setQuickPreset('F1', p.id)"
                 >{{ p.short }}</button>
-                <span v-if="controlProfiles.F1?.preset === 'CUSTOM'" class="custom-tag">⚙️ Tùy chỉnh</span>
+                <span v-if="controlProfiles.F1?.preset === 'CUSTOM'" class="custom-tag">{{ t('cv.customTag') }}</span>
               </div>
             </div>
             <div v-if="controlMode === 'PVP_2P'" class="ctrl-player-row">
@@ -1384,7 +1386,7 @@ onMounted(async () => {
                   :class="{ active: controlProfiles.F2?.preset === p.id }"
                   @click="setQuickPreset('F2', p.id)"
                 >{{ p.short }}</button>
-                <span v-if="controlProfiles.F2?.preset === 'CUSTOM'" class="custom-tag">⚙️ Tùy chỉnh</span>
+                <span v-if="controlProfiles.F2?.preset === 'CUSTOM'" class="custom-tag">{{ t('cv.customTag') }}</span>
               </div>
             </div>
           </div>
@@ -1399,7 +1401,7 @@ onMounted(async () => {
           />
 
           <button class="button button-primary button-full start-btn" @click="startBattle">
-            <Swords :size="19" /> KHAI CHIẾN TOÀN MÀN HÌNH ({{ selectedParticipants.map((p) => p.short).join(' ⚔ ') }})
+            <Swords :size="19" /> {{ t('cv.btnStart') }} ({{ selectedParticipants.map((p) => p.short).join(' ⚔ ') }})
           </button>
         </article>
       </section>
@@ -1412,30 +1414,30 @@ onMounted(async () => {
               <i />
               <b>{{ p.regionName }}</b>
               <em class="ctrl-tag">{{ p.roleTag }}</em>
-              <select v-model="slotTeams[p.slotIdx]" class="team-select" title="Chọn Tổ đội / Đồng minh (cùng Đội sẽ viện binh cho nhau & thắng chung!)">
-                <option value="FFA">⚔️ Tự Do</option>
-                <option value="TEAM_1">🔴 Đội 1</option>
-                <option value="TEAM_2">🔵 Đội 2</option>
-                <option value="TEAM_3">🟢 Đội 3</option>
+              <select v-model="slotTeams[p.slotIdx]" class="team-select" :title="t('cv.teamSelTip')">
+                <option value="FFA">{{ t('cv.optFfa') }}</option>
+                <option value="TEAM_1">{{ t('cv.team1') }}</option>
+                <option value="TEAM_2">{{ t('cv.team2') }}</option>
+                <option value="TEAM_3">{{ t('cv.team3') }}</option>
               </select>
             </span>
-            <small>Thắng {{ p.record?.wins || 0 }} · Điểm QĐ: <b class="gold-num">★{{ p.legacy.score }}</b> · Dự bị: <b>+{{ p.record?.carryoverReserve || 0 }}</b></small>
+            <small>{{ t('cv.wins') }} {{ p.record?.wins || 0 }} · {{ t('cv.milScore') }}: <b class="gold-num">★{{ p.legacy.score }}</b> · {{ t('cv.reserve') }}: <b>+{{ p.record?.carryoverReserve || 0 }}</b></small>
           </header>
 
           <!-- BUFF LỊCH SỬ ĐANG HIỆU LỰC -->
           <div class="legacy-row">
-            <span class="legacy-lbl"><Award :size="13" /> Buff lịch sử vùng:</span>
+            <span class="legacy-lbl"><Award :size="13" /> {{ t('cv.legacyLbl') }}</span>
             <template v-if="p.legacy.active.length">
               <span v-for="m in p.legacy.active" :key="m.code" class="legacy-pill" :title="m.desc">{{ m.icon }} {{ m.name }} ({{ m.desc }})</span>
             </template>
-            <span v-else class="legacy-none">Chưa mở khóa (đạt {{ REGION_LEGACY_MILESTONES[0].minScore }}đ để mở {{ REGION_LEGACY_MILESTONES[0].icon }} {{ REGION_LEGACY_MILESTONES[0].name }})</span>
-            <small v-if="p.nextMilestone" class="next-ms">Mốc kế: {{ p.nextMilestone.icon }} {{ p.nextMilestone.minScore }}đ</small>
+            <span v-else class="legacy-none">{{ t('cv.legacyNone', { score: REGION_LEGACY_MILESTONES[0].minScore, icon: REGION_LEGACY_MILESTONES[0].icon, name: REGION_LEGACY_MILESTONES[0].name }) }}</span>
+            <small v-if="p.nextMilestone" class="next-ms">{{ t('cv.nextMs') }}: {{ p.nextMilestone.icon }} {{ p.nextMilestone.minScore }}{{ t('histExtra.ptsShort') }}</small>
           </div>
 
           <!-- DANH SÁCH THÀNH TRÌ THẬT SẼ RA TRẬN -->
           <div class="cities-preview">
             <span v-for="c in p.citiesPreview" :key="c.code || c.id" class="city-tag" :data-tier="c.tierInfo.tier">
-              {{ c.tierInfo.icon }} {{ c.ten }} <small>{{ c.tierInfo.defaultTroops }} quân · +{{ c.tierInfo.regenPerSec }}/s</small>
+              {{ c.tierInfo.icon }} {{ c.ten }} <small>{{ c.tierInfo.defaultTroops }} {{ t('cv.troops') }} · +{{ c.tierInfo.regenPerSec }}/s</small>
             </span>
           </div>
 
@@ -1444,7 +1446,7 @@ onMounted(async () => {
             <span v-for="g in p.record?.generals || []" :key="g.role" :data-status="g.status.toLowerCase()" :title="`${g.name}: ${GENERAL_GARRISON_BUFFS[g.role]?.summary}`">
               {{ bootstrap.generalsCatalog[g.role]?.badge }} {{ g.title }}
               <em class="h-row"><Heart v-for="n in 2" :key="n" :size="9" :class="{ lost: n > g.lives }" /></em>
-              <button v-if="g.status === 'BAT_SONG'" class="ransom-mini" @click="ransomGeneral(p.regionCode, g.role)">Chuộc 5</button>
+              <button v-if="g.status === 'BAT_SONG'" class="ransom-mini" @click="ransomGeneral(p.regionCode, g.role)">{{ t('cv.ransomBtn') }}</button>
             </span>
           </div>
         </article>
@@ -1453,8 +1455,8 @@ onMounted(async () => {
       <!-- LỊCH SỬ GIAO CHIẾN -->
       <section class="panel history-panel">
         <header>
-          <h3><History :size="17" /> Lịch Sử Giao Chiến &amp; Tích Lũy Điểm Quân Đội</h3>
-          <small>{{ matchHistory.length }} trận đã ghi nhận</small>
+          <h3><History :size="17" /> {{ t('cv.histTitle') }}</h3>
+          <small>{{ matchHistory.length }} {{ t('stm.battlesRecorded') }}</small>
         </header>
         <div v-if="matchHistory.length" class="history-list">
           <article v-for="h in matchHistory.slice(0, 10)" :key="h.id" class="history-item">
@@ -1466,7 +1468,7 @@ onMounted(async () => {
             <p v-if="h.unlocked?.length" class="unlock-line">✨ {{ h.unlocked.join(' · ') }}</p>
           </article>
         </div>
-        <p v-else class="empty-hist">Chưa có trận giao chiến nào. Hãy chọn vùng (ví dụ Tư Lệ vs Kinh Châu) và bấm Khai chiến để bắt đầu ghi điểm quân đội &amp; mở khóa Buff Lịch Sử cho vùng!</p>
+        <p v-else class="empty-hist">{{ t('cv.emptyHist') }}</p>
       </section>
     </template>
 
@@ -1491,42 +1493,42 @@ onMounted(async () => {
     <template v-else-if="stage === 'RESULT' && lastResult">
       <section class="panel result-card">
         <Crown :size="46" class="gold-crown" />
-        <span class="eyebrow">Chiến Dịch Hoàn Tất · {{ lastResult.totalCities }} Thành Trì · Thời gian {{ Math.floor(lastResult.elapsed / 60) }}p{{ lastResult.elapsed % 60 }}s</span>
-        <h2>{{ lastResult.winnerName }} Đại Thắng!</h2>
+        <span class="eyebrow">{{ t('cv.resEyebrow', { c: lastResult.totalCities, m: Math.floor(lastResult.elapsed / 60), s: lastResult.elapsed % 60 }) }}</span>
+        <h2>{{ t('cv.resVictory', { name: lastResult.winnerName }) }}</h2>
 
         <div v-if="campaignOutcome" class="campaign-outcome-box" :class="campaignOutcome.won ? 'win' : 'lose'">
           <template v-if="campaignOutcome.won">
-            <h3>🏆 Chinh Phục Thành Công: {{ campaignOutcome.stage.name }} ({{ '★'.repeat(campaignOutcome.stars) }}{{ '☆'.repeat(3 - campaignOutcome.stars) }})</h3>
+            <h3>{{ t('cv.campWin', { name: campaignOutcome.stage.name }) }} ({{ '★'.repeat(campaignOutcome.stars) }}{{ '☆'.repeat(3 - campaignOutcome.stars) }})</h3>
             <p>
-              Phần thưởng: <b>+{{ campaignOutcome.earnedGold.toLocaleString('vi-VN') }} vàng</b>
-              <span v-if="!campaignOutcome.isFirstClear"> (thưởng đánh lại ải)</span>
-              · Hiện có: <b>{{ campaignOutcome.totalGold.toLocaleString('vi-VN') }} vàng</b>.
+              {{ t('cv.reward') }} <b>+{{ campaignOutcome.earnedGold.toLocaleString() }} {{ t('cv.gold') }}</b>
+              <span v-if="!campaignOutcome.isFirstClear"> ({{ t('cv.replayBonus') }})</span>
+              · {{ t('cv.currentGold') }} <b>{{ campaignOutcome.totalGold.toLocaleString() }} {{ t('cv.gold') }}</b>.
             </p>
             <p v-if="campaignOutcome.isFirstClear && campaignOutcome.nextStage">
-              🔓 Đã mở khóa ải tiếp theo: <b>{{ campaignOutcome.nextStage.name }}</b>!
+              {{ t('cv.unlockedNext') }} <b>{{ campaignOutcome.nextStage.name }}</b>!
             </p>
             <p v-else-if="campaignOutcome.isFirstClear && !campaignOutcome.nextStage">
-              👑 Chúc mừng! Bạn đã hoàn thành toàn bộ 24 ải và nhất thống thiên hạ!
+              {{ t('cv.allCleared') }}
             </p>
           </template>
           <template v-else>
-            <h3>⚔️ Thất Thủ Tại {{ campaignOutcome.stage.name }}</h3>
+            <h3>{{ t('cv.campLose', { name: campaignOutcome.stage.name }) }}</h3>
             <p>
-              Quân địch quá mạnh hoặc tốc độ áp sát quá nhanh. Hãy quay lại bản đồ để
-              <b>nâng cấp thêm Lính &amp; Võ Tướng</b> trước khi tái chiến!
+              {{ t('cv.campLoseTip') }}
+              {{ t('cv.campLoseTip2') }}
             </p>
             <p v-if="campaignOutcome.canAffordAny" class="hint-gold">
-              💡 Bạn đang có <b>{{ campaignOutcome.totalGold.toLocaleString('vi-VN') }} vàng</b> — đủ để nâng cấp ngay!
+              {{ t('cv.canUpgradeTip', { gold: campaignOutcome.totalGold.toLocaleString() }) }}
             </p>
           </template>
         </div>
 
         <div v-if="matchSummaryStats" class="match-summary-card">
           <div class="ms-head">
-            <span class="eyebrow">Tổng Kết Trận Đấu &amp; Chấm Điểm Hiệu Suất</span>
+            <span class="eyebrow">{{ t('cv.sumEyebrow') }}</span>
             <div v-if="matchSummaryStats.newRecords?.length" class="record-badges">
               <span v-for="rec in matchSummaryStats.newRecords" :key="rec" class="record-pill">
-                ★ Kỷ lục mới: {{ rec }}!
+                {{ t('cv.newRecord', { rec }) }}
               </span>
             </div>
           </div>
@@ -1541,8 +1543,8 @@ onMounted(async () => {
                 {{ matchSummaryStats.performance.grade }}
               </div>
               <div class="grade-copy">
-                <b>{{ matchSummaryStats.performance.gradeTitle }}</b>
-                <small>{{ matchSummaryStats.performance.score }} điểm hiệu suất</small>
+                <b>{{ getGradeMeta(matchSummaryStats.performance.grade).title }}</b>
+                <small>{{ matchSummaryStats.performance.score }} {{ t('cv.perfPts') }}</small>
               </div>
             </div>
 
@@ -1564,19 +1566,19 @@ onMounted(async () => {
                         ? `+${matchSummaryStats.rankUpdate.starsDelta} ★`
                         : matchSummaryStats.rankUpdate.starsDelta < 0
                           ? `${matchSummaryStats.rankUpdate.starsDelta} ★`
-                          : '0 ★ (Bảo hộ)'
+                          : t('cv.protectedStar')
                     }}
                   </span>
-                  <span v-if="matchSummaryStats.rankUpdate.promoted" class="promo-tag">🎉 THĂNG BẬC!</span>
+                  <span v-if="matchSummaryStats.rankUpdate.promoted" class="promo-tag">{{ t('cv.promoted') }}</span>
                   <span v-if="matchSummaryStats.rankUpdate.bonusStarsFromPoints > 0" class="bonus-star-tag">
-                    +{{ matchSummaryStats.rankUpdate.bonusStarsFromPoints }}★ thưởng 1.000đ
+                    +{{ matchSummaryStats.rankUpdate.bonusStarsFromPoints }}★ {{ t('cv.bonus1k') }}
                   </span>
                 </div>
               </div>
 
               <div class="elite-bar-wrap">
                 <div class="eb-labels">
-                  <span>Điểm tinh anh: <b class="gain-txt">+{{ matchSummaryStats.rankUpdate.pointsDelta }}</b></span>
+                  <span>{{ t('cv.rankPts') }} <b class="gain-txt">+{{ matchSummaryStats.rankUpdate.pointsDelta }}</b></span>
                   <b>{{ matchSummaryStats.rankUpdate.rankPoints }} / {{ POINTS_PER_BONUS_STAR }}</b>
                 </div>
                 <div class="eb-track">
@@ -1589,45 +1591,45 @@ onMounted(async () => {
             </div>
           </div>
           <div class="ms-grid">
-            <div><span>Lính đã diệt</span><b>{{ matchSummaryStats.troopsKilled.toLocaleString('vi-VN') }}</b></div>
-            <div><span>Công thành diệt</span><b>{{ matchSummaryStats.siegeKilled.toLocaleString('vi-VN') }}</b></div>
-            <div><span>Thành hạ được</span><b>{{ matchSummaryStats.citiesCaptured }}</b></div>
-            <div><span>Quân tổn thất</span><b class="loss-num">{{ matchSummaryStats.troopsLost.toLocaleString('vi-VN') }}</b></div>
+            <div><span>{{ t('cv.mKills') }}</span><b>{{ matchSummaryStats.troopsKilled.toLocaleString('vi-VN') }}</b></div>
+            <div><span>{{ t('cv.mSiege') }}</span><b>{{ matchSummaryStats.siegeKilled.toLocaleString('vi-VN') }}</b></div>
+            <div><span>{{ t('cv.mCities') }}</span><b>{{ matchSummaryStats.citiesCaptured }}</b></div>
+            <div><span>{{ t('cv.mLost') }}</span><b class="loss-num">{{ matchSummaryStats.troopsLost.toLocaleString('vi-VN') }}</b></div>
           </div>
         </div>
 
         <div v-if="lastResult.newlyUnlocked?.length" class="unlocked-banner">
-          ✨ MỞ KHÓA BUFF LỊCH SỬ MỚI: {{ lastResult.newlyUnlocked.join(' · ') }}
+          {{ t('cv.newLegacy') }} {{ lastResult.newlyUnlocked.join(' · ') }}
         </div>
 
         <div class="res-grid">
           <article v-for="f in lastResult.factions" :key="f.id" :style="{ '--fc': f.color }">
-            <h4>{{ f.name }} <small v-if="f.won">👑 Toàn thắng</small><small v-else-if="f.surrendered">🏳️ Đầu hàng bảo toàn</small></h4>
-            <p>Hạ <b>{{ f.citiesCaptured }}</b> điểm · Dẹp <b>{{ f.banditsCleared || 0 }}</b> trại sơn tặc · Tiêu diệt <b>{{ f.enemyTroopsDefeated }}</b> địch · Đô Thành: <b>{{ f.bigCitiesHeld }}</b></p>
-            <p class="score-gain">⭐ Điểm Quân Đội vùng: <b>{{ f.prevScore }} → {{ f.nextScore }} (+{{ f.militaryScoreGain }}đ)</b></p>
-            <small>Quân tích dư trận sau: <b>+{{ f.nextReserve }} lính</b></small>
+            <h4>{{ f.name }} <small v-if="f.won">{{ t('cv.fWon') }}</small><small v-else-if="f.surrendered">{{ t('cv.fSurr') }}</small></h4>
+            <p>{{ t('cv.fCaptured') }} <b>{{ f.citiesCaptured }}</b> · {{ t('cv.fBandits') }} <b>{{ f.banditsCleared || 0 }}</b> · {{ t('cv.fDefeated') }} <b>{{ f.enemyTroopsDefeated }}</b> · {{ t('cv.fCapitals') }}: <b>{{ f.bigCitiesHeld }}</b></p>
+            <p class="score-gain">⭐ {{ t('cv.fScore') }} <b>{{ f.prevScore }} → {{ f.nextScore }} (+{{ f.militaryScoreGain }}{{ t('histExtra.ptsShort') }})</b></p>
+            <small>{{ t('cv.fReserve') }} <b>+{{ f.nextReserve }} {{ t('cv.troops') }}</b></small>
           </article>
         </div>
 
         <div class="res-actions">
           <template v-if="campaignOutcome">
             <button v-if="!campaignOutcome.won" class="button button-primary" @click="replayCampaignStage">
-              <RotateCcw :size="16" /> Chơi lại ải này
+              <RotateCcw :size="16" /> {{ t('cv.replayStage') }}
             </button>
             <button
               class="button"
               :class="campaignOutcome.won ? 'button-primary' : 'button-secondary'"
               @click="emit('open-lobby')"
             >
-              {{ campaignOutcome.won ? 'Quay lại Bản Đồ Chiến Dịch' : 'Về Bản Đồ & Nâng Cấp' }}
+              {{ campaignOutcome.won ? t('cv.backCamp') : t('cv.backUpgrade') }}
             </button>
             <button v-if="campaignOutcome.won" class="button button-secondary" @click="replayCampaignStage">
-              <RotateCcw :size="16" /> Đánh lại ải
+              <RotateCcw :size="16" /> {{ t('cv.retryStage') }}
             </button>
           </template>
           <template v-else>
-            <button class="button button-primary" @click="stage = 'LOBBY'">Về Bản Đồ 22 Vùng &amp; Đánh Trận Kế</button>
-            <button class="button button-secondary" @click="recordToChronicle"><ScrollText :size="16" /> Khắc vào Sử Ký Thế Giới</button>
+            <button class="button button-primary" @click="stage = 'LOBBY'">{{ t('cv.back22') }}</button>
+            <button class="button button-secondary" @click="recordToChronicle"><ScrollText :size="16" /> {{ t('cv.btnChronicle') }}</button>
           </template>
         </div>
       </section>

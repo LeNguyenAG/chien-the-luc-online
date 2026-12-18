@@ -44,6 +44,8 @@ function normalizeShares(rawShares = []) {
   return normalized;
 }
 
+import { tr } from '../i18n/runtime.js';
+
 export function createFreshSeason(seasonNumber = 1, hallOfFame = []) {
   const territories = {};
   for (const r of ARENA_REGIONS) {
@@ -69,7 +71,7 @@ export function createFreshSeason(seasonNumber = 1, hallOfFame = []) {
   }
   return {
     seasonNumber: Math.max(1, Number(seasonNumber) || 1),
-    seasonName: `Mùa ${Math.max(1, Number(seasonNumber) || 1)}`,
+    seasonName: tr('sr.seasonN', 'Season {n}', { n: Math.max(1, Number(seasonNumber) || 1) }),
     status: 'ACTIVE', // ACTIVE | UNIFIED
     startedAt: new Date().toISOString(),
     unifiedAt: null,
@@ -294,7 +296,7 @@ export function validateSeasonMatchup(season, regionCodes = []) {
         const n2 = REGION_BY_CODE[rCode]?.name || rCode;
         return {
           ok: false,
-          reason: `${n1} và ${n2} đều đang thuộc quyền kiểm soát trọn vẹn của Đế chế ${empName} trong Mùa này — không thể tự tuyên chiến với nhau!`,
+          reason: tr('sr.sameEmp', 'Same empire', { n1, n2, emp: empName }),
           resolved,
         };
       }
@@ -322,7 +324,7 @@ export function validateSeasonMatchup(season, regionCodes = []) {
       const badName = REGION_BY_CODE[isolated.regionCode]?.name || isolated.regionCode;
       return {
         ok: false,
-        reason: `⛔ Không giáp ranh! ${badName} không tiếp giáp biên giới với ${baseName} (hoặc mặt trận hiện tại) — chỉ được giao chiến giữa các vùng giáp biên!`,
+        reason: tr('sr.notAdj', 'Not adjacent', { bad: badName, base: baseName }),
         resolved,
       };
     }
@@ -597,8 +599,8 @@ export function applySeasonBattleResult(seasonInput, payload = {}) {
       outcome,
       winnerEmpireCode: primaryWinner?.empireCode || null,
       winnerName: winners.length > 1
-        ? `Liên Minh ${winners.map((w) => w.empireName).join(' + ')}`
-        : (primaryWinner?.empireName || 'Hòa'),
+        ? tr('sr.alliance', 'Alliance', { names: winners.map((w) => w.empireName).join(' + ') })
+        : (primaryWinner?.empireName || tr('sr.draw', 'Draw')),
       participants: participants.map((p) => ({
         empireCode: p.empireCode,
         empireName: p.empireName,
@@ -642,23 +644,23 @@ export function applySeasonBattleResult(seasonInput, payload = {}) {
 }
 
 function buildBattleSummaryText({ gameType, outcome, primaryWinner, winners, losers, changedRegions }) {
-  const gameLabel = gameType === 'ARENA' ? 'Rút Gỗ' : gameType === 'CHESS' ? 'Địa Kỳ' : 'Thao Lược Đài';
+  const gameLabel = gameType === 'ARENA' ? tr('sr.arena', 'Arena') : gameType === 'CHESS' ? tr('sr.chess', 'Geo Chess') : tr('sr.conquest', "Tactician's Spire");
   const changeDesc = changedRegions
     .map((c) => (c.isSplit
-      ? `${c.regionName} chia màu (${c.shares.map((s) => `${s.share}% ${s.empireShort || s.empireName}`).join(' / ')})`
-      : `${c.regionName} quy phục ${c.shares[0]?.empireName || ''}`))
+      ? tr('sr.split', 'split', { r: c.regionName, shares: c.shares.map((s) => `${s.share}% ${s.empireShort || s.empireName}`).join(' / ') })
+      : tr('sr.yielded', 'yielded', { r: c.regionName, e: c.shares[0]?.empireName || '' })))
     .join('; ');
   if (outcome === 'DRAW') {
-    return `[${gameLabel}] Bất phân thắng bại — ${changeDesc || 'chia đôi chiến tuyến'}.`;
+    return tr('sr.logDraw', 'Draw', { g: gameLabel, d: changeDesc || tr('sr.splitFront', 'frontline split') });
   }
   const winStr = winners.length > 1
-    ? `Liên minh ${winners.map((w) => w.empireName).join(' + ')}`
-    : (primaryWinner?.empireName || 'Phe thắng');
+    ? tr('sr.alliance', 'Alliance', { names: winners.map((w) => w.empireName).join(' + ') })
+    : (primaryWinner?.empireName || tr('sr.winner', 'Winner'));
   const loseStr = losers.map((l) => l.empireName).join(', ');
   if (outcome === 'SURRENDER') {
-    return `[${gameLabel}] ${loseStr} đầu hàng bảo toàn quân trước ${winStr} — ${changeDesc || 'nhượng nửa đất'}.`;
+    return tr('sr.logSurr', 'Surrendered', { g: gameLabel, l: loseStr, w: winStr, d: changeDesc || tr('sr.cedeHalf', 'ceded half') });
   }
-  return `[${gameLabel}] ${winStr} đánh bại ${loseStr || 'địch'} — ${changeDesc || 'giữ vững bờ cõi'}.`;
+  return tr('sr.logWin', 'Defeated', { g: gameLabel, w: winStr, l: loseStr || tr('sr.enemy', 'enemy'), d: changeDesc || tr('sr.heldBorder', 'borders held') });
 }
 
 export function startNextSeasonState(currentSeason) {

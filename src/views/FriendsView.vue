@@ -13,6 +13,7 @@ import {
 } from '@lucide/vue';
 import api, { apiError } from '../api/axios.js';
 import { t } from '../i18n/index.js';
+import { getRankTier } from '../data/rank.data.js';
 import { useAuthStore } from '../stores/auth.store.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
 import UserAvatar from '../components/UserAvatar.vue';
@@ -191,7 +192,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="fr-meta">
               <b>{{ u.displayName }} <em v-if="u.isBot" class="bot-tag">Bot</em></b>
-              <small>@{{ u.username }} · {{ u.rankName }} {{ u.rankStars }}★</small>
+              <small>@{{ u.username }} · {{ u.rankTier ? getRankTier(u.rankTier).name : u.rankName }} {{ u.rankStars }}★</small>
             </div>
           </div>
           <div class="fr-card-right">

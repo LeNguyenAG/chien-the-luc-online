@@ -6,6 +6,8 @@
  * 4. Gợi ý các vùng ĐỐI THỦ hợp lệ giáp biên giới thực tế của toàn Đế chế (VD: A chiếm B, D giáp B => gợi ý A đánh D!).
  */
 
+import { tr } from '../i18n/runtime.js';
+
 export function resolveControllingEmpireClient(season, regionCode, fallbackLocalRecords = null) {
   const terr = season?.territories?.[regionCode];
   if (terr?.dominantEmpireCode) return terr.dominantEmpireCode;
@@ -203,7 +205,7 @@ export function validateClientMatchup(season, regionCodes = [], regionsByCode = 
         const n2 = regionsByCode[rCode]?.name || rCode;
         return {
           ok: false,
-          reason: `⚠ Không hợp lệ: ${n1} và ${n2} đều thuộc Đế chế ${empName} trong Mùa này — không thể tự đánh nhau! Hãy chọn đối thủ thuộc đế chế khác.`,
+          reason: tr('sml.sameEmpire', 'Invalid: same empire', { n1, n2, emp: empName }),
         };
       }
       seenFullByEmpire.set(empCode, rCode);
@@ -229,7 +231,7 @@ export function validateClientMatchup(season, regionCodes = [], regionsByCode = 
       const badName = regionsByCode[validCodes[badIdx]]?.name || validCodes[badIdx];
       return {
         ok: false,
-        reason: `⛔ Không giáp ranh! ${badName} không tiếp giáp biên giới với ${baseName} (hoặc mặt trận hiện tại) — không thể đánh vượt biên xa! Hãy chọn các vùng giáp biên 🎯.`,
+        reason: tr('sml.notAdj', 'Not adjacent', { bad: badName, base: baseName }),
       };
     }
   }
@@ -602,8 +604,8 @@ export function evaluateTargetFairness(season, selfRegionCode, targetRegionCode,
     const helpers = pickCoalitionHelpers(season, targetRegionCode, [selfRegionCode], 2, regionsByCode, fallbackLocalRecords);
     return {
       tier: 'BOSS_1V3',
-      shortBadge: '👑 Nên 1 cân 3',
-      fullLabel: `👑 ${targetStat.empireName} là Bá Chủ (${targetStat.weightedRegions} vùng · ${targetStat.totalCities} thành) — Khuyên liên minh 1 cân 3!`,
+      shortBadge: tr('sml.rec1v3', '👑 Recommend 1v3'),
+      fullLabel: tr('sml.rec1v3Full', 'Recommend 1v3', { name: targetStat.empireName, r: targetStat.weightedRegions, c: targetStat.totalCities }),
       color: '#ff6b52',
       ratio: Math.round(ratio * 100) / 100,
       recommendedMode: '1V3_COALITION',
@@ -617,8 +619,8 @@ export function evaluateTargetFairness(season, selfRegionCode, targetRegionCode,
     const helpers = pickCoalitionHelpers(season, targetRegionCode, [selfRegionCode], 1, regionsByCode, fallbackLocalRecords);
     return {
       tier: 'STRONG_1V2',
-      shortBadge: '🔥 Nên 1 cân 2',
-      fullLabel: `🔥 ${targetStat.empireName} mạnh hơn hẳn (${targetStat.weightedRegions} vùng · ${targetStat.totalCities} thành) — Khuyên kéo đồng minh đánh 1 cân 2!`,
+      shortBadge: tr('sml.rec1v2', '🔥 Recommend 1v2'),
+      fullLabel: tr('sml.rec1v2Full', 'Recommend 1v2', { name: targetStat.empireName, r: targetStat.weightedRegions, c: targetStat.totalCities }),
       color: '#ffad42',
       ratio: Math.round(ratio * 100) / 100,
       recommendedMode: '1V2_COALITION',
@@ -632,8 +634,8 @@ export function evaluateTargetFairness(season, selfRegionCode, targetRegionCode,
     const helpers = pickCoalitionHelpers(season, selfRegionCode, [targetRegionCode], 2, regionsByCode, fallbackLocalRecords);
     return {
       tier: 'SELF_BOSS_1V3',
-      shortBadge: '👑 Chấp 1 cân 3',
-      fullLabel: `👑 Phe ta (${selfStat.empireName}) quá áp đảo — Nên chấp đánh 1 cân 3 cho kịch tính!`,
+      shortBadge: tr('sml.give1v3', '👑 Offer 1v3'),
+      fullLabel: tr('sml.give1v3Full', 'Offer 1v3', { name: selfStat.empireName }),
       color: '#c084fc',
       ratio: Math.round(ratio * 100) / 100,
       recommendedMode: 'SELF_1V3',
@@ -647,8 +649,8 @@ export function evaluateTargetFairness(season, selfRegionCode, targetRegionCode,
     const helpers = pickCoalitionHelpers(season, selfRegionCode, [targetRegionCode], 1, regionsByCode, fallbackLocalRecords);
     return {
       tier: 'SELF_STRONG_1V2',
-      shortBadge: '⚡ Chấp 1 cân 2',
-      fullLabel: `⚡ Phe ta (${selfStat.empireName}) nhỉnh hơn rõ — Có thể chấp đánh 1 cân 2!`,
+      shortBadge: tr('sml.give1v2', '⚡ Offer 1v2'),
+      fullLabel: tr('sml.give1v2Full', 'Offer 1v2', { name: selfStat.empireName }),
       color: '#60a5fa',
       ratio: Math.round(ratio * 100) / 100,
       recommendedMode: 'SELF_1V2',
@@ -660,8 +662,8 @@ export function evaluateTargetFairness(season, selfRegionCode, targetRegionCode,
   }
   return {
     tier: 'FAIR',
-    shortBadge: '⚖️ Công bằng',
-    fullLabel: `⚖️ Trận Công Bằng (1v1) — Thực lực ${selfStat.empireName} và ${targetStat.empireName} ngang cơ!`,
+    shortBadge: tr('sml.fair', '⚖️ Fair'),
+    fullLabel: tr('sml.fairFull', 'Fair 1v1', { a: selfStat.empireName, b: targetStat.empireName }),
     color: '#5ee88b',
     ratio: Math.round(ratio * 100) / 100,
     recommendedMode: 'FAIR_1V1',
@@ -673,9 +675,9 @@ export function evaluateTargetFairness(season, selfRegionCode, targetRegionCode,
 }
 
 const TEAM_DISPLAY = {
-  TEAM_1: { label: '🔴 Liên Minh Đội 1', color: '#e5484d' },
-  TEAM_2: { label: '🔵 Liên Minh Đội 2', color: '#3b82f6' },
-  TEAM_3: { label: '🟢 Liên Minh Đội 3', color: '#22c55e' },
+  TEAM_1: { get label() { return tr('sml.t1', '🔴 Team 1'); }, color: '#e5484d' },
+  TEAM_2: { get label() { return tr('sml.t2', '🔵 Team 2'); }, color: '#3b82f6' },
+  TEAM_3: { get label() { return tr('sml.t3', '🟢 Team 3'); }, color: '#22c55e' },
 };
 
 /**
@@ -772,14 +774,14 @@ export function buildPreBattleTerritoryReport(season, participants = [], regions
   const ratio = strongest.totalPower / Math.max(1, weakest.totalPower);
 
   let status = 'FAIR';
-  let badge = '⚖️ Trận Công Bằng';
-  let headline = `⚖️ Kèo Đấu Công Bằng · Độ cân sức ${balanceScore}%`;
-  let adviceText = 'Lãnh thổ và số thành trì các bên tương đương nhau — trận đấu sẽ phân thắng bại bằng chiến thuật hành quân, mai phục và hậu cần!';
+  let badge = tr('sml.vFair', '⚖️ Fair Match');
+  let headline = tr('sml.vFairHead', 'Balanced', { score: balanceScore });
+  let adviceText = tr('sml.vFairAdv', 'Evenly matched');
   let coalitionSuggestion = null;
 
   if (ratio >= 1.95) {
     status = 'BOSS_1V3';
-    badge = '👑 Khuyên 1 cân 3';
+    badge = tr('sml.v1v3', '👑 Suggest 1v3');
     const bossMember = strongest.members[0];
     const currentCodes = valid.map((v) => v.regionCode);
     const needExtra = Math.max(0, 4 - currentCodes.length);
@@ -788,18 +790,18 @@ export function buildPreBattleTerritoryReport(season, participants = [], regions
       : [];
     const coalitionRegions = [...currentCodes, ...helpers.map((h) => h.regionCode)].slice(0, 4);
     const teamAssignments = coalitionRegions.map((rc) => (rc === bossMember.regionCode ? 'TEAM_1' : 'TEAM_2'));
-    headline = `👑 ${strongest.shortLabel} quá áp đảo (${strongest.totalRegions} vùng · ${strongest.totalCities} thành) — Khuyên đánh 1 cân 3!`;
-    adviceText = `${strongest.shortLabel} đang mạnh gấp ${ratio.toFixed(1)}× so với ${weakest.shortLabel}. Khuyên ghép 3 thế lực thành Liên Minh chống lại Bá Chủ để kèo cân bằng và gay cấn!`;
+    headline = tr('sml.v1v3Head', 'Suggest 1v3', { name: strongest.shortLabel, r: strongest.totalRegions, c: strongest.totalCities });
+    adviceText = tr('sml.v1v3Adv', 'Form 1v3 coalition', { s: strongest.shortLabel, ratio: ratio.toFixed(1), w: weakest.shortLabel });
     coalitionSuggestion = {
       type: '1V3',
-      buttonLabel: `👑 Lập Kèo 1 cân 3 (Chống ${bossMember.empireName})`,
+      buttonLabel: tr('sml.v1v3Btn', 'Form 1v3', { boss: bossMember.empireName }),
       bossRegionCode: bossMember.regionCode,
       regionCodes: coalitionRegions,
       teamAssignments,
     };
   } else if (ratio >= 1.36) {
     status = 'STRONG_1V2';
-    badge = '🔥 Khuyên 1 cân 2';
+    badge = tr('sml.v1v2', '🔥 Suggest 1v2');
     const bossMember = strongest.members[0];
     const currentCodes = valid.map((v) => v.regionCode);
     const needExtra = Math.max(0, 3 - currentCodes.length);
@@ -808,20 +810,20 @@ export function buildPreBattleTerritoryReport(season, participants = [], regions
       : [];
     const coalitionRegions = [...currentCodes, ...helpers.map((h) => h.regionCode)].slice(0, Math.max(3, currentCodes.length));
     const teamAssignments = coalitionRegions.map((rc) => (rc === bossMember.regionCode ? 'TEAM_1' : 'TEAM_2'));
-    headline = `🔥 ${strongest.shortLabel} áp đảo (+${Math.round((ratio - 1) * 100)}% thực lực) — Khuyên đánh 1 cân 2!`;
-    adviceText = `${strongest.shortLabel} nắm ${strongest.totalRegions} vùng (${strongest.totalCities} thành) vượt trội ${weakest.shortLabel} (${weakest.totalRegions} vùng · ${weakest.totalCities} thành). Nên ghép 2 phe thành Đồng Minh đánh hội đồng 1 cân 2 (hoặc bấm Chia Team Đều)!`;
+    headline = tr('sml.v1v2Head', 'Suggest 1v2', { name: strongest.shortLabel, pct: Math.round((ratio - 1) * 100) });
+    adviceText = tr('sml.v1v2Adv', 'Form 1v2 coalition', { s: strongest.shortLabel, sr: strongest.totalRegions, sc: strongest.totalCities, w: weakest.shortLabel, wr: weakest.totalRegions, wc: weakest.totalCities });
     coalitionSuggestion = {
       type: '1V2',
-      buttonLabel: `🤝 Lập Kèo 1 cân 2 (Chống ${bossMember.empireName})`,
+      buttonLabel: tr('sml.v1v2Btn', 'Form 1v2', { boss: bossMember.empireName }),
       bossRegionCode: bossMember.regionCode,
       regionCodes: coalitionRegions,
       teamAssignments,
     };
   } else if (ratio >= 1.18) {
     status = 'SLIGHT_EDGE';
-    badge = '⚔️ Kèo Khá Cân';
-    headline = `⚔️ Kèo Đấu Khá Cân (${balanceScore}%) · ${strongest.shortLabel} nhỉnh nhẹ`;
-    adviceText = `Chênh lệch nhỏ (${strongest.totalCities} vs ${weakest.totalCities} thành) — hệ thống sẽ tự bù nhẹ quân khởi điểm để đôi bên so tài sòng phẳng!`;
+    badge = tr('sml.vClose', '⚔️ Close Match');
+    headline = tr('sml.vCloseHead', 'Close match', { score: balanceScore, name: strongest.shortLabel });
+    adviceText = tr('sml.vCloseAdv', 'Small gap', { sc: strongest.totalCities, wc: weakest.totalCities });
   }
 
   return {

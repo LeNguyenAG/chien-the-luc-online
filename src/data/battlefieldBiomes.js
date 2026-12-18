@@ -1,7 +1,9 @@
+import { tr } from '../i18n/runtime.js';
+
 export const BATTLEFIELD_BIOMES = Object.freeze({
   TRUNG_NGUYEN: {
     code: 'TRUNG_NGUYEN',
-    name: 'Trung Nguyên Bình Nguyên',
+    get name() { return tr('data.biome.TRUNG_NGUYEN.name', "Central Plains"); },
     icon: '🌾',
     regions: ['TU_LE', 'DU_CHAU', 'DUYEN_CHAU', 'KY_CHAU', 'THANH_CHAU', 'TU_CHAU'],
     palette: {
@@ -21,11 +23,11 @@ export const BATTLEFIELD_BIOMES = Object.freeze({
     weather: 'CLEAR',
     treeMix: { pine: 0.25, broad: 0.55, autumn: 0.2 },
     modifiers: { marchSpeedPct: 0.1, buildCostMult: 0.85, defensePct: 0, attackPct: 0, regenPct: 0.05 },
-    summary: 'Đồng bằng phì nhiêu: +10% tốc hành quân, +5% hồi quân, chi phí Mở Đường/Lập Trại giảm 15%!',
+    get summary() { return tr('data.biome.TRUNG_NGUYEN.summary', "Fertile plains: +10% march speed, +5% regen, -15% Road & Camp build cost!"); },
   },
   GIANG_NAM: {
     code: 'GIANG_NAM',
-    name: 'Giang Nam Thủy Vực',
+    get name() { return tr('data.biome.GIANG_NAM.name', "Jiangnan Waterways"); },
     icon: '🌊',
     regions: ['KINH_CHAU', 'DUONG_CHAU', 'GIAO_CHAU'],
     palette: {
@@ -45,11 +47,11 @@ export const BATTLEFIELD_BIOMES = Object.freeze({
     weather: 'MIST',
     treeMix: { pine: 0.15, broad: 0.75, autumn: 0.1 },
     modifiers: { marchSpeedPct: -0.06, buildCostMult: 0.95, defensePct: 0.05, attackPct: 0, regenPct: 0.15 },
-    summary: 'Sông hồ trù phú: +15% hồi quân/lương thủy vận, +5% thủ bờ sông; Bắc Cầu/Mở Đường tạo lợi thế bọc hậu!',
+    get summary() { return tr('data.biome.GIANG_NAM.summary', "Rich rivers & lakes: +15% regen/river supply, +5% riverbank defense; build roads & bridges to flank!"); },
   },
   BA_THUC: {
     code: 'BA_THUC',
-    name: 'Ba Thục Hiểm Sơn',
+    get name() { return tr('data.biome.BA_THUC.name', "Bashu Highlands"); },
     icon: '⛰️',
     regions: ['ICH_CHAU', 'TINH_CHAU'],
     palette: {
@@ -69,11 +71,11 @@ export const BATTLEFIELD_BIOMES = Object.freeze({
     weather: 'MIST',
     treeMix: { pine: 0.72, broad: 0.2, autumn: 0.08 },
     modifiers: { marchSpeedPct: -0.05, buildCostMult: 1.0, defensePct: 0.15, attackPct: 0, regenPct: 0 },
-    summary: 'Núi non hiểm trở: +15% phòng thủ thành trì & Doanh Trại Tạm; Mở Sạn Đạo xuyên núi đánh úp cực hiểm!',
+    get summary() { return tr('data.biome.BA_THUC.summary', "Rugged peaks: +15% city & Temp Camp defense; carve mountain trails for deadly ambushes!"); },
   },
   THAO_NGUYEN: {
     code: 'THAO_NGUYEN',
-    name: 'Tây Bắc Sa Mạc & Thảo Nguyên',
+    get name() { return tr('data.biome.THAO_NGUYEN.name', "Northwest Steppe & Desert"); },
     icon: '🏜️',
     regions: ['LUONG_CHAU', 'TAY_VUC', 'KHUONG', 'HUNG_NO', 'TIEN_TI', 'O_HOAN'],
     palette: {
@@ -93,11 +95,11 @@ export const BATTLEFIELD_BIOMES = Object.freeze({
     weather: 'DUST',
     treeMix: { pine: 0.2, broad: 0.35, autumn: 0.45 },
     modifiers: { marchSpeedPct: 0.18, buildCostMult: 1.0, defensePct: -0.05, attackPct: 0.08, regenPct: 0 },
-    summary: 'Đất Kỵ Mã thoáng rộng: +18% tốc hành quân & +8% sức công; lập Doanh Trại ốc đảo giữ tuyến tiếp tế!',
+    get summary() { return tr('data.biome.THAO_NGUYEN.summary', "Open cavalry country: +18% march speed & +8% attack; build oasis camps to hold supply lines!"); },
   },
   BAC_CUONG: {
     code: 'BAC_CUONG',
-    name: 'Bắc Cương Tuyết Lĩnh',
+    get name() { return tr('data.biome.BAC_CUONG.name', "Northern Snowfields"); },
     icon: '❄️',
     regions: ['U_CHAU', 'CAO_CAU_LY'],
     palette: {
@@ -117,11 +119,11 @@ export const BATTLEFIELD_BIOMES = Object.freeze({
     weather: 'SNOW',
     treeMix: { pine: 0.88, broad: 0.12, autumn: 0 },
     modifiers: { marchSpeedPct: -0.08, buildCostMult: 1.0, defensePct: 0.12, attackPct: 0, regenPct: 0.04 },
-    summary: 'Tuyết phủ hàn địa: +12% phòng thủ công sự, hành quân chậm -8%; Doanh Trại lửa trại giữ ấm hồi quân tiền tuyến!',
+    get summary() { return tr('data.biome.BAC_CUONG.summary', "Frozen frontier: +12% fortification defense, -8% march speed; warm campfire camps sustain frontline regen!"); },
   },
   RUNG_RAM: {
     code: 'RUNG_RAM',
-    name: 'Nam Man Rừng Rậm',
+    get name() { return tr('data.biome.RUNG_RAM.name', "Nanman Jungle"); },
     icon: '🌿',
     regions: ['NAM_MAN', 'SON_VIET', 'LAM_AP'],
     palette: {
@@ -141,7 +143,7 @@ export const BATTLEFIELD_BIOMES = Object.freeze({
     weather: 'FIREFLY',
     treeMix: { pine: 0.18, broad: 0.72, autumn: 0.1 },
     modifiers: { marchSpeedPct: -0.04, buildCostMult: 0.9, defensePct: 0.06, attackPct: 0.12, regenPct: 0 },
-    summary: 'Rừng rậm nhiệt đới: +12% sức công phục kích, +6% thủ rừng sâu; Mở Mật Đạo xuyên rừng giảm 10% chi phí!',
+    get summary() { return tr('data.biome.RUNG_RAM.summary', "Tropical jungle: +12% ambush attack, +6% jungle defense; cut secret trails at -10% cost!"); },
   },
 });
 
@@ -210,20 +212,20 @@ export function computeCannonBuildCost(biome, baseCost = ENGINEERING_RULES.CONQU
 
 export function canBuildAmbushCannon({ fromNode, toNode, factionId, adjacency, existingCannons = 0, existingCannonOnEdge = false, biome }) {
   if (!fromNode || fromNode.ownerId !== factionId) {
-    return { ok: false, reason: 'Hãy chọn thành phe mình để triển khai Pháo Mai Phục dọc đường!' };
+    return { ok: false, reason: tr('data.eng.cannonOwn', 'Select an allied city to deploy an Ambush Cannon along the road!') };
   }
   if (!toNode || fromNode.code === toNode.code || !adjacency?.get(fromNode.code)?.has(toNode.code)) {
-    return { ok: false, reason: 'Phải chọn 1 tuyến quan đạo nối liền thành nguồn để đặt Pháo Mai Phục!' };
+    return { ok: false, reason: tr('data.eng.cannonRoad', 'Choose a road connected to the source city to place an Ambush Cannon!') };
   }
   if (existingCannonOnEdge) {
-    return { ok: false, reason: 'Tuyến đường này đã có ụ Pháo Mai Phục của phe bạn!' };
+    return { ok: false, reason: tr('data.eng.cannonExists', 'This road already has an allied Ambush Cannon!') };
   }
   if (existingCannons >= ENGINEERING_RULES.CONQUEST.MAX_AMBUSH_CANNONS_PER_FACTION) {
-    return { ok: false, reason: `Mỗi thế lực tối đa ${ENGINEERING_RULES.CONQUEST.MAX_AMBUSH_CANNONS_PER_FACTION} ụ Pháo Mai Phục cùng lúc!` };
+    return { ok: false, reason: tr('data.eng.cannonMax', 'Maximum {max} Ambush Cannons active per faction!', { max: ENGINEERING_RULES.CONQUEST.MAX_AMBUSH_CANNONS_PER_FACTION }) };
   }
   const cost = computeCannonBuildCost(biome);
   if (Math.floor(fromNode.troops) < Math.max(cost + 5, ENGINEERING_RULES.CONQUEST.CANNON_MIN_SOURCE_TROOPS)) {
-    return { ok: false, reason: `Cần ít nhất ${Math.max(cost + 5, ENGINEERING_RULES.CONQUEST.CANNON_MIN_SOURCE_TROOPS)} lính tại thành để đặt Pháo Mai Phục (tốn ${cost} lính)!` };
+    return { ok: false, reason: tr('data.eng.cannonMin', 'Need at least {min} troops in the city to deploy an Ambush Cannon (costs {cost} troops)!', { min: Math.max(cost + 5, ENGINEERING_RULES.CONQUEST.CANNON_MIN_SOURCE_TROOPS), cost }) };
   }
   return {
     ok: true,
@@ -238,31 +240,31 @@ export function canBuildAmbushCannon({ fromNode, toNode, factionId, adjacency, e
 }
 
 export function canBuildCustomRoad({ fromNode, toNode, factionId, adjacency, existingCustomRoads = 0, biome }) {
-  if (!fromNode || !toNode || fromNode.code === toNode.code) return { ok: false, reason: 'Chọn 2 địa điểm khác nhau để mở đường!' };
-  if (fromNode.ownerId !== factionId) return { ok: false, reason: 'Thành xuất phát công binh phải thuộc thế lực mình!' };
-  if (adjacency?.get(fromNode.code)?.has(toNode.code)) return { ok: false, reason: 'Hai điểm này đã có quan đạo nối liền!' };
+  if (!fromNode || !toNode || fromNode.code === toNode.code) return { ok: false, reason: tr('data.eng.roadDiff', 'Select 2 different locations to build a road!') };
+  if (fromNode.ownerId !== factionId) return { ok: false, reason: tr('data.eng.roadOwn', 'Engineers must depart from an allied city!') };
+  if (adjacency?.get(fromNode.code)?.has(toNode.code)) return { ok: false, reason: tr('data.eng.roadExists', 'These two points are already connected by a road!') };
   if (existingCustomRoads >= ENGINEERING_RULES.CONQUEST.MAX_CUSTOM_ROADS_PER_FACTION) {
-    return { ok: false, reason: `Tối đa ${ENGINEERING_RULES.CONQUEST.MAX_CUSTOM_ROADS_PER_FACTION} tuyến đường tự mở mỗi thế lực!` };
+    return { ok: false, reason: tr('data.eng.roadMax', 'Maximum {max} custom roads per faction!', { max: ENGINEERING_RULES.CONQUEST.MAX_CUSTOM_ROADS_PER_FACTION }) };
   }
   const dist = Math.hypot(toNode.x - fromNode.x, toNode.y - fromNode.y);
   if (dist > ENGINEERING_RULES.CONQUEST.ROAD_MAX_DISTANCE) {
-    return { ok: false, reason: 'Khoảng cách quá xa để công binh mở đường trực tiếp!' };
+    return { ok: false, reason: tr('data.eng.roadFar', 'Distance is too far for engineers to build a direct road!') };
   }
   const cost = computeRoadBuildCost(biome);
   if (Math.floor(fromNode.troops) <= cost + 2) {
-    return { ok: false, reason: `Cần hơn ${cost + 2} lính tại thành nguồn để cử ${cost} công binh mở đường!` };
+    return { ok: false, reason: tr('data.eng.roadMin', 'Need more than {min} troops in the source city to send {cost} engineers!', { min: cost + 2, cost }) };
   }
   return { ok: true, cost, dist, buildTime: ENGINEERING_RULES.CONQUEST.ROAD_BUILD_TIME };
 }
 
 export function canBuildTempCamp({ sourceNode, factionId, existingTempCamps = 0, biome }) {
-  if (!sourceNode || sourceNode.ownerId !== factionId) return { ok: false, reason: 'Hãy chọn thành thuộc phe mình để lập Doanh Trại Tạm!' };
+  if (!sourceNode || sourceNode.ownerId !== factionId) return { ok: false, reason: tr('data.eng.campOwn', 'Select an allied city to establish a Temporary Camp!') };
   if (existingTempCamps >= ENGINEERING_RULES.CONQUEST.MAX_TEMP_CAMPS_PER_FACTION) {
-    return { ok: false, reason: `Mỗi thế lực tối đa ${ENGINEERING_RULES.CONQUEST.MAX_TEMP_CAMPS_PER_FACTION} Doanh Trại Tạm cùng lúc!` };
+    return { ok: false, reason: tr('data.eng.campMax', 'Maximum {max} Temporary Camps active per faction!', { max: ENGINEERING_RULES.CONQUEST.MAX_TEMP_CAMPS_PER_FACTION }) };
   }
   const cost = computeCampBuildCost(biome);
   if (Math.floor(sourceNode.troops) < Math.max(cost + 6, ENGINEERING_RULES.CONQUEST.CAMP_MIN_SOURCE_TROOPS)) {
-    return { ok: false, reason: `Cần ít nhất ${Math.max(cost + 6, ENGINEERING_RULES.CONQUEST.CAMP_MIN_SOURCE_TROOPS)} lính tại thành để lập Doanh Trại Tạm (tốn ${cost} lính)!` };
+    return { ok: false, reason: tr('data.eng.campMin', 'Need at least {min} troops in the city to build a Temporary Camp (costs {cost} troops)!', { min: Math.max(cost + 6, ENGINEERING_RULES.CONQUEST.CAMP_MIN_SOURCE_TROOPS), cost }) };
   }
   return { ok: true, cost, initialTroops: ENGINEERING_RULES.CONQUEST.CAMP_INITIAL_TROOPS, duration: ENGINEERING_RULES.CONQUEST.CAMP_DURATION_SEC };
 }

@@ -11,6 +11,8 @@
  * - aiExp khớp với `evaluateAiExperience()` trong `src/data/arenaEngine.js` (0-1, 2-4, 5-8, >=9).
  */
 
+import { tr } from '../i18n/runtime.js';
+
 export const CAMPAIGN_START_TERRITORY = 'NAM_MAN';
 
 export const CAMPAIGN_ECONOMY = Object.freeze({
@@ -20,8 +22,8 @@ export const CAMPAIGN_ECONOMY = Object.freeze({
   troopUpgrades: Object.freeze({
     attack: Object.freeze({
       key: 'attack',
-      name: 'Cường Hóa Binh Khí',
-      description: '+4% sức công khi xung trận và công thành mỗi cấp.',
+      get name() { return tr('data.campaign.econ.attackName', "Weapon Forging"); },
+      get description() { return tr('data.campaign.econ.attackDesc', "+4% attack in field battles and sieges per level."); },
       baseCost: 80,
       growth: 1.35,
       bonusPerLevel: 0.04,
@@ -29,8 +31,8 @@ export const CAMPAIGN_ECONOMY = Object.freeze({
     }),
     defense: Object.freeze({
       key: 'defense',
-      name: 'Rèn Giáp & Khiên',
-      description: '+4% phòng thủ thành trì và giảm thương vong mỗi cấp.',
+      get name() { return tr('data.campaign.econ.defenseName', "Armor & Shields"); },
+      get description() { return tr('data.campaign.econ.defenseDesc', "+4% fortress defense and lower casualties per level."); },
       baseCost: 80,
       growth: 1.35,
       bonusPerLevel: 0.04,
@@ -38,8 +40,8 @@ export const CAMPAIGN_ECONOMY = Object.freeze({
     }),
     regen: Object.freeze({
       key: 'regen',
-      name: 'Quân Lương & Chiêu Mộ',
-      description: '+5% tốc độ hồi quân mỗi giây và +3 lính dự bị mỗi cấp.',
+      get name() { return tr('data.campaign.econ.regenName', "Provisions & Levy"); },
+      get description() { return tr('data.campaign.econ.regenDesc', "+5% troop regen per second and +3 reserve troops per level."); },
       baseCost: 80,
       growth: 1.35,
       bonusPerLevel: 0.05,
@@ -48,8 +50,8 @@ export const CAMPAIGN_ECONOMY = Object.freeze({
     }),
   }),
   generalUpgrade: Object.freeze({
-    name: 'Huấn Luyện Võ Tướng',
-    description: '+5% hiệu lực buff tướng trú đóng & +10% tốc độ hồi phục sau trận mỗi cấp.',
+    get name() { return tr('data.campaign.econ.genName', "General Drilling"); },
+    get description() { return tr('data.campaign.econ.genDesc', "+5% garrison general buff & +10% post-battle recovery speed per level."); },
     baseCost: 100,
     growth: 1.34,
     buffPerLevel: 0.05,
@@ -113,10 +115,9 @@ export const CAMPAIGN_CHAPTERS = Object.freeze([
   {
     id: 'CH1',
     number: 1,
-    name: 'Chương 1: Bình Định Nam Man',
-    subtitle: 'Rừng rậm nhiệt đới · Làm quen cơ chế',
-    description:
-      'Thu phục các bộ lạc rời rạc nơi rừng sâu Nam Man, nắm vững điều binh, mở mật đạo và chiếm giữ Trọng Trấn.',
+    get name() { return tr('data.campaign.ch.CH1.name', "Chapter 1: Pacifying Nanman"); },
+    get subtitle() { return tr('data.campaign.ch.CH1.subtitle', "Tropical jungle · Learn the basics"); },
+    get description() { return tr('data.campaign.ch.CH1.description', "Subdue the scattered tribes deep in the Nanman jungle, mastering marches, secret trails, and capturing strongholds."); },
     primaryBiome: 'RUNG_RAM',
     recommendedTroopLevel: 1,
     recommendedGeneralLevel: 1,
@@ -125,10 +126,9 @@ export const CAMPAIGN_CHAPTERS = Object.freeze([
   {
     id: 'CH2',
     number: 2,
-    name: 'Chương 2: Mở Cõi Tây Nam',
-    subtitle: 'Giao Chỉ · Ba Thục · Tây Khương · Tây Vực',
-    description:
-      'Vượt dãy núi hiểm trở và rừng rậm phương nam để lập căn cứ địa vững chắc; địch bắt đầu biết co cụm phòng thủ và phối hợp hai mũi.',
+    get name() { return tr('data.campaign.ch.CH2.name', "Chapter 2: Southwest Expansion"); },
+    get subtitle() { return tr('data.campaign.ch.CH2.subtitle', "Jiaozhi · Bashu · Western Qiang · Western Regions"); },
+    get description() { return tr('data.campaign.ch.CH2.description', "Cross treacherous peaks and southern jungles to build a solid base; foes begin coordinating defenses and two-pronged attacks."); },
     primaryBiome: 'BA_THUC',
     recommendedTroopLevel: 2,
     recommendedGeneralLevel: 2,
@@ -137,10 +137,9 @@ export const CAMPAIGN_CHAPTERS = Object.freeze([
   {
     id: 'CH3',
     number: 3,
-    name: 'Chương 3: Tranh Bá Giang Nam',
-    subtitle: 'Sơn Việt · Dương Châu · Kinh Châu · Từ Châu',
-    description:
-      'Tiến vào thủy vực Trường Giang và cửa ngõ Đông Nam. Địa hình chia cắt buộc bạn phải tận dụng bắc cầu, mai phục và chiếm Đô Thành.',
+    get name() { return tr('data.campaign.ch.CH3.name', "Chapter 3: Hegemony of Jiangnan"); },
+    get subtitle() { return tr('data.campaign.ch.CH3.subtitle', "Shanyue · Yangzhou · Jingzhou · Xuzhou"); },
+    get description() { return tr('data.campaign.ch.CH3.description', "Push into the Yangtze waterways and southeastern gates. Divided terrain demands bridges, ambushes, and seizing capitals."); },
     primaryBiome: 'GIANG_NAM',
     recommendedTroopLevel: 4,
     recommendedGeneralLevel: 3,
@@ -149,10 +148,9 @@ export const CAMPAIGN_CHAPTERS = Object.freeze([
   {
     id: 'CH4',
     number: 4,
-    name: 'Chương 4: Bắc Phạt Trung Nguyên',
-    subtitle: 'Dự · Thanh · Duyện · Lương · Tịnh · Ký Châu',
-    description:
-      'Đụng độ các thế lực hào hùng với thành lớn, pháo đài và tướng mạnh. Đòi hỏi đội hình chuẩn, nâng cấp đồng đều và kiểm soát lương thảo.',
+    get name() { return tr('data.campaign.ch.CH4.name', "Chapter 4: Northern Expedition"); },
+    get subtitle() { return tr('data.campaign.ch.CH4.subtitle', "Yu · Qing · Yan · Liang · Bing · Ji Provinces"); },
+    get description() { return tr('data.campaign.ch.CH4.description', "Clash with mighty warlords holding grand citadels, fortresses, and veteran generals. Requires balanced armies and tight supply."); },
     primaryBiome: 'TRUNG_NGUYEN',
     recommendedTroopLevel: 5,
     recommendedGeneralLevel: 4,
@@ -161,10 +159,9 @@ export const CAMPAIGN_CHAPTERS = Object.freeze([
   {
     id: 'CH5',
     number: 5,
-    name: 'Chương 5: Nhất Thống Thiên Hạ',
-    subtitle: 'Thảo nguyên Bắc Cương & Kinh đô Lạc Dương',
-    description:
-      'Dẹp yên kỵ binh thảo nguyên và tuyết lĩnh biên ải trước khi tổng công kích vào Tư Lệ — Lạc Dương để khép lại thời loạn thế.',
+    get name() { return tr('data.campaign.ch.CH5.name', "Chapter 5: Unifying the Realm"); },
+    get subtitle() { return tr('data.campaign.ch.CH5.subtitle', "Northern Steppe & Imperial Luoyang"); },
+    get description() { return tr('data.campaign.ch.CH5.description', "Crush steppe cavalry and frozen border garrisons before launching the final assault on Sili — Luoyang to end the era of chaos."); },
     primaryBiome: 'BAC_CUONG',
     recommendedTroopLevel: 7,
     recommendedGeneralLevel: 6,
@@ -182,11 +179,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 1,
     order: 1,
     territoryId: 'NAM_MAN',
-    featuredCities: ['Vĩnh Xương', 'Trang Khê'],
+    get featuredCities() { return tr('data.campaign.stage.C1_S1.cities', "Yongchang|Zhuangxi").split('|'); },
     biome: 'RUNG_RAM',
-    name: 'Cửa Ngõ Vĩnh Xương',
-    description:
-      'Các trại nhỏ quanh Vĩnh Xương đang chia rẽ sau mùa mưa rừng. Hãy điều những đạo quân đầu tiên áp sát và hạ cờ đối thủ.',
+    get name() { return tr('data.campaign.stage.C1_S1.name', "Gates of Yongchang"); },
+    get description() { return tr('data.campaign.stage.C1_S1.description', "Small camps around Yongchang are fractured after the monsoon. March your first squads in and topple their banners."); },
     difficulty: 1,
     isBoss: false,
     botConfig: {
@@ -212,11 +208,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 1,
     order: 2,
     territoryId: 'NAM_MAN',
-    featuredCities: ['Điền Trì', 'Hưng Tỉ'],
+    get featuredCities() { return tr('data.campaign.stage.C1_S2.cities', "Dianchi|Xingbi").split('|'); },
     biome: 'RUNG_RAM',
-    name: 'Sương Mù Điền Trì',
-    description:
-      'Quân thủ Điền Trì dựa vào đường rừng độc đạo để cố thủ. Mở một mật đạo mới xuyên rừng và đánh kẹp hai gọng kìm để phá vỡ phòng tuyến.',
+    get name() { return tr('data.campaign.stage.C1_S2.name', "Mists of Dianchi"); },
+    get description() { return tr('data.campaign.stage.C1_S2.description', "Dianchi defenders hold a single narrow jungle path. Cut a new secret trail and launch a pincer strike to break the line."); },
     difficulty: 1,
     isBoss: false,
     botConfig: {
@@ -242,11 +237,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 1,
     order: 3,
     territoryId: 'NAM_MAN',
-    featuredCities: ['Động Bát Nạt', 'Kiến Ninh'],
+    get featuredCities() { return tr('data.campaign.stage.C1_S3.cities', "Bana Grotto|Jianning").split('|'); },
     biome: 'RUNG_RAM',
-    name: 'Thủ Phủ Động Bát Nạt',
-    description:
-      'Thủ lĩnh tối cao Nam Man tập hợp toàn bộ tàn quân tại Động Bát Nạt và Kiến Ninh. Hạ gục Trọng Trấn này để thống nhất quê nhà.',
+    get name() { return tr('data.campaign.stage.C1_S3.name', "Bana Stronghold"); },
+    get description() { return tr('data.campaign.stage.C1_S3.description', "The supreme Nanman chieftain rallies all remnants at Bana Grotto and Jianning. Take this stronghold to unite your homeland."); },
     difficulty: 2,
     isBoss: true,
     botConfig: {
@@ -277,11 +271,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 2,
     order: 1,
     territoryId: 'GIAO_CHAU',
-    featuredCities: ['Giao Chỉ', 'Mê Linh', 'Cửu Chân'],
+    get featuredCities() { return tr('data.campaign.stage.C2_S1.cities', "Jiaozhi|Me Linh|Jiuzhen").split('|'); },
     biome: 'GIANG_NAM',
-    name: 'Bờ Cõi Giao Chỉ',
-    description:
-      'Tiến quân xuống Giao Châu qua các cửa sông chằng chịt. Quân bản địa hồi quân nhanh nhờ thủy vận và rất biết phòng thủ tuyến sau.',
+    get name() { return tr('data.campaign.stage.C2_S1.name', "Jiaozhi Frontier"); },
+    get description() { return tr('data.campaign.stage.C2_S1.description', "Advance into Jiaozhou across tangled river estuaries. Local forces replenish swiftly via waterways and defend their rear well."); },
     difficulty: 2,
     isBoss: false,
     botConfig: {
@@ -307,11 +300,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 2,
     order: 2,
     territoryId: 'LAM_AP',
-    featuredCities: ['Khu Túc', 'Tượng Lâm', 'Trà Kiệu'],
+    get featuredCities() { return tr('data.campaign.stage.C2_S2.cities', "Qusu|Xianglin|Tra Kieu").split('|'); },
     biome: 'RUNG_RAM',
-    name: 'Hải Vực Lâm Ấp',
-    description:
-      'Từ Giao Châu nam tiến dẹp yên vương quốc Lâm Ấp ven biển. Địch thường xuyên tung quân tập kích các thành ngoại vi để quấy rối hậu phương.',
+    get name() { return tr('data.campaign.stage.C2_S2.name', "Coast of Linyi"); },
+    get description() { return tr('data.campaign.stage.C2_S2.description', "March south from Jiaozhou to pacify coastal Linyi. Enemy raiders frequently strike outlying cities to harass your rear."); },
     difficulty: 2,
     isBoss: false,
     botConfig: {
@@ -337,11 +329,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 2,
     order: 3,
     territoryId: 'ICH_CHAU',
-    featuredCities: ['Thành Đô', 'Hán Trung', 'Giang Châu'],
+    get featuredCities() { return tr('data.campaign.stage.C2_S3.cities', "Chengdu|Hanzhong|Jiangzhou").split('|'); },
     biome: 'BA_THUC',
-    name: 'Thục Đạo Thành Đô',
-    description:
-      'Đường vào Ích Châu hiểm trở như lên trời, thành trì lại hưởng lợi thế phòng thủ núi cao. Lập doanh trại dã chiến làm bàn đạp công phá Thành Đô.',
+    get name() { return tr('data.campaign.stage.C2_S3.name', "Shu Road to Chengdu"); },
+    get description() { return tr('data.campaign.stage.C2_S3.description', "The road into Yizhou is steep as climbing to heaven, and its fortresses enjoy mountain defense. Build field camps to siege Chengdu."); },
     difficulty: 3,
     isBoss: true,
     botConfig: {
@@ -367,11 +358,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 2,
     order: 4,
     territoryId: 'KHUONG',
-    featuredCities: ['Miên Trì', 'Tây Hải', 'Tùng Phan'],
+    get featuredCities() { return tr('data.campaign.stage.C2_S4.cities', "Mianchi|Xihai|Songpan").split('|'); },
     biome: 'THAO_NGUYEN',
-    name: 'Kỵ Binh Tây Khương',
-    description:
-      'Các bộ tộc Tây Khương liên minh áp sát biên ải Ba Thục. Tốc độ hành quân cực nhanh trên thảo nguyên đòi hỏi bạn luôn giữ quân dự bị chặn đường.',
+    get name() { return tr('data.campaign.stage.C2_S4.name', "Western Qiang Cavalry"); },
+    get description() { return tr('data.campaign.stage.C2_S4.description', "Allied Qiang tribes press against the Bashu border. Blistering steppe march speeds demand you keep reserves ready to intercept."); },
     difficulty: 3,
     isBoss: false,
     botConfig: {
@@ -397,11 +387,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 2,
     order: 5,
     territoryId: 'TAY_VUC',
-    featuredCities: ['Vu Điền', 'Cao Xương', 'Hà Thành'],
+    get featuredCities() { return tr('data.campaign.stage.C2_S5.cities', "Khotan|Gaochang|Hecheng").split('|'); },
     biome: 'THAO_NGUYEN',
-    name: 'Con Đường Tây Vực',
-    description:
-      'Khóa chặt sườn tây bằng việc kiểm soát các ốc đảo thương lộ Tây Vực. Đối thủ tập trung tinh binh quanh 3 thành cốt lõi rất khó bẻ gãy.',
+    get name() { return tr('data.campaign.stage.C2_S5.name', "Western Regions Trail"); },
+    get description() { return tr('data.campaign.stage.C2_S5.description', "Lock down the western flank by securing the oasis trade routes. The enemy concentrates elites around three core citadels."); },
     difficulty: 3,
     isBoss: false,
     botConfig: {
@@ -432,11 +421,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 3,
     order: 1,
     territoryId: 'SON_VIET',
-    featuredCities: ['Đông Dã', 'Dương Lăng', 'Lăng Dương'],
+    get featuredCities() { return tr('data.campaign.stage.C3_S1.cities', "Dongye|Yangling|Lingyang").split('|'); },
     biome: 'RUNG_RAM',
-    name: 'Sơn Địa Sơn Việt',
-    description:
-      'Rừng núi Sơn Việt là tấm khiên phía nam của Giang Đông. Quân địch giỏi phục kích bất ngờ khi bạn kéo quân đi quá xa căn cứ.',
+    get name() { return tr('data.campaign.stage.C3_S1.name', "Shanyue Highlands"); },
+    get description() { return tr('data.campaign.stage.C3_S1.description', "The Shanyue hills shield Jiangdong from the south. Enemy squads excel at ambushing armies that overextend far from base."); },
     difficulty: 3,
     isBoss: false,
     botConfig: {
@@ -462,11 +450,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 3,
     order: 2,
     territoryId: 'DUONG_CHAU',
-    featuredCities: ['Kiến Nghiệp', 'Hợp Phì', 'Thọ Xuân'],
+    get featuredCities() { return tr('data.campaign.stage.C3_S2.cities', "Jianye|Hefei|Shouxun").split('|'); },
     biome: 'GIANG_NAM',
-    name: 'Thủy Chiến Kiến Nghiệp',
-    description:
-      'Hạ gục trung tâm phồn hoa Dương Châu. Hỏa lực nỏ liên châu tại Hợp Phì và thủy binh Kiến Nghiệp sẽ liên tục chi viện lẫn nhau.',
+    get name() { return tr('data.campaign.stage.C3_S2.name', "Battle of Jianye"); },
+    get description() { return tr('data.campaign.stage.C3_S2.description', "Topple the prosperous heart of Yangzhou. Repeating crossbows at Hefei and Jianye marines constantly reinforce one another."); },
     difficulty: 3,
     isBoss: true,
     botConfig: {
@@ -492,11 +479,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 3,
     order: 3,
     territoryId: 'KINH_CHAU',
-    featuredCities: ['Tương Dương', 'Giang Lăng', 'Xích Bích'],
+    get featuredCities() { return tr('data.campaign.stage.C3_S3.cities', "Xiangyang|Jiangling|Red Cliffs").split('|'); },
     biome: 'GIANG_NAM',
-    name: 'Huyết Chiến Tương Dương',
-    description:
-      'Kinh Châu là yết hầu bốn phương, nắm giữ chìa khóa mở đường lên Trung Nguyên. Kiểm soát Xích Bích và Giang Lăng trước khi vây ép Tương Dương.',
+    get name() { return tr('data.campaign.stage.C3_S3.name', "Siege of Xiangyang"); },
+    get description() { return tr('data.campaign.stage.C3_S3.description', "Jingzhou is the crossroads of the realm and key to the Central Plains. Secure Red Cliffs and Jiangling before encircling Xiangyang."); },
     difficulty: 3,
     isBoss: true,
     botConfig: {
@@ -522,11 +508,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 3,
     order: 4,
     territoryId: 'TU_CHAU',
-    featuredCities: ['Hạ Bì', 'Bành Thành', 'Âm Bình'],
+    get featuredCities() { return tr('data.campaign.stage.C3_S4.cities', "Xiapi|Pengcheng|Yinping").split('|'); },
     biome: 'TRUNG_NGUYEN',
-    name: 'Yết Hầu Từ Châu',
-    description:
-      'Đạp bằng bình nguyên Từ Châu để mở bàn đạp phía đông bắc. Địch bố trí cự mã và công thành khí vây chặt quanh Hạ Bì.',
+    get name() { return tr('data.campaign.stage.C3_S4.name', "Xuzhou Crossroads"); },
+    get description() { return tr('data.campaign.stage.C3_S4.description', "Sweep across the Xuzhou plains to open a northeastern staging ground. Foes ring Xiapi with barricades and siege engines."); },
     difficulty: 3,
     isBoss: false,
     botConfig: {
@@ -557,11 +542,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 4,
     order: 1,
     territoryId: 'DU_CHAU',
-    featuredCities: ['Hứa Đô', 'Nhữ Nam', 'Tiểu Bái'],
+    get featuredCities() { return tr('data.campaign.stage.C4_S1.cities', "Xudu|Runan|Xiaopei").split('|'); },
     biome: 'TRUNG_NGUYEN',
-    name: 'Bình Nguyên Hứa Đô',
-    description:
-      'Đặt chân vào đất Dự Châu giàu có lương thảo. Hứa Đô có tốc độ chiêu mộ cực nhanh — hãy cắt đứt các huyện thành vệ tinh trước.',
+    get name() { return tr('data.campaign.stage.C4_S1.name', "Plains of Xudu"); },
+    get description() { return tr('data.campaign.stage.C4_S1.description', "Step into grain-rich Yuzhou. Xudu levies troops at blistering speed — cut off its satellite towns first."); },
     difficulty: 4,
     isBoss: false,
     botConfig: {
@@ -587,11 +571,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 4,
     order: 2,
     territoryId: 'THANH_CHAU',
-    featuredCities: ['Lâm Tri', 'Bắc Hải', 'Tề Quốc'],
+    get featuredCities() { return tr('data.campaign.stage.C4_S2.cities', "Linzi|Beihai|Qi").split('|'); },
     biome: 'TRUNG_NGUYEN',
-    name: 'Bán Đảo Thanh Châu',
-    description:
-      'Quét sạch quân tinh nhuệ Thanh Châu bên bờ biển Đông. Địch sở hữu vũ khí rèn sắc bén và sẵn sàng tổng phản công khi bạn mất thế.',
+    get name() { return tr('data.campaign.stage.C4_S2.name', "Qingzhou Peninsula"); },
+    get description() { return tr('data.campaign.stage.C4_S2.description', "Clear the elite Qingzhou garrisons along the eastern sea. Foes wield keen steel and counterattack the instant you slip."); },
     difficulty: 4,
     isBoss: false,
     botConfig: {
@@ -617,11 +600,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 4,
     order: 3,
     territoryId: 'DUYEN_CHAU',
-    featuredCities: ['Trần Lưu', 'Định Đào', 'Nhậm Thành'],
+    get featuredCities() { return tr('data.campaign.stage.C4_S3.cities', "Chenliu|Dingtao|Rencheng").split('|'); },
     biome: 'TRUNG_NGUYEN',
-    name: 'Ngã Tư Duyện Châu',
-    description:
-      'Chiến trường giao điểm của sáu châu quận. Địch điều động quân rất linh hoạt giữa Trần Lưu và Định Đào, không để lộ sơ hở lâu.',
+    get name() { return tr('data.campaign.stage.C4_S3.name', "Yanzhou Junction"); },
+    get description() { return tr('data.campaign.stage.C4_S3.description', "A battlefield where six provinces meet. The enemy shifts armies swiftly between Chenliu and Dingtao, leaving few openings."); },
     difficulty: 4,
     isBoss: false,
     botConfig: {
@@ -647,11 +629,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 4,
     order: 4,
     territoryId: 'LUONG_CHAU',
-    featuredCities: ['Cô Tang', 'Kim Thành', 'Ký Huyện'],
+    get featuredCities() { return tr('data.campaign.stage.C4_S4.cities', "Guzang|Jincheng|Ji County").split('|'); },
     biome: 'THAO_NGUYEN',
-    name: 'Thiết Kỵ Lương Châu',
-    description:
-      'Phát động cánh quân tây bắc từ Ba Thục đánh vào sào huyệt thiết kỵ Lương Châu. Hãy dựng phòng tuyến chắc chắn để đỡ đợt xung phong đầu trận.',
+    get name() { return tr('data.campaign.stage.C4_S4.name', "Liangzhou Iron Cavalry"); },
+    get description() { return tr('data.campaign.stage.C4_S4.description', "Drive northwest from Bashu into the lair of the Liangzhou iron horse. Anchor your frontline to blunt the opening charge."); },
     difficulty: 4,
     isBoss: true,
     botConfig: {
@@ -677,11 +658,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 4,
     order: 5,
     territoryId: 'TINH_CHAU',
-    featuredCities: ['Tấn Dương', 'Thượng Đảng', 'Bình Thành'],
+    get featuredCities() { return tr('data.campaign.stage.C4_S5.cities', "Jinyang|Shangdang|Pingcheng").split('|'); },
     biome: 'BA_THUC',
-    name: 'Thái Hành Tịnh Châu',
-    description:
-      'Vượt dãy Thái Hành hiểm trở đánh chiếm Tấn Dương. Địa thế núi cao kết hợp tường thành dày khiến mọi đợt tấn công trực diện đều tốn kém.',
+    get name() { return tr('data.campaign.stage.C4_S5.name', "Taihang & Bingzhou"); },
+    get description() { return tr('data.campaign.stage.C4_S5.description', "Cross the jagged Taihang peaks to capture Jinyang. High mountains and thick walls make every frontal assault costly."); },
     difficulty: 4,
     isBoss: false,
     botConfig: {
@@ -707,11 +687,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 4,
     order: 6,
     territoryId: 'KY_CHAU',
-    featuredCities: ['Nghiệp Thành', 'Nam Dương', 'Kế'],
+    get featuredCities() { return tr('data.campaign.stage.C4_S6.cities', "Ye City|Nanyang|Ji").split('|'); },
     biome: 'TRUNG_NGUYEN',
-    name: 'Đại Bản Doanh Nghiệp Thành',
-    description:
-      'Pháo đài kiên cố nhất miền Hà Bắc với đại bác Đô Thành và xưởng rèn vũ khí bậc nhất. Hạ Nghiệp Thành để mở toang cánh cửa phương Bắc.',
+    get name() { return tr('data.campaign.stage.C4_S6.name', "Citadel of Ye"); },
+    get description() { return tr('data.campaign.stage.C4_S6.description', "Hebei’s mightiest bastion, armed with capital cannons and premier forges. Take Ye to fling open the northern gate."); },
     difficulty: 4,
     isBoss: true,
     botConfig: {
@@ -742,11 +721,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 5,
     order: 1,
     territoryId: 'HUNG_NO',
-    featuredCities: ['Vương Đình', 'Tây Hà', 'Kỳ Nguyện'],
+    get featuredCities() { return tr('data.campaign.stage.C5_S1.cities', "Wangting|Xihe|Qiyuan").split('|'); },
     biome: 'THAO_NGUYEN',
-    name: 'Thảo Nguyên Hung Nô',
-    description:
-      'Đội quân du mục Hung Nô dồn dập tràn xuống từ Vương Đình. Bạn phải chia quân bảo vệ nhiều hướng cùng lúc và phản công đúng nhịp.',
+    get name() { return tr('data.campaign.stage.C5_S1.name', "Xiongnu Steppe"); },
+    get description() { return tr('data.campaign.stage.C5_S1.description', "Nomadic Xiongnu hordes pour down from Wangting. Split your forces to guard multiple fronts and counterattack on the beat."); },
     difficulty: 5,
     isBoss: false,
     botConfig: {
@@ -772,11 +750,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 5,
     order: 2,
     territoryId: 'TIEN_TI',
-    featuredCities: ['Thịnh Lạc', 'Liễu Thành', 'Thượng Cốc'],
+    get featuredCities() { return tr('data.campaign.stage.C5_S2.cities', "Shengle|Liucheng|Shanggu").split('|'); },
     biome: 'THAO_NGUYEN',
-    name: 'Liên Minh Tiên Ti',
-    description:
-      'Liên minh Tiên Ti quy tụ hàng vạn kỵ xạ tinh nhuệ khắp phương Bắc. Tận dụng doanh trại ốc đảo để giữ quân số luôn áp đảo.',
+    get name() { return tr('data.campaign.stage.C5_S2.name', "Xianbei Confederacy"); },
+    get description() { return tr('data.campaign.stage.C5_S2.description', "The Xianbei unite tens of thousands of elite horse archers across the north. Use oasis camps to keep numerical superiority."); },
     difficulty: 5,
     isBoss: false,
     botConfig: {
@@ -802,11 +779,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 5,
     order: 3,
     territoryId: 'U_CHAU',
-    featuredCities: ['Kế Huyện', 'Tương Bình', 'Dịch Kinh'],
+    get featuredCities() { return tr('data.campaign.stage.C5_S3.cities', "Ji County|Xiangping|Yijing").split('|'); },
     biome: 'BAC_CUONG',
-    name: 'Tuyết Lĩnh U Châu',
-    description:
-      'Bão tuyết U Châu làm chậm bước hành quân nhưng gia cố mạnh cho công sự địch. Kiên nhẫn lập trại sưởi ấm và bóc tách từng cứ điểm.',
+    get name() { return tr('data.campaign.stage.C5_S3.name', "Frozen Youzhou"); },
+    get description() { return tr('data.campaign.stage.C5_S3.description', "Youzhou blizzards slow marches while hardening enemy defenses. Patiently raise heated camps and peel away each outpost."); },
     difficulty: 5,
     isBoss: false,
     botConfig: {
@@ -832,11 +808,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 5,
     order: 4,
     territoryId: 'O_HOAN',
-    featuredCities: ['Liêu Đông', 'Liêu Tây', 'Bình Cương Thành'],
+    get featuredCities() { return tr('data.campaign.stage.C5_S4.cities', "Liaodong|Liaoxi|Pinggang").split('|'); },
     biome: 'THAO_NGUYEN',
-    name: 'Đột Kích Ô Hoàn',
-    description:
-      'Ô Hoàn dồn toàn lực đánh bọc hậu từ vùng Liêu Đông. Phải phản ứng nhanh, đặt cự mã đúng lúc để bẻ gãy mũi kỵ binh tinh nhuệ.',
+    get name() { return tr('data.campaign.stage.C5_S4.name', "Wuhuan Raid"); },
+    get description() { return tr('data.campaign.stage.C5_S4.description', "The Wuhuan throw everything into a flanking strike from Liaodong. React swiftly to shatter their elite cavalry spearhead."); },
     difficulty: 5,
     isBoss: false,
     botConfig: {
@@ -862,11 +837,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 5,
     order: 5,
     territoryId: 'CAO_CAU_LY',
-    featuredCities: ['Hoàn Đô', 'Tập An', 'Lạc Lãng'],
+    get featuredCities() { return tr('data.campaign.stage.C5_S5.cities', "Hwando|Jian|Lelang").split('|'); },
     biome: 'BAC_CUONG',
-    name: 'Hàn Địa Cao Câu Ly',
-    description:
-      'Thành trì cuối cùng nơi cực đông bắc phủ đầy băng tuyết. Chiếm trọn Hoàn Đô để yên ổn toàn bộ biên cương trước trận quyết chiến lịch sử.',
+    get name() { return tr('data.campaign.stage.C5_S5.name', "Goguryeo Frostlands"); },
+    get description() { return tr('data.campaign.stage.C5_S5.description', "The final icebound stronghold in the far northeast. Seize Hwando to secure the entire border before the historic finale."); },
     difficulty: 5,
     isBoss: true,
     botConfig: {
@@ -892,11 +866,10 @@ export const CAMPAIGN_STAGES = Object.freeze([
     chapter: 5,
     order: 6,
     territoryId: 'TU_LE',
-    featuredCities: ['Lạc Dương', 'Trường An', 'Đồng Quan', 'Hàm Cốc Quan'],
+    get featuredCities() { return tr('data.campaign.stage.C5_S6.cities', "Luoyang|Chang'an|Tong Pass|Hangu Pass").split('|'); },
     biome: 'TRUNG_NGUYEN',
-    name: 'Kinh Đô Lạc Dương — Nhất Thống',
-    description:
-      'Hai kinh đô Lạc Dương, Trường An cùng ải Đồng Quan và Hàm Cốc Quan tạo thành tử địa cuối cùng. Phá tan đại quân triều đình để thống nhất thiên hạ!',
+    get name() { return tr('data.campaign.stage.C5_S6.name', "Imperial Luoyang — Unification"); },
+    get description() { return tr('data.campaign.stage.C5_S6.description', "Luoyang, Chang'an, Tong Pass, and Hangu Pass form the ultimate gauntlet. Smash the imperial host to unify the realm!"); },
     difficulty: 5,
     isBoss: true,
     botConfig: {

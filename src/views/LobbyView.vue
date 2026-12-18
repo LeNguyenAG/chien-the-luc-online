@@ -37,20 +37,20 @@ import HistoryView from './HistoryView.vue';
 import RankedLobbyView from './RankedLobbyView.vue';
 
 const REGION_OPTIONS = [
-  { code: 'TU_LE', label: 'Tư Lệ' },
-  { code: 'KINH_CHAU', label: 'Kinh Châu' },
-  { code: 'DUONG_CHAU', label: 'Dương Châu' },
-  { code: 'KY_CHAU', label: 'Ký Châu' },
-  { code: 'ICH_CHAU', label: 'Ích Châu' },
-  { code: 'LUONG_CHAU', label: 'Lương Châu' },
-  { code: 'DU_CHAU', label: 'Dự Châu' },
-  { code: 'TU_CHAU', label: 'Từ Châu' },
-  { code: 'THANH_CHAU', label: 'Thanh Châu' },
-  { code: 'DUYEN_CHAU', label: 'Duyện Châu' },
-  { code: 'U_CHAU', label: 'U Châu' },
-  { code: 'TINH_CHAU', label: 'Tịnh Châu' },
-  { code: 'GIAO_CHAU', label: 'Giao Châu' },
-  { code: 'UNG_CHAU', label: 'Ung Châu' },
+  { code: 'TU_LE', get label() { return t('data.map.prov.TU_LE.name'); } },
+  { code: 'KINH_CHAU', get label() { return t('data.map.prov.KINH_CHAU.name'); } },
+  { code: 'DUONG_CHAU', get label() { return t('data.map.prov.DUONG_CHAU.name'); } },
+  { code: 'KY_CHAU', get label() { return t('data.map.prov.KY_CHAU.name'); } },
+  { code: 'ICH_CHAU', get label() { return t('data.map.prov.ICH_CHAU.name'); } },
+  { code: 'LUONG_CHAU', get label() { return t('data.map.prov.LUONG_CHAU.name'); } },
+  { code: 'DU_CHAU', get label() { return t('data.map.prov.DU_CHAU.name'); } },
+  { code: 'TU_CHAU', get label() { return t('data.map.prov.TU_CHAU.name'); } },
+  { code: 'THANH_CHAU', get label() { return t('data.map.prov.THANH_CHAU.name'); } },
+  { code: 'DUYEN_CHAU', get label() { return t('data.map.prov.DUYEN_CHAU.name'); } },
+  { code: 'U_CHAU', get label() { return t('data.map.prov.U_CHAU.name'); } },
+  { code: 'TINH_CHAU', get label() { return t('data.map.prov.TINH_CHAU.name'); } },
+  { code: 'GIAO_CHAU', get label() { return t('data.map.prov.GIAO_CHAU.name'); } },
+  { code: 'UNG_CHAU', get label() { return t('data.map.prov.UNG_CHAU.name'); } },
 ];
 
 const emit = defineEmits(['enter-game', 'enter-room-game', 'start-campaign', 'logout']);
@@ -358,7 +358,7 @@ onBeforeUnmount(() => {
               >
                 <option v-for="r in REGION_OPTIONS" :key="r.code" :value="r.code">{{ r.label }}</option>
               </select>
-              <b v-else>{{ REGION_OPTIONS.find((r) => r.code === p.regionCode)?.label || p.regionCode || 'Tư Lệ' }}</b>
+              <b v-else>{{ REGION_OPTIONS.find((r) => r.code === p.regionCode)?.label || p.regionCode || t('data.map.prov.TU_LE.name') }}</b>
             </div>
           </article>
 
