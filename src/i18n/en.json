@@ -193,7 +193,11 @@
       "kills": "Troops Defeated",
       "cities": "Cities Captured",
       "highGrade": "S / SS Matches",
-      "streak": "Win Streak"
+      "streak": "Win Streak",
+      "seasonLabel": "Season {n}",
+      "currentRank": "Current Rank",
+      "peakRank": "Peak",
+      "serverRank": "Rank #{pos}"
     }
   },
   "friends": {

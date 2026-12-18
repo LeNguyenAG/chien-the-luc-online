@@ -193,7 +193,11 @@
       "kills": "Lính Đã Diệt",
       "cities": "Thành Chiếm",
       "highGrade": "Trận S / SS",
-      "streak": "Chuỗi Thắng"
+      "streak": "Chuỗi Thắng",
+      "seasonLabel": "Mùa {n}",
+      "currentRank": "Rank hiện tại",
+      "peakRank": "Cao nhất",
+      "serverRank": "Hạng #{pos}"
     }
   },
   "friends": {

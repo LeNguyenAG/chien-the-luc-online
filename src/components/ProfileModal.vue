@@ -2,12 +2,16 @@
 import { computed, onMounted, ref } from 'vue';
 import { Award, Camera, Check, Flame, Shield, Swords, Trash2, Trophy, Upload, X } from '@lucide/vue';
 import { useAuthStore } from '../stores/auth.store.js';
+import { useMultiplayerStore } from '../stores/multiplayer.store.js';
+import { POINTS_PER_BONUS_STAR, getRankTier } from '../data/rank.data.js';
 import api, { apiError } from '../api/axios.js';
 import { i18nState, setLocale, t } from '../i18n/index.js';
 import UserAvatar from './UserAvatar.vue';
+import RankBadge from './icons/RankBadge.vue';
 
 const emit = defineEmits(['close']);
 const auth = useAuthStore();
+const mp = useMultiplayerStore();
 
 const displayName = ref(auth.user?.displayName || '');
 const email = ref(auth.user?.email || '');
@@ -19,13 +23,25 @@ const saving = ref(false);
 const localError = ref('');
 const localSuccess = ref('');
 const stats = ref(null);
+const rankInfo = ref(null);
+const ladderPos = ref(null);
 const loadingStats = ref(false);
+
+const currentSeasonNumber = computed(() => Number(mp.season?.seasonNumber || 1));
+const currentTierMeta = computed(() => getRankTier(rankInfo.value?.rankTier || 'SAT'));
+const peakTierMeta = computed(() => getRankTier(rankInfo.value?.peakRank || rankInfo.value?.rankTier || 'SAT'));
+const rankPointsPct = computed(() => {
+  const pts = Math.max(0, Number(rankInfo.value?.rankPoints || 0));
+  return Math.min(100, Math.round((pts / POINTS_PER_BONUS_STAR) * 100));
+});
 
 onMounted(async () => {
   loadingStats.value = true;
   try {
     const { data } = await api.get('/rank/me');
     if (data?.stats) stats.value = data.stats;
+    if (data?.rank) rankInfo.value = data.rank;
+    if (data?.ladderPosition) ladderPos.value = Number(data.ladderPosition);
   } catch { /* ignore */ } finally {
     loadingStats.value = false;
   }
@@ -149,120 +165,284 @@ async function handleSave() {
       <div v-if="localError" class="alert alert-error">{{ localError }}</div>
       <div v-if="localSuccess" class="alert alert-success">{{ localSuccess }}</div>
 
-      <section class="pm-stats-box">
-        <div class="pm-stats-head">
-          <span><Trophy :size="14" /> {{ t('profile.stats.title') }}</span>
-          <small v-if="loadingStats" class="muted">...</small>
-        </div>
-        <div v-if="stats" class="pm-stats-grid">
-          <div class="pm-stat-card">
-            <small>{{ t('profile.stats.overall') }}</small>
-            <b>{{ stats.overallWinRate }}%</b>
-            <span>{{ stats.totalWins }}W · {{ stats.totalLosses }}L ({{ stats.totalMatches }})</span>
-          </div>
-          <div class="pm-stat-card ranked">
-            <small><Shield :size="11" /> {{ t('profile.stats.ranked') }}</small>
-            <b>{{ stats.rankedMatches ? `${stats.rankedWinRate}%` : '—' }}</b>
-            <span>{{ stats.rankedWins }}/{{ stats.rankedMatches }}</span>
-          </div>
-          <div class="pm-stat-card">
-            <small>{{ t('profile.stats.normal') }}</small>
-            <b>{{ stats.normalMatches ? `${stats.normalWinRate}%` : '—' }}</b>
-            <span>{{ stats.normalWins }}/{{ stats.normalMatches }}</span>
-          </div>
-          <div class="pm-stat-card">
-            <small>{{ t('profile.stats.campaign') }}</small>
-            <b>{{ stats.campaignStagesCleared }}/24</b>
-            <span>{{ stats.campaignWins }}/{{ stats.campaignMatches }}</span>
-          </div>
-          <div class="pm-stat-card mini">
-            <small><Swords :size="11" /> {{ t('profile.stats.kills') }}</small>
-            <b>{{ Number(stats.totalKills || 0).toLocaleString() }}</b>
-          </div>
-          <div class="pm-stat-card mini">
-            <small>{{ t('profile.stats.cities') }}</small>
-            <b>{{ Number(stats.totalCitiesCaptured || 0).toLocaleString() }}</b>
-          </div>
-          <div class="pm-stat-card mini">
-            <small><Award :size="11" /> {{ t('profile.stats.highGrade') }}</small>
-            <b>{{ stats.highGradeCount || 0 }}</b>
-          </div>
-          <div class="pm-stat-card mini">
-            <small><Flame :size="11" /> {{ t('profile.stats.streak') }}</small>
-            <b>{{ stats.currentStreak || 0 }} / {{ stats.bestStreak || 0 }}</b>
-          </div>
-        </div>
-      </section>
-
-      <form class="pm-form" @submit.prevent="handleSave">
-        <div class="pm-avatar-box">
-          <UserAvatar :src="avatarPreview" :name="displayName || auth.user?.username" :size="78" />
-          <div class="pm-avatar-actions">
-            <input
-              ref="fileInput"
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              hidden
-              @change="handleFileChange"
-            />
-            <div class="pm-btn-row">
-              <button type="button" class="button button-secondary sm" @click="fileInput?.click()">
-                <Upload :size="14" /> {{ t('profile.pickAvatar') }}
-              </button>
-              <button v-if="avatarPreview" type="button" class="button button-ghost sm" @click="clearAvatar">
-                <Trash2 :size="14" /> {{ t('profile.removeAvatar') }}
-              </button>
+      <div class="pm-body">
+        <form id="profile-edit-form" class="pm-form" @submit.prevent="handleSave">
+          <div class="pm-avatar-box">
+            <UserAvatar :src="avatarPreview" :name="displayName || auth.user?.username" :size="72" />
+            <div class="pm-avatar-actions">
+              <input
+                ref="fileInput"
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                hidden
+                @change="handleFileChange"
+              />
+              <div class="pm-btn-row">
+                <button type="button" class="button button-secondary sm" @click="fileInput?.click()">
+                  <Upload :size="14" /> {{ t('profile.pickAvatar') }}
+                </button>
+                <button v-if="avatarPreview" type="button" class="button button-ghost sm" @click="clearAvatar">
+                  <Trash2 :size="14" /> {{ t('profile.removeAvatar') }}
+                </button>
+              </div>
+              <small class="muted">
+                <Camera :size="12" style="vertical-align:-2px" />
+                {{ t('profile.avatarHint') }}
+                <b v-if="compressedKb > 0" class="gold-note"> {{ t('profile.compressed', { kb: compressedKb }) }}</b>
+              </small>
             </div>
-            <small class="muted">
-              <Camera :size="12" style="vertical-align:-2px" />
-              {{ t('profile.avatarHint') }}
-              <b v-if="compressedKb > 0" class="gold-note"> {{ t('profile.compressed', { kb: compressedKb }) }}</b>
-            </small>
           </div>
+
+          <div class="pm-fields-grid">
+            <label class="field">
+              <span>{{ t('profile.usernameFixed') }}</span>
+              <input :value="`@${auth.user?.username || ''}`" type="text" disabled />
+            </label>
+
+            <label class="field">
+              <span>{{ t('profile.langLabel') }}</span>
+              <select v-model="preferredLanguage">
+                <option value="vi">Tiếng Việt</option>
+                <option value="en">English</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="field">
+            <span>{{ t('profile.displayNameLabel') }}</span>
+            <input v-model="displayName" type="text" maxlength="80" required />
+          </label>
+
+          <label class="field">
+            <span>{{ t('profile.emailLabel') }}</span>
+            <input v-model="email" type="email" :placeholder="t('auth.emailPh')" />
+          </label>
+        </form>
+
+        <div class="pm-right-col">
+          <section class="pm-rank-card">
+            <div class="pm-rank-head">
+              <span class="pm-season-pill">{{ t('profile.stats.seasonLabel', { n: currentSeasonNumber }) }}</span>
+              <small v-if="ladderPos" class="pm-ladder-pos">{{ t('profile.stats.serverRank', { pos: ladderPos }) }}</small>
+            </div>
+            <div class="pm-rank-main">
+              <RankBadge
+                :tier="rankInfo?.rankTier || 'SAT'"
+                :stars="rankInfo?.rankStars || 0"
+                :points="rankInfo?.rankPoints || 0"
+                :size="64"
+                :show-label="false"
+                :show-stars="false"
+                compact
+              />
+              <div class="pm-rank-meta">
+                <small class="muted">{{ t('profile.stats.currentRank') }}</small>
+                <div class="pm-rank-title-row">
+                  <strong :style="{ color: currentTierMeta.color }">{{ currentTierMeta.name }}</strong>
+                  <span class="pm-star-chip">{{ rankInfo?.rankStars || 0 }} ★</span>
+                </div>
+                <div class="pm-rank-bar">
+                  <div class="pm-rank-bar-track">
+                    <div class="pm-rank-bar-fill" :style="{ width: `${rankPointsPct}%` }" />
+                  </div>
+                  <small>{{ rankInfo?.rankPoints || 0 }} / {{ POINTS_PER_BONUS_STAR }}</small>
+                </div>
+                <small class="pm-peak-note">
+                  {{ t('profile.stats.peakRank') }}:
+                  <b :style="{ color: peakTierMeta.color }">{{ peakTierMeta.icon }} {{ peakTierMeta.name }}</b>
+                </small>
+              </div>
+            </div>
+          </section>
+
+          <section class="pm-stats-box">
+            <div class="pm-stats-head">
+              <span><Trophy :size="14" /> {{ t('profile.stats.title') }}</span>
+              <small v-if="loadingStats" class="muted">...</small>
+            </div>
+            <div v-if="stats" class="pm-stats-grid">
+              <div class="pm-stat-card">
+                <small>{{ t('profile.stats.overall') }}</small>
+                <b>{{ stats.overallWinRate }}%</b>
+                <span>{{ stats.totalWins }}W · {{ stats.totalLosses }}L ({{ stats.totalMatches }})</span>
+              </div>
+              <div class="pm-stat-card ranked">
+                <small><Shield :size="11" /> {{ t('profile.stats.ranked') }}</small>
+                <b>{{ stats.rankedMatches ? `${stats.rankedWinRate}%` : '—' }}</b>
+                <span>{{ stats.rankedWins }}/{{ stats.rankedMatches }}</span>
+              </div>
+              <div class="pm-stat-card">
+                <small>{{ t('profile.stats.normal') }}</small>
+                <b>{{ stats.normalMatches ? `${stats.normalWinRate}%` : '—' }}</b>
+                <span>{{ stats.normalWins }}/{{ stats.normalMatches }}</span>
+              </div>
+              <div class="pm-stat-card">
+                <small>{{ t('profile.stats.campaign') }}</small>
+                <b>{{ stats.campaignStagesCleared }}/24</b>
+                <span>{{ stats.campaignWins }}/{{ stats.campaignMatches }}</span>
+              </div>
+              <div class="pm-stat-card mini">
+                <small><Swords :size="11" /> {{ t('profile.stats.kills') }}</small>
+                <b>{{ Number(stats.totalKills || 0).toLocaleString() }}</b>
+              </div>
+              <div class="pm-stat-card mini">
+                <small>{{ t('profile.stats.cities') }}</small>
+                <b>{{ Number(stats.totalCitiesCaptured || 0).toLocaleString() }}</b>
+              </div>
+              <div class="pm-stat-card mini">
+                <small><Award :size="11" /> {{ t('profile.stats.highGrade') }}</small>
+                <b>{{ stats.highGradeCount || 0 }}</b>
+              </div>
+              <div class="pm-stat-card mini">
+                <small><Flame :size="11" /> {{ t('profile.stats.streak') }}</small>
+                <b>{{ stats.currentStreak || 0 }} / {{ stats.bestStreak || 0 }}</b>
+              </div>
+            </div>
+          </section>
         </div>
+      </div>
 
-        <label class="field">
-          <span>{{ t('profile.usernameFixed') }}</span>
-          <input :value="`@${auth.user?.username || ''}`" type="text" disabled />
-        </label>
-
-        <label class="field">
-          <span>{{ t('profile.displayNameLabel') }}</span>
-          <input v-model="displayName" type="text" maxlength="80" required />
-        </label>
-
-        <label class="field">
-          <span>{{ t('profile.emailLabel') }}</span>
-          <input v-model="email" type="email" :placeholder="t('auth.emailPh')" />
-        </label>
-
-        <label class="field">
-          <span>{{ t('profile.langLabel') }}</span>
-          <select v-model="preferredLanguage">
-            <option value="vi">Tiếng Việt</option>
-            <option value="en">English</option>
-          </select>
-        </label>
-
-        <div class="modal-foot">
-          <button type="button" class="button button-ghost" @click="emit('close')">{{ t('common.close') }}</button>
-          <button type="submit" class="button button-primary" :disabled="saving || !hasChanges">
-            <Check :size="15" /> {{ saving ? t('common.saving') : t('common.save') }}
-          </button>
-        </div>
-      </form>
+      <footer class="modal-foot pm-foot">
+        <button type="button" class="button button-ghost" @click="emit('close')">{{ t('common.close') }}</button>
+        <button type="submit" form="profile-edit-form" class="button button-primary" :disabled="saving || !hasChanges">
+          <Check :size="15" /> {{ saving ? t('common.saving') : t('common.save') }}
+        </button>
+      </footer>
     </div>
   </div>
 </template>
 
 <style scoped>
 .profile-modal {
-  width: min(580px, 95vw);
+  width: min(920px, 95vw);
   max-height: 92vh;
   overflow-y: auto;
-  padding: 22px;
+  padding: 20px 22px;
   display: grid;
   gap: 14px;
+}
+
+.pm-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.pm-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pm-right-col {
+  display: grid;
+  gap: 12px;
+}
+
+.pm-rank-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(250, 204, 21, 0.38);
+  background: linear-gradient(135deg, rgba(216, 174, 98, 0.14), rgba(15, 12, 8, 0.65));
+  display: grid;
+  gap: 8px;
+}
+
+.pm-rank-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pm-season-pill {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 2px 9px;
+  border-radius: 999px;
+  color: #fef08a;
+  background: rgba(234, 179, 8, 0.22);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
+
+.pm-ladder-pos {
+  font-size: 11px;
+  color: var(--gold-light);
+  font-weight: 600;
+}
+
+.pm-rank-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.pm-rank-meta {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.pm-rank-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pm-rank-title-row strong {
+  font-size: 18px;
+  line-height: 1.15;
+}
+
+.pm-star-chip {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fde047;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+}
+
+.pm-rank-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.pm-rank-bar-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.pm-rank-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f59e0b, #fde047);
+}
+
+.pm-rank-bar small {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.pm-peak-note {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.pm-foot {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
 }
 
 .pm-stats-box {
@@ -331,8 +511,15 @@ async function handleSave() {
   color: var(--text-soft, #cbbda3);
 }
 
+@media (max-width: 780px) {
+  .pm-body {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 520px) {
-  .pm-stats-grid {
+  .pm-stats-grid,
+  .pm-fields-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
