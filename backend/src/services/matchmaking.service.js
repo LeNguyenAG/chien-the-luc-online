@@ -521,6 +521,7 @@ function normalizeParticipantsJson({
   userPerformance,
   userStarsDelta,
   durationSec,
+  isRanked = false,
 }) {
   const rawList = Array.isArray(payloadParticipants) ? payloadParticipants.slice(0, 12) : [];
   const roster = Array.isArray(rosterParticipants) ? rosterParticipants : [];
@@ -582,9 +583,11 @@ function normalizeParticipantsJson({
       score = perf.score;
     }
 
-    const starsDelta = isMe
-      ? Number(userStarsDelta || 0)
-      : (p.stars_delta !== undefined && p.stars_delta !== null ? Math.max(-5, Math.min(10, Math.round(Number(p.stars_delta)))) : (pResult === 'win' ? 1 : 0));
+    const starsDelta = !isRanked
+      ? 0
+      : isMe
+        ? Number(userStarsDelta || 0)
+        : (p.stars_delta !== undefined && p.stars_delta !== null ? Math.max(-5, Math.min(10, Math.round(Number(p.stars_delta)))) : (pResult === 'win' ? 1 : 0));
 
     normalized.push({
       user_id: isMe ? userId : pUserId,
@@ -629,7 +632,7 @@ function normalizeParticipantsJson({
       food_sent: isMe ? userStats.foodSent : 0,
       performance_grade: perf.grade,
       performance_score: perf.score,
-      stars_delta: isMe ? Number(userStarsDelta || 0) : (pResult === 'win' ? 1 : 0),
+      stars_delta: !isRanked ? 0 : (isMe ? Number(userStarsDelta || 0) : (pResult === 'win' ? 1 : 0)),
     });
   }
 
@@ -677,9 +680,11 @@ export async function finalizeRankedMatch(userId, payload = {}) {
       || cachedMatch,
     );
     const mode = isMultiplayer ? 'multiplayer' : 'campaign';
-    const isRanked = Boolean(
-      payload.isRanked
-      || cachedMatch
+    const isRanked = mode === 'multiplayer' && !payload.stageId && Boolean(
+      payload.isRanked === true
+      || payload.is_ranked === true
+      || payload.mode === 'ranked'
+      || (cachedMatch && cachedMatch.isRanked !== false)
       || String(roomRaw?.code || '').startsWith('RK'),
     );
     const result = payload.result === 'win' ? 'win' : payload.result === 'draw' ? 'draw' : 'lose';
@@ -707,12 +712,14 @@ export async function finalizeRankedMatch(userId, payload = {}) {
     });
 
     const curRank = await getUserRankSnapshot(userId);
-    const rankUpdate = applyRankMatchDelta(curRank, {
-      result,
-      performanceScore: performance.score,
-      performanceGrade: performance.grade,
-      teamSize,
-    });
+    const rankUpdate = isRanked
+      ? applyRankMatchDelta(curRank, {
+          result,
+          performanceScore: performance.score,
+          performanceGrade: performance.grade,
+          teamSize,
+        })
+      : null;
 
     const userInfo = await getUserBasicInfo(userId);
     const dbRoster = roomId && !cachedMatch?.participants?.length
@@ -729,8 +736,9 @@ export async function finalizeRankedMatch(userId, payload = {}) {
       userResult: result,
       userStats: { troopsKilled, siegeKilled, citiesCaptured, troopsLost, foodSent },
       userPerformance: performance,
-      userStarsDelta: rankUpdate.starsDelta,
+      userStarsDelta: rankUpdate ? rankUpdate.starsDelta : 0,
       durationSec,
+      isRanked,
     });
 
     const rawSummary = payload.matchSummary || payload.match_summary || {};
@@ -757,19 +765,21 @@ export async function finalizeRankedMatch(userId, payload = {}) {
       stage_id: stageId,
     };
 
-    await pool.query(
-      `UPDATE user_ranks
-       SET rank_tier = ?, rank_tier_index = ?, rank_stars = ?, rank_points = ?, peak_rank = ?
-       WHERE user_id = ?`,
-      [
-        rankUpdate.rankTier,
-        rankUpdate.rankTierIndex,
-        rankUpdate.rankStars,
-        rankUpdate.rankPoints,
-        rankUpdate.peakRank,
-        userId,
-      ],
-    );
+    if (isRanked && rankUpdate) {
+      await pool.query(
+        `UPDATE user_ranks
+         SET rank_tier = ?, rank_tier_index = ?, rank_stars = ?, rank_points = ?, peak_rank = ?
+         WHERE user_id = ?`,
+        [
+          rankUpdate.rankTier,
+          rankUpdate.rankTierIndex,
+          rankUpdate.rankStars,
+          rankUpdate.rankPoints,
+          rankUpdate.peakRank,
+          userId,
+        ],
+      );
+    }
 
     const [ins] = await pool.query(
       `INSERT INTO match_history
@@ -789,8 +799,8 @@ export async function finalizeRankedMatch(userId, payload = {}) {
         performance.grade,
         performance.score,
         teamSize,
-        rankUpdate.starsDelta,
-        rankUpdate.pointsDelta,
+        rankUpdate ? rankUpdate.starsDelta : 0,
+        rankUpdate ? rankUpdate.pointsDelta : 0,
         JSON.stringify(participants),
         JSON.stringify(matchSummary),
       ],

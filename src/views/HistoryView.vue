@@ -79,6 +79,10 @@ function formatDate(iso) {
   }
 }
 
+function isRankedMatch(item) {
+  return item?.mode === 'multiplayer' && Boolean(item?.matchSummary?.is_ranked);
+}
+
 function stageLabel(item) {
   if (item.mode === 'multiplayer') {
     const sum = item.matchSummary || {};
@@ -593,10 +597,13 @@ onMounted(() => {
                 <small class="muted"> {{ item.performanceScore || 0 }}{{ t('histExtra.ptsShort') }}</small>
               </td>
               <td>
-                <b :class="item.starsDelta > 0 ? 'up-txt' : item.starsDelta < 0 ? 'loss-col' : 'muted'">
-                  {{ item.starsDelta > 0 ? `+${item.starsDelta}` : item.starsDelta }}★
-                </b>
-                <small v-if="item.pointsDelta" class="muted"> (+{{ item.pointsDelta }})</small>
+                <template v-if="isRankedMatch(item)">
+                  <b :class="item.starsDelta > 0 ? 'up-txt' : item.starsDelta < 0 ? 'loss-col' : 'muted'">
+                    {{ item.starsDelta > 0 ? `+${item.starsDelta}` : item.starsDelta }}★
+                  </b>
+                  <small v-if="item.pointsDelta" class="muted"> (+{{ item.pointsDelta }})</small>
+                </template>
+                <span v-else class="muted">—</span>
               </td>
               <td>
                 <div class="stage-cell">
@@ -613,9 +620,9 @@ onMounted(() => {
                     :class="{ ally: op.isAlly }"
                   >
                     <span class="opp-rel">{{ op.isAlly ? t('history.ally') : 'VS' }}</span>
-                    <span class="opp-rk">{{ op.tierMeta.icon }}</span>
+                    <span v-if="isRankedMatch(item)" class="opp-rk">{{ op.tierMeta.icon }}</span>
                     <b>{{ localizeParticipant(op.name) }}</b>
-                    <small class="opp-tier" :style="{ color: op.tierMeta.color }">{{ op.tierMeta.name }}</small>
+                    <small v-if="isRankedMatch(item)" class="opp-tier" :style="{ color: op.tierMeta.color }">{{ op.tierMeta.name }}</small>
                     <em v-if="op.is_bot" class="bot-tag">Bot</em>
                   </span>
                   <span v-if="rowOtherParticipants(item).length > 3" class="opp-more">
@@ -678,15 +685,17 @@ onMounted(() => {
             <b>{{ selectedMatch.matchSummary?.cities_changed ?? selectedMatch.citiesCaptured ?? 0 }}</b>
           </div>
           <div class="md-ov-item">
-            <span>{{ t('history.gradeAndStars') }}</span>
+            <span>{{ isRankedMatch(selectedMatch) ? t('history.gradeAndStars') : t('history.gradeOnly') }}</span>
             <b>
               <span class="g-pill" :class="(selectedMatch.performanceGrade || 'B').toLowerCase()">
                 {{ selectedMatch.performanceGrade || 'B' }}
               </span>
-              <span :class="selectedMatch.starsDelta > 0 ? 'up-txt' : selectedMatch.starsDelta < 0 ? 'loss-col' : 'muted'">
-                {{ selectedMatch.starsDelta > 0 ? `+${selectedMatch.starsDelta}` : selectedMatch.starsDelta }}★
-              </span>
-              <small v-if="selectedMatch.pointsDelta" class="muted"> (+{{ selectedMatch.pointsDelta }}{{ t('histExtra.ptsShort') }})</small>
+              <template v-if="isRankedMatch(selectedMatch)">
+                <span :class="selectedMatch.starsDelta > 0 ? 'up-txt' : selectedMatch.starsDelta < 0 ? 'loss-col' : 'muted'">
+                  {{ selectedMatch.starsDelta > 0 ? `+${selectedMatch.starsDelta}` : selectedMatch.starsDelta }}★
+                </span>
+                <small v-if="selectedMatch.pointsDelta" class="muted"> (+{{ selectedMatch.pointsDelta }}{{ t('histExtra.ptsShort') }})</small>
+              </template>
             </b>
           </div>
         </div>
@@ -724,18 +733,18 @@ onMounted(() => {
             <h4 class="side-lbl ally"><Shield :size="14" /> {{ t('history.mySide') }}</h4>
             <article v-for="(p, idx) in detailView.mySide" :key="`my-${idx}`" class="md-pcard" :class="{ me: p.isMe }">
               <div class="md-pcard-top">
-                <RankBadge :tier="p.rank_tier || 'SAT'" :size="36" :show-label="false" :show-stars="false" compact />
+                <RankBadge v-if="isRankedMatch(selectedMatch)" :tier="p.rank_tier || 'SAT'" :size="36" :show-label="false" :show-stars="false" compact />
                 <div class="md-pinfo">
                   <div class="md-pname">
                     <b>{{ localizeParticipant(p.name) }}</b>
                     <span v-if="p.isMe" class="me-tag">{{ t('history.you') }}</span>
                     <em v-if="p.is_bot" class="bot-tag">Bot</em>
                   </div>
-                  <small :style="{ color: p.tierMeta.color }">{{ p.tierMeta.icon }} {{ p.tierMeta.name }}</small>
+                  <small v-if="isRankedMatch(selectedMatch)" :style="{ color: p.tierMeta.color }">{{ p.tierMeta.icon }} {{ p.tierMeta.name }}</small>
                 </div>
                 <div class="md-pgrade">
                   <span class="g-pill" :class="(p.performance_grade || 'B').toLowerCase()">{{ p.performance_grade || 'B' }}</span>
-                  <small :class="p.stars_delta > 0 ? 'up-txt' : p.stars_delta < 0 ? 'loss-col' : 'muted'">
+                  <small v-if="isRankedMatch(selectedMatch)" :class="p.stars_delta > 0 ? 'up-txt' : p.stars_delta < 0 ? 'loss-col' : 'muted'">
                     {{ p.stars_delta > 0 ? `+${p.stars_delta}` : p.stars_delta }}★
                   </small>
                 </div>
@@ -755,17 +764,17 @@ onMounted(() => {
             <div v-if="!detailView.enemySide.length" class="muted md-empty-side">{{ t('history.noEnemyData') }}</div>
             <article v-for="(p, idx) in detailView.enemySide" :key="`en-${idx}`" class="md-pcard enemy">
               <div class="md-pcard-top">
-                <RankBadge :tier="p.rank_tier || 'SAT'" :size="36" :show-label="false" :show-stars="false" compact />
+                <RankBadge v-if="isRankedMatch(selectedMatch)" :tier="p.rank_tier || 'SAT'" :size="36" :show-label="false" :show-stars="false" compact />
                 <div class="md-pinfo">
                   <div class="md-pname">
                     <b>{{ localizeParticipant(p.name) }}</b>
                     <em v-if="p.is_bot" class="bot-tag">Bot</em>
                   </div>
-                  <small :style="{ color: p.tierMeta.color }">{{ p.tierMeta.icon }} {{ p.tierMeta.name }}</small>
+                  <small v-if="isRankedMatch(selectedMatch)" :style="{ color: p.tierMeta.color }">{{ p.tierMeta.icon }} {{ p.tierMeta.name }}</small>
                 </div>
                 <div class="md-pgrade">
                   <span class="g-pill" :class="(p.performance_grade || 'B').toLowerCase()">{{ p.performance_grade || 'B' }}</span>
-                  <small :class="p.stars_delta > 0 ? 'up-txt' : p.stars_delta < 0 ? 'loss-col' : 'muted'">
+                  <small v-if="isRankedMatch(selectedMatch)" :class="p.stars_delta > 0 ? 'up-txt' : p.stars_delta < 0 ? 'loss-col' : 'muted'">
                     {{ p.stars_delta > 0 ? `+${p.stars_delta}` : p.stars_delta }}★
                   </small>
                 </div>

@@ -740,12 +740,15 @@ function recordMatchHistoryOnce(result) {
     siegeKilled,
     citiesCaptured,
   });
-  const localRankUpd = applyRankMatchDelta(currentUserRank.value || {}, {
-    result: finalResultStr,
-    performanceScore: localPerf.score,
-    performanceGrade: localPerf.grade,
-    teamSize,
-  });
+  const isRanked = Boolean(!props.campaignStage && (matched || String(props.activeRoom?.code || '').startsWith('RK')));
+  const localRankUpd = isRanked
+    ? applyRankMatchDelta(currentUserRank.value || {}, {
+        result: finalResultStr,
+        performanceScore: localPerf.score,
+        performanceGrade: localPerf.grade,
+        teamSize,
+      })
+    : null;
 
   matchSummaryStats.value = {
     troopsKilled,
@@ -756,6 +759,7 @@ function recordMatchHistoryOnce(result) {
     durationSec,
     newRecords,
     performance: localPerf,
+    isRanked,
     rankUpdate: localRankUpd,
     saved: false,
   };
@@ -813,11 +817,10 @@ function recordMatchHistoryOnce(result) {
       food_sent: pFood,
       performance_grade: pPerf.grade,
       performance_score: pPerf.score,
-      stars_delta: isMe ? localRankUpd.starsDelta : (pResult === 'win' ? 1 : 0),
+      stars_delta: isRanked ? (isMe ? (localRankUpd?.starsDelta || 0) : (pResult === 'win' ? 1 : 0)) : 0,
     };
   });
 
-  const isRanked = Boolean(matched || String(props.activeRoom?.code || '').startsWith('RK'));
   const mode = props.campaignStage ? 'campaign' : (props.activeRoom || matched ? 'multiplayer' : 'campaign');
   const roomId = props.activeRoom?.id || matched?.roomId || null;
   const matchKey = matched?.matchKey || (roomId ? `mm-${roomId}` : `local-${battleKey.value}-${Date.now()}`);
@@ -859,7 +862,7 @@ function recordMatchHistoryOnce(result) {
     if (matchSummaryStats.value) {
       matchSummaryStats.value.saved = true;
       if (data?.performance) matchSummaryStats.value.performance = data.performance;
-      if (data?.rankUpdate) {
+      if (isRanked && data?.rankUpdate) {
         matchSummaryStats.value.rankUpdate = data.rankUpdate;
         currentUserRank.value = {
           rankTier: data.rankUpdate.rankTier,
@@ -867,6 +870,8 @@ function recordMatchHistoryOnce(result) {
           rankPoints: data.rankUpdate.rankPoints,
           peakRank: data.rankUpdate.peakRank,
         };
+      } else if (!isRanked) {
+        matchSummaryStats.value.rankUpdate = null;
       }
     }
     if (!data?.duplicate) {
@@ -1550,7 +1555,7 @@ onMounted(async () => {
               </div>
             </div>
 
-            <div v-if="matchSummaryStats.rankUpdate" class="rank-delta-box">
+            <div v-if="matchSummaryStats.isRanked && matchSummaryStats.rankUpdate" class="rank-delta-box">
               <div class="rd-top">
                 <RankBadge
                   :tier="matchSummaryStats.rankUpdate.rankTier"

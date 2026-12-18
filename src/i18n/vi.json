@@ -412,6 +412,7 @@
     "mainWeather": "Thời tiết chính",
     "citiesChanged": "Thành đổi chủ",
     "gradeAndStars": "Đánh giá & Sao",
+    "gradeOnly": "Đánh giá",
     "prevPage": "Trang trước",
     "nextPage": "Trang sau",
     "pageInfo": "Trang {page} · Tổng {total} trận",

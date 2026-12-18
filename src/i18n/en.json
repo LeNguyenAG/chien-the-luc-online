@@ -412,6 +412,7 @@
     "mainWeather": "Main Weather",
     "citiesChanged": "Cities Changed",
     "gradeAndStars": "Grade & Stars",
+    "gradeOnly": "Grade",
     "prevPage": "Previous",
     "nextPage": "Next",
     "pageInfo": "Page {page} · Total {total} matches",
