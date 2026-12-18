@@ -1812,13 +1812,13 @@
       "moc": "Timber Workshop",
       "mocs": "+35% Siege training speed for connected cities!",
       "lua": "Golden Rice Field",
-      "luas": "Strategic farmland: +5.5 grain/s, +35 instant grain loot & +12% faction regen (weak defense!).",
+      "luas": "Strategic farmland: +8.3 grain/s, +35 instant grain loot & +12% faction regen (weak defense!).",
       "cn": "Livestock Ranch",
-      "cns": "Supplies meat & mounts: +4.8 grain/s, +30 loot, +10% march speed & +8% ATK!",
+      "cns": "Supplies meat & mounts: +7.2 grain/s, +30 loot, +10% march speed & +8% ATK!",
       "ca": "Fishing Village",
-      "cas": "Year-round seafood: +5.2 grain/s (NO Winter penalty!), +30 loot & +15% warship speed!",
+      "cas": "Year-round seafood: +7.8 grain/s (NO Winter penalty!), +30 loot & +15% warship speed!",
       "rs": "Hunting Forest & Lumber",
-      "rss": "Game & timber: +4.4 grain/s, +25 loot, +15% Ambush DMG & -20% Road/Camp/Cannon troop cost!"
+      "rss": "Game & timber: +6.6 grain/s, +25 loot, +15% Ambush DMG & -20% Road/Camp/Cannon troop cost!"
     },
     "tur": {
       "do": "Capital Cannon",

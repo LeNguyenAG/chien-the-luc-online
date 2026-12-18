@@ -256,7 +256,7 @@ export const RESOURCE_OUTPOSTS = Object.freeze({
     get summary() { return tr('data.warfare.outpost.KHO_LUONG.summary', "Raises carried grain capacity and reduces upkeep on long marches."); },
     effects: {
       grainCapacityBonus: 400,
-      grainRegenPerSec: 6,
+      grainRegenPerSec: 9,
       grainUpkeepMult: 0.9,
     },
   },
@@ -281,7 +281,7 @@ export const RESOURCE_OUTPOSTS = Object.freeze({
     captureCostTroops: 15,
     get summary() { return tr('data.warfare.outpost.RUNG_SAN.summary', "Supplies fresh rations; slightly boosts troop regen and attack."); },
     effects: {
-      grainRegenPerSec: 4,
+      grainRegenPerSec: 6,
       globalRegenPct: 0.08,
       attackBonus: 0.04,
     },

@@ -108,7 +108,7 @@ export const CITY_TIER_RULES = Object.freeze({
     wallRegenPerSec: 0.35,
     radius: 60,
     defenseBonus: 0.04,
-    grainPerSec: 4.8,
+    grainPerSec: 7.2,
     grainLoot: 55,
     globalRegenPct: 0.18,
     globalAttackBonus: 0.08,
@@ -216,7 +216,7 @@ export const CITY_TIER_RULES = Object.freeze({
     radius: 46,
     defenseBonus: 0.08,
     marchSpeedPct: 0.08,
-    grainPerSec: 0.6,
+    grainPerSec: 0.9,
     grainLoot: 10,
     get summary() { return tr('ce.t.nbs', "3/4-way road junction · Holding grants +8% march speed and prime spots for 🥷 Ambushes / 🚧 Barricades!"); },
   },
@@ -233,7 +233,7 @@ export const CITY_TIER_RULES = Object.freeze({
     defenseBonus: 0.12,
     woundedRecoveryBonus: 0.18,
     generalHealMult: 2.0,
-    grainPerSec: 1.2,
+    grainPerSec: 1.8,
     grainLoot: 15,
     get summary() { return tr('ce.t.yxs', "Saves +18% wounded troops & doubles wounded General HP recovery (×2)!"); },
   },
@@ -249,7 +249,7 @@ export const CITY_TIER_RULES = Object.freeze({
     radius: 56,
     defenseBonus: 0.08,
     productionBonus: { ARCHER: 0.28 },
-    grainPerSec: 0.6,
+    grainPerSec: 0.9,
     grainLoot: 12,
     get summary() { return tr('ce.t.tres', "+28% Archer production for connected cities!"); },
   },
@@ -265,7 +265,7 @@ export const CITY_TIER_RULES = Object.freeze({
     radius: 58,
     defenseBonus: 0.14,
     productionBonus: { INFANTRY: 0.25, SIEGE: 0.15 },
-    grainPerSec: 0.4,
+    grainPerSec: 0.6,
     grainLoot: 12,
     get summary() { return tr('ce.t.sats', "+25% Infantry & +15% Siege production for connected cities!"); },
   },
@@ -282,7 +282,7 @@ export const CITY_TIER_RULES = Object.freeze({
     defenseBonus: 0.06,
     marchSpeedPct: 0.06,
     productionBonus: { CAVALRY: 0.3 },
-    grainPerSec: 0.8,
+    grainPerSec: 1.2,
     grainLoot: 14,
     get summary() { return tr('ce.t.nguas', "+30% Cavalry production & +6% march speed for connected cities!"); },
   },
@@ -298,7 +298,7 @@ export const CITY_TIER_RULES = Object.freeze({
     radius: 58,
     defenseBonus: 0.12,
     productionBonus: { SIEGE: 0.35 },
-    grainPerSec: 0.4,
+    grainPerSec: 0.6,
     grainLoot: 14,
     get summary() { return tr('ce.t.mocs', "+35% Siege training speed for connected cities!"); },
   },
@@ -314,7 +314,7 @@ export const CITY_TIER_RULES = Object.freeze({
     radius: 60,
     defenseBonus: 0.04,
     globalRegenPct: 0.12,
-    grainPerSec: 5.5,
+    grainPerSec: 8.3,
     grainLoot: 35,
     get summary() { return tr('ce.t.luas', "Strategic farmland: +5.5 grain/s, +35 instant grain loot & +12% faction regen (weak defense!)."); },
   },
@@ -331,7 +331,7 @@ export const CITY_TIER_RULES = Object.freeze({
     defenseBonus: 0.08,
     marchSpeedPct: 0.1,
     globalAttackBonus: 0.08,
-    grainPerSec: 4.8,
+    grainPerSec: 7.2,
     grainLoot: 30,
     get summary() { return tr('ce.t.cns', "Supplies meat & mounts: +4.8 grain/s, +30 loot, +10% march speed & +8% ATK!"); },
   },
@@ -347,7 +347,7 @@ export const CITY_TIER_RULES = Object.freeze({
     radius: 60,
     defenseBonus: 0.1,
     boatSpeedBonus: 0.15,
-    grainPerSec: 5.2,
+    grainPerSec: 7.8,
     winterImmuneGrain: true,
     grainLoot: 30,
     get summary() { return tr('ce.t.cas', "Year-round seafood: +5.2 grain/s (NO Winter penalty!), +30 loot & +15% warship speed!"); },
@@ -365,7 +365,7 @@ export const CITY_TIER_RULES = Object.freeze({
     defenseBonus: 0.18,
     ambushDamageBonus: 0.15,
     buildDiscountPct: 0.2,
-    grainPerSec: 4.4,
+    grainPerSec: 6.6,
     grainLoot: 25,
     get summary() { return tr('ce.t.rss', "Game & timber: +4.4 grain/s, +25 loot, +15% Ambush DMG & -20% Road/Camp/Cannon troop cost!"); },
   },
@@ -540,7 +540,7 @@ export function computeNodeGrainEconomy(node, season = null) {
   const garrisonBonusPct = Math.round((garrisonMult - 1) * 100);
   const factionRatePerSec = computeNodeGrainPerSec(node, season);
   const owned = Boolean(node?.ownerId && node.ownerId !== CONQUEST_CONSTANTS.BANDIT_FACTION_ID);
-  const baseLocalTier = Number(CITY_TIER_RULES[node?.tier]?.grainPerSec || (node?.tier === 'KHO_LUONG' ? 4.8 : 1.2));
+  const baseLocalTier = Number(CITY_TIER_RULES[node?.tier]?.grainPerSec || (node?.tier === 'KHO_LUONG' ? 7.2 : 1.8));
   const ratePerSec = owned ? Math.round(Math.max(0.8, baseLocalTier * 3.5 * garrisonMult) * 10) / 10 : 0;
   const ratePerMin = Math.round(ratePerSec * 60);
   const ratePerHour = Math.round(ratePerSec * 3600);
@@ -620,14 +620,14 @@ export function computeNodeGrainPerSec(node, season = null) {
   const baseByTier = tier?.grainPerSec !== undefined
     ? tier.grainPerSec
     : node.tier === 'DO_THANH'
-      ? 3.6
+      ? 5.4
       : node.tier === 'TRONG_TRAN'
-        ? 2.6
+        ? 3.9
         : node.tier === 'KHO_LUONG'
-          ? 4.6
+          ? 7.2
           : node.tier === 'HUYEN_THANH'
-            ? 2.0
-            : 1.4;
+            ? 3.0
+            : 2.1;
   const seasonMult = season?.code === 'DONG'
     ? (tier?.winterImmuneGrain ? 1.0 : 0.78)
     : season?.code === 'THU'
