@@ -198,10 +198,10 @@ onMounted(() => {
 
         <div v-if="activeRoom" class="active-room-pill">
           <Users :size="14" />
-          Phòng <b>{{ activeRoom.name }}</b> (#{{ activeRoom.code }}) · {{ activeRoom.playerCount }}/{{ activeRoom.maxPlayers }}
+          {{ t('app.room') }} <b>{{ activeRoom.name }}</b> (#{{ activeRoom.code }}) · {{ activeRoom.playerCount }}/{{ activeRoom.maxPlayers }}
         </div>
         <div v-else-if="activeCampaignStage" class="active-room-pill">
-          Chiến dịch · Chương {{ activeCampaignStage.chapter }}: <b>{{ activeCampaignStage.name }}</b>
+          {{ t('app.campaignChapter', { chapter: activeCampaignStage.chapter }) }} <b>{{ activeCampaignStage.name }}</b>
         </div>
 
         <div class="game-topbar-right">

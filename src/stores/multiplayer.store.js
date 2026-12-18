@@ -1,6 +1,7 @@
 import { reactive } from 'vue';
 import { io } from 'socket.io-client';
 import api, { AUTH_TOKEN_KEY } from '../api/axios.js';
+import { t } from '../i18n/index.js';
 
 const SNAP_PREFIX = 'tts_mp_snap_';
 
@@ -137,7 +138,7 @@ const state = reactive({
 
     socket.on('mm:error', ({ message } = {}) => {
       state.mmQueue = null;
-      state.inviteNotice = message || 'Lỗi ghép trận.';
+      state.inviteNotice = (t('__locale__') === 'vi' && message) ? message : t('mp.mmError');
     });
 
     socket.on('pk:created', ({ room } = {}) => {
@@ -148,7 +149,7 @@ const state = reactive({
     });
 
     socket.on('pk:error', ({ message } = {}) => {
-      state.inviteNotice = message || 'Không thể tạo phòng PK.';
+      state.inviteNotice = (t('__locale__') === 'vi' && message) ? message : t('mp.pkCreateError');
     });
 
     socket.on('friend:invite', (inv) => {
@@ -160,21 +161,21 @@ const state = reactive({
     });
 
     socket.on('invite:sent', ({ targetDisplayName } = {}) => {
-      state.inviteNotice = `Đã gửi lời mời tới ${targetDisplayName || 'bạn bè'}!`;
+      state.inviteNotice = t('mp.inviteSent', { name: targetDisplayName || t('mp.friendFallback') });
     });
 
     socket.on('invite:accepted', (payload = {}) => {
       if (payload.room) state.currentRoom = payload.room;
-      const who = payload.acceptedBy?.displayName || 'Người chơi';
-      state.inviteNotice = `${who} đã tham gia phòng!`;
+      const who = payload.acceptedBy?.displayName || t('mp.playerFallback');
+      state.inviteNotice = t('mp.inviteAccepted', { name: who });
     });
 
     socket.on('invite:declined', ({ byDisplayName } = {}) => {
-      state.inviteNotice = `${byDisplayName || 'Người chơi'} đã từ chối lời mời.`;
+      state.inviteNotice = t('mp.inviteDeclined', { name: byDisplayName || t('mp.playerFallback') });
     });
 
     socket.on('invite:error', ({ message } = {}) => {
-      state.inviteNotice = message || 'Không thể gửi lời mời.';
+      state.inviteNotice = (t('__locale__') === 'vi' && message) ? message : t('mp.inviteError');
     });
 
     socket.on('friend:presence', (payload = {}) => {

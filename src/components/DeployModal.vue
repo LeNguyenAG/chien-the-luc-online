@@ -18,6 +18,7 @@ import {
 } from '../data/conquestEngine.js';
 import { GENERAL_ROLE_META } from '../stores/campaign.store.js';
 import { GeneralBannerIcon, OutpostIcon, UnitIcon } from './icons/index.js';
+import { t } from '../i18n/index.js';
 
 const UNIT_KEYS = ['INFANTRY', 'ARCHER', 'CAVALRY', 'SIEGE'];
 const QUICK_PCTS = [25, 50, 75, 100];
@@ -104,10 +105,10 @@ const estimatedSpeed = computed(() => Math.round(props.baseSpeed * speedMult.val
 const hasSiege = computed(() => selectedUnits.SIEGE > 0);
 const speedLabel = computed(() => {
   if (totalSelected.value <= 0) return '—';
-  if (speedMult.value >= 1.25) return 'Rất nhanh';
-  if (speedMult.value >= 0.95) return 'Bình thường';
-  if (speedMult.value >= 0.72) return 'Hơi chậm';
-  return 'Rất chậm';
+  if (speedMult.value >= 1.25) return t('deploy.speedVeryFast');
+  if (speedMult.value >= 0.95) return t('deploy.speedNormal');
+  if (speedMult.value >= 0.72) return t('deploy.speedSlow');
+  return t('deploy.speedVerySlow');
 });
 
 const cityGrain = computed(() => Math.max(0, Math.floor(Number(props.fromNode?.localGrain ?? 0))));
@@ -172,11 +173,11 @@ watch(
 
 <template>
   <div class="deploy-backdrop" @click.self="emit('cancel')" @pointerdown.stop>
-    <section class="deploy-modal panel" role="dialog" aria-modal="true" aria-label="Điều binh xuất quân">
+    <section class="deploy-modal panel" role="dialog" aria-modal="true" :aria-label="t('deploy.ariaLabel')">
       <header class="deploy-head">
         <div>
           <span class="deploy-eyebrow" :class="{ ally: toNode.isAlly }">
-            {{ toNode.isAlly ? 'LỆNH VIỆN QUÂN' : 'LỆNH XUẤT QUÂN TẤN CÔNG' }}
+            {{ toNode.isAlly ? t('deploy.eyebrowAlly') : t('deploy.eyebrowAttack') }}
           </span>
           <h3 class="route-title">
             <span>{{ fromNode.name }}</span>
@@ -184,14 +185,14 @@ watch(
             <span>{{ toNode.name }}</span>
           </h3>
           <small class="route-sub">
-            Lực lượng hiện có tại {{ fromNode.short }}: <b>{{ totalAvailable }}</b> lính ·
-            <OutpostIcon type="KHO_LUONG" :size="15" /> Lương kho: <b>{{ cityGrain }}</b>
+            {{ t('deploy.forcesAt', { name: fromNode.short }) }} <b>{{ totalAvailable }}</b> {{ t('deploy.soldiers') }} ·
+            <OutpostIcon type="KHO_LUONG" :size="15" /> {{ t('deploy.warehouseGrain') }} <b>{{ cityGrain }}</b>
             <template v-if="grainEconomy">
-              (+{{ grainEconomy.ratePerSec }}/s · {{ grainEconomy.ratePerMin }}/ph · nuôi tối đa <b>{{ grainEconomy.maxSustainedTroops }}</b> quân · xuất 1 đợt <b>~{{ grainEconomy.maxMarchTroops }}</b> quân<template v-if="grainEconomy.isOutpost"> · đồn trú <b>+{{ grainEconomy.garrisonBonusPct }}%</b></template>)
+              {{ t('deploy.econSummary', { sec: grainEconomy.ratePerSec, min: grainEconomy.ratePerMin, sustain: grainEconomy.maxSustainedTroops, march: grainEconomy.maxMarchTroops }) }}<template v-if="grainEconomy.isOutpost">{{ t('deploy.garrisonTag', { pct: grainEconomy.garrisonBonusPct }) }}</template>
             </template>
           </small>
         </div>
-        <button type="button" class="icon-button" title="Đóng" @click="emit('cancel')">
+        <button type="button" class="icon-button" :title="t('common.close')" @click="emit('cancel')">
           <X :size="17" />
         </button>
       </header>
@@ -201,7 +202,7 @@ watch(
         <!-- Cột trái: Chọn nhanh & 4 binh chủng -->
         <div class="deploy-col-left">
           <div class="quick-row">
-            <span>Chọn nhanh:</span>
+            <span>{{ t('deploy.quickSelect') }}</span>
             <div class="quick-btns">
               <button
                 v-for="pct in QUICK_PCTS"
@@ -226,7 +227,7 @@ watch(
                 <UnitIcon :unit="row.key" :size="26" />
                 <div>
                   <b>{{ row.meta.name }}</b>
-                  <small>Có: {{ row.available }}</small>
+                  <small>{{ t('deploy.available', { n: row.available }) }}</small>
                 </div>
               </div>
 
@@ -257,12 +258,12 @@ watch(
         <div class="deploy-col-right">
           <div class="gen-section">
             <div class="gen-section-head">
-              <span><Crown :size="14" /> Tướng tại {{ fromNode.short }}</span>
-              <small>{{ selectedGeneralRole ? '1 tướng xuất trận' : 'Ở lại thủ thành' }}</small>
+              <span><Crown :size="14" /> {{ t('deploy.generalsAt', { name: fromNode.short }) }}</span>
+              <small>{{ selectedGeneralRole ? t('deploy.oneGenSelected') : t('deploy.stayDefend') }}</small>
             </div>
 
             <div v-if="!stationedGenerals.length && !fallenGenerals.length && !elsewhereGenerals.length" class="gen-empty">
-              Không có tướng nào đang cắm cờ tại thành này.
+              {{ t('deploy.noGenerals') }}
             </div>
 
             <div v-else class="gen-list">
@@ -283,7 +284,7 @@ watch(
                 <em class="g-state">
                   <Swords v-if="selectedGeneralRole === g.role" :size="11" />
                   <Shield v-else :size="11" />
-                  {{ selectedGeneralRole === g.role ? 'Đi cùng' : 'Thủ thành' }}
+                  {{ selectedGeneralRole === g.role ? t('deploy.marchWith') : t('deploy.defend') }}
                 </em>
               </button>
 
@@ -291,9 +292,9 @@ watch(
                 <GeneralBannerIcon :role="g.role" :size="20" />
                 <div class="g-info">
                   <b>{{ g.name }}</b>
-                  <small>Đang đóng tại {{ g.stationedName || g.stationedCode }}</small>
+                  <small>{{ t('deploy.stationedAt', { name: g.stationedName || g.stationedCode }) }}</small>
                 </div>
-                <em class="g-state">Khác thành</em>
+                <em class="g-state">{{ t('deploy.otherCity') }}</em>
               </div>
 
               <div v-for="g in fallenGenerals" :key="`dead-${g.role}`" class="gen-chip disabled dead">
@@ -301,27 +302,27 @@ watch(
                 <GeneralBannerIcon :role="g.role" :size="20" />
                 <div class="g-info">
                   <b>{{ g.name }}</b>
-                  <small>Không thể hồi sinh trong trận này</small>
+                  <small>{{ t('deploy.cannotRevive') }}</small>
                 </div>
-                <em class="g-state dead-tag">Đã tử trận</em>
+                <em class="g-state dead-tag">{{ t('deploy.fallen') }}</em>
               </div>
             </div>
           </div>
 
           <div class="estimate-grid">
             <div class="est-card">
-              <span><Gauge :size="12" /> Tốc độ dự tính</span>
+              <span><Gauge :size="12" /> {{ t('deploy.estSpeed') }}</span>
               <b :class="{ slow: hasSiege }">
                 {{ estimatedSpeed }} px/s <small>({{ speedLabel }})</small>
               </b>
             </div>
             <div class="est-card">
-              <span><Wheat :size="12" /> Lương / Kho còn lại</span>
+              <span><Wheat :size="12" /> {{ t('deploy.grainRemain') }}</span>
               <b :class="{ warn: grainShortage }">
-                {{ carriedGrain }} đi · còn {{ remainingCityGrain }}
+                {{ t('deploy.grainSplit', { carried: carriedGrain, remain: remainingCityGrain }) }}
               </b>
               <small v-if="estTripDrain > 0">
-                Tiêu hao (~{{ estTravelSec }}s): <b>{{ estTripDrain }}</b>
+                {{ t('deploy.tripDrain', { sec: estTravelSec }) }} <b>{{ estTripDrain }}</b>
                 <template v-if="grainUpkeepPct < 100"> ({{ grainUpkeepPct }}%)</template>
               </small>
             </div>
@@ -329,33 +330,33 @@ watch(
 
           <div v-if="hasSiege" class="deploy-warn">
             <AlertTriangle :size="13" />
-            <span>Có kẹp <b>Công Thành</b> — tốc độ hành quân bị kéo chậm!</span>
+            <span>{{ t('deploy.warnSiege') }}</span>
           </div>
           <div v-if="grainShortage" class="deploy-warn danger">
             <AlertTriangle :size="13" />
-            <span>Thiếu lương ({{ carriedGrain }} / ~{{ Math.max(neededGrain, estTripDrain) }}) — dễ cạn giữa đường!</span>
+            <span>{{ t('deploy.warnShortage', { carried: carriedGrain, need: Math.max(neededGrain, estTripDrain) }) }}</span>
           </div>
           <div v-else-if="lowCityGrain" class="deploy-warn">
             <AlertTriangle :size="13" />
-            <span>Kho lương {{ fromNode.short }} chỉ còn <b>{{ remainingCityGrain }}</b> sau khi xuất quân!</span>
+            <span>{{ t('deploy.warnLow', { name: fromNode.short, remain: remainingCityGrain }) }}</span>
           </div>
         </div>
       </div>
 
       <footer class="deploy-foot">
         <div class="foot-summary">
-          Xuất: <b>{{ totalSelected }}</b> · Còn giữ thành: <b>{{ remainingGarrison }}</b>
+          {{ t('deploy.footDeploy') }} <b>{{ totalSelected }}</b> · {{ t('deploy.footRemain') }} <b>{{ remainingGarrison }}</b>
         </div>
         <div class="foot-actions">
-          <button type="button" class="button button-ghost" @click="emit('cancel')">Hủy</button>
+          <button type="button" class="button button-ghost" @click="emit('cancel')">{{ t('common.cancel') }}</button>
           <button
             v-if="toNode.isAlly"
             type="button"
             class="button button-secondary"
-            title="Chuyển lúa bằng xe ngựa sang thành này"
+            :title="t('deploy.supplyTip')"
             @click="emit('open-supply')"
           >
-            <Wheat :size="15" /> Vận lương
+            <Wheat :size="15" /> {{ t('deploy.supplyBtn') }}
           </button>
           <button
             type="button"
@@ -363,7 +364,7 @@ watch(
             :disabled="totalSelected < 1"
             @click="handleConfirm"
           >
-            <Swords :size="15" /> Xuất quân ({{ totalSelected }})
+            <Swords :size="15" /> {{ t('deploy.confirmBtn', { n: totalSelected }) }}
           </button>
         </div>
       </footer>

@@ -12,6 +12,7 @@ import {
 } from '@lucide/vue';
 import { SUPPLY_WAGON_RULES } from '../data/conquestEngine.js';
 import { OutpostIcon } from './icons/index.js';
+import { t } from '../i18n/index.js';
 
 const QUICK_PCTS = [25, 50, 75, 100];
 
@@ -88,10 +89,10 @@ watch(
 
 <template>
   <div class="supply-backdrop" @click.self="emit('cancel')" @pointerdown.stop>
-    <section class="supply-modal panel" role="dialog" aria-modal="true" aria-label="Vận lương bằng xe ngựa">
+    <section class="supply-modal panel" role="dialog" aria-modal="true" :aria-label="t('supply.eyebrow')">
       <header class="sm-head">
         <div>
-          <span class="sm-eyebrow">VẬN LƯƠNG BẰNG XE NGỰA</span>
+          <span class="sm-eyebrow">{{ t('supply.eyebrow') }}</span>
           <h3 class="sm-title">
             <OutpostIcon type="KHO_LUONG" :size="20" />
             <span>{{ fromNode.name }}</span>
@@ -99,7 +100,7 @@ watch(
             <span v-if="selectedTarget">{{ selectedTarget.short }}</span>
           </h3>
         </div>
-        <button type="button" class="icon-button" title="Đóng" @click="emit('cancel')">
+        <button type="button" class="icon-button" :title="t('common.close')" @click="emit('cancel')">
           <X :size="17" />
         </button>
       </header>
@@ -107,31 +108,31 @@ watch(
       <!-- Kinh tế lúa tại thành xuất phát -->
       <div class="sm-econ-grid">
         <div class="sm-econ-box gold">
-          <span><Wheat :size="12" /> Lúa hiện có</span>
+          <span><Wheat :size="12" /> {{ t('supply.currentGrain') }}</span>
           <b>{{ economy.localGrain.toLocaleString('vi-VN') }} <small>/ {{ economy.localGrainMax }}</small></b>
         </div>
         <div class="sm-econ-box">
-          <span>Sản lượng lúa</span>
-          <b>+{{ economy.ratePerSec }}/s <small>({{ economy.ratePerMin }}/ph · {{ economy.ratePerHour.toLocaleString('vi-VN') }}/h)</small></b>
+          <span>{{ t('supply.production') }}</span>
+          <b>+{{ economy.ratePerSec }}/s <small>({{ economy.ratePerMin }}/m · {{ economy.ratePerHour.toLocaleString('vi-VN') }}/h)</small></b>
           <em v-if="economy.isOutpost" class="sm-garrison-tag">
-            Đồn trú: +{{ economy.garrisonBonusPct }}% / {{ economy.garrisonBonusCapPct }}%
+            {{ t('supply.garrison', { pct: economy.garrisonBonusPct, cap: economy.garrisonBonusCapPct }) }}
           </em>
         </div>
         <div class="sm-econ-box">
-          <span><Users :size="12" /> Ước tính nuôi tối đa</span>
-          <b>{{ economy.maxSustainedTroops }} quân</b>
+          <span><Users :size="12" /> {{ t('supply.maxSustain') }}</span>
+          <b>{{ t('supply.troops', { n: economy.maxSustainedTroops }) }}</b>
         </div>
         <div class="sm-econ-box">
-          <span><Shield :size="12" /> Đủ xuất quân 1 đợt</span>
-          <b>~{{ economy.maxMarchTroops }} quân</b>
+          <span><Shield :size="12" /> {{ t('supply.maxMarch') }}</span>
+          <b>~{{ t('supply.troops', { n: economy.maxMarchTroops }) }}</b>
         </div>
       </div>
 
       <div class="sm-body">
         <div class="sm-field">
-          <label for="supply-target">Thành / Kho lúa đích (đang kết nối quan đạo)</label>
+          <label for="supply-target">{{ t('supply.targetLabel') }}</label>
           <div v-if="!targets.length" class="sm-empty">
-            Không có thành phe mình hoặc đồng minh nào đang nối liền quan đạo với {{ fromNode.short }}.
+            {{ t('supply.noTarget', { name: fromNode.short }) }}
           </div>
           <select v-else id="supply-target" v-model="selectedTargetCode" class="sm-select">
             <option v-for="t in targets" :key="t.code" :value="t.code">
@@ -142,7 +143,7 @@ watch(
 
         <div class="sm-field">
           <div class="sm-qty-head">
-            <label>Số lượng lúa chuyển đi</label>
+            <label>{{ t('supply.qtyLabel') }}</label>
             <div class="sm-quick-btns">
               <button
                 v-for="pct in QUICK_PCTS"
@@ -180,22 +181,22 @@ watch(
 
         <div class="sm-preview">
           <div class="sm-pv-item">
-            <span><Gauge :size="13" /> Tốc độ xe ngựa</span>
-            <b>{{ wagonSpeed }} px/s <small>(×{{ SUPPLY_WAGON_RULES.SPEED_MULT }} · nhanh hơn Bộ/Công thành)</small></b>
+            <span><Gauge :size="13" /> {{ t('supply.speedLabel') }}</span>
+            <b>{{ wagonSpeed }} px/s <small>{{ t('supply.speedNote', { mult: SUPPLY_WAGON_RULES.SPEED_MULT }) }}</small></b>
           </div>
           <div class="sm-pv-item">
-            <span><Clock :size="13" /> Thời gian tới nơi</span>
-            <b>{{ selectedTarget ? `~${selectedTarget.etaSec} giây` : '—' }}</b>
+            <span><Clock :size="13" /> {{ t('supply.etaLabel') }}</span>
+            <b>{{ selectedTarget ? t('supply.etaSec', { sec: selectedTarget.etaSec }) : '—' }}</b>
           </div>
           <div class="sm-pv-item">
-            <span>Kho {{ fromNode.short }} còn lại</span>
-            <b>{{ remainingOrigin.toLocaleString('vi-VN') }} lúa</b>
+            <span>{{ t('supply.originRemain', { name: fromNode.short }) }}</span>
+            <b>{{ t('supply.grainUnit', { n: remainingOrigin.toLocaleString('vi-VN') }) }}</b>
           </div>
           <div class="sm-pv-item">
-            <span>Kho đích sau khi nhận</span>
+            <span>{{ t('supply.targetAfter') }}</span>
             <b>
               {{ targetAfter.toLocaleString('vi-VN') }}
-              <small v-if="targetOverflow > 0">(+{{ targetOverflow }} vào tổng lương phe)</small>
+              <small v-if="targetOverflow > 0">{{ t('supply.overflow', { n: targetOverflow }) }}</small>
             </b>
           </div>
         </div>
@@ -203,17 +204,17 @@ watch(
         <div class="sm-warn">
           <AlertTriangle :size="15" />
           <span>
-            <b>Lưu ý chiến thuật:</b> Xe ngựa gần như không có sức chiến đấu. Nếu bị quân địch chặn giữa đường mà không có quân hộ tống (trong bán kính {{ SUPPLY_WAGON_RULES.ESCORT_RADIUS_PX }}px), địch sẽ cướp <b>{{ Math.round(SUPPLY_WAGON_RULES.RAID_LOOT_RATIO * 100) }}%</b> lượng lúa!
+            <b>{{ t('supply.warnTitle') }}</b> {{ t('supply.warnBody', { radius: SUPPLY_WAGON_RULES.ESCORT_RADIUS_PX, pct: Math.round(SUPPLY_WAGON_RULES.RAID_LOOT_RATIO * 100) }) }}
           </span>
         </div>
       </div>
 
       <footer class="sm-foot">
-        <span class="sm-foot-note">Tối thiểu {{ minSendable }} lúa mỗi chuyến</span>
+        <span class="sm-foot-note">{{ t('supply.minNote', { min: minSendable }) }}</span>
         <div class="sm-foot-actions">
-          <button type="button" class="button button-ghost" @click="emit('cancel')">Hủy</button>
+          <button type="button" class="button button-ghost" @click="emit('cancel')">{{ t('common.cancel') }}</button>
           <button type="button" class="button sm-send-btn" :disabled="!canConfirm" @click="handleConfirm">
-            <Wheat :size="15" /> Xuất xe lương ({{ grainAmount }})
+            <Wheat :size="15" /> {{ t('supply.sendBtn', { n: grainAmount }) }}
           </button>
         </div>
       </footer>

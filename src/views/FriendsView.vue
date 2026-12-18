@@ -221,7 +221,7 @@ onBeforeUnmount(() => {
             <div class="fr-card-left">
               <div class="av-wrap">
                 <UserAvatar :src="f.avatarUrl" :name="f.displayName" :size="42" :is-bot="f.isBot" />
-                <i class="dot" :class="{ on: f.isOnline || f.isBot }" :title="(f.isOnline || f.isBot) ? 'Đang Online' : 'Offline'" />
+                <i class="dot" :class="{ on: f.isOnline || f.isBot }" :title="(f.isOnline || f.isBot) ? t('common.online') : t('common.offline')" />
               </div>
               <div class="fr-meta">
                 <b>{{ f.displayName }} <em v-if="f.isBot" class="bot-tag">Bot</em></b>

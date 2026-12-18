@@ -50,7 +50,7 @@ async function handleSendOtp() {
   forgotLoading.value = true;
   try {
     const res = await auth.forgotPassword(em);
-    localNotice.value = res.message || t('auth.otpSentOk');
+    localNotice.value = res.code ? t(`errors.${res.code}`) : (res.message || t('auth.otpSentOk'));
     forgotStep.value = 2;
   } catch (err) {
     localError.value = apiError(err, t('auth.errSendOtp'));
@@ -85,7 +85,7 @@ async function handleResetPassword() {
     if (res.username) username.value = res.username;
     password.value = '';
     mode.value = 'login';
-    localNotice.value = res.message || t('auth.resetOk');
+    localNotice.value = t('auth.resetOk');
   } catch (err) {
     localError.value = apiError(err, t('auth.errReset'));
   } finally {
@@ -141,7 +141,7 @@ async function handleSubmit() {
     </div>
     <section class="auth-story">
       <div class="auth-brand">
-        <img src="/assets/Thaoluocdai.png" alt="Thao Lược Đài" class="brand-logo-img" />
+        <img src="/assets/Thaoluocdai.png" :alt="t('brand.name')" class="brand-logo-img" />
         {{ t('brand.name') }}
       </div>
 
@@ -181,7 +181,7 @@ async function handleSubmit() {
     <section class="auth-form-panel">
       <div class="auth-card">
         <div class="mobile-auth-brand">
-          <img src="/assets/Thaoluocdai.png" alt="Thao Lược Đài" class="brand-logo-img" />
+          <img src="/assets/Thaoluocdai.png" :alt="t('brand.name')" class="brand-logo-img" />
           {{ t('brand.name') }}
         </div>
 

@@ -22,12 +22,12 @@ function validateAvatarInput(raw) {
 
   const byteLen = Buffer.byteLength(val, 'utf8');
   if (byteLen > MAX_AVATAR_BYTES) {
-    return { ok: false, message: 'Ảnh đại diện vượt quá giới hạn 500KB. Vui lòng chọn ảnh nhỏ hơn.' };
+    return { ok: false, code: 'AVATAR_TOO_LARGE', message: 'Ảnh đại diện vượt quá giới hạn 500KB. Vui lòng chọn ảnh nhỏ hơn.' };
   }
   const isDataUrl = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(val);
   const isHttpUrl = /^https?:\/\/[^\s"'<>]{4,2000}$/i.test(val);
   if (!isDataUrl && !isHttpUrl) {
-    return { ok: false, message: 'Ảnh đại diện phải là ảnh PNG/JPG/WebP/GIF hợp lệ hoặc URL https.' };
+    return { ok: false, code: 'AVATAR_INVALID', message: 'Ảnh đại diện phải là ảnh PNG/JPG/WebP/GIF hợp lệ hoặc URL https.' };
   }
   return { ok: true, value: val };
 }
@@ -41,17 +41,18 @@ router.post('/register', async (req, res) => {
 
     if (!/^[a-z0-9_.-]{3,32}$/.test(rawUsername)) {
       return res.status(400).json({
+        code: 'INVALID_USERNAME',
         message: 'Tên đăng nhập phải từ 3–32 ký tự (chỉ gồm chữ thường, số, _, ., -).',
       });
     }
     if (password.length < 6 || password.length > 100) {
-      return res.status(400).json({ message: 'Mật khẩu phải từ 6 ký tự trở lên.' });
+      return res.status(400).json({ code: 'INVALID_PASSWORD_LENGTH', message: 'Mật khẩu phải từ 6 ký tự trở lên.' });
     }
     const displayName = (rawDisplayName || rawUsername).slice(0, 80);
     const email = rawEmail || null;
 
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return res.status(400).json({ message: 'Địa chỉ email không hợp lệ.' });
+      return res.status(400).json({ code: 'INVALID_EMAIL', message: 'Địa chỉ email không hợp lệ.' });
     }
 
     const [existing] = await pool.query(
@@ -62,10 +63,11 @@ router.post('/register', async (req, res) => {
     );
     if (existing.length) {
       const dup = existing[0];
-      const msg = dup.username === rawUsername
+      const isUser = dup.username === rawUsername;
+      const msg = isUser
         ? 'Tên đăng nhập này đã có người sử dụng.'
         : 'Email này đã được đăng ký.';
-      return res.status(409).json({ message: msg });
+      return res.status(409).json({ code: isUser ? 'USERNAME_EXISTS' : 'EMAIL_EXISTS', message: msg });
     }
 
     // Tài khoản đầu tiên trong hệ thống được cấp quyền ADMIN để quản lý mùa giải
@@ -108,15 +110,15 @@ router.post('/login', async (req, res) => {
     );
     const row = rows[0];
     if (!row) {
-      return res.status(401).json({ message: 'Tên đăng nhập hoặc mật khẩu không chính xác.' });
+      return res.status(401).json({ code: 'INVALID_CREDENTIALS', message: 'Tên đăng nhập hoặc mật khẩu không chính xác.' });
     }
     if (!row.is_active) {
-      return res.status(403).json({ message: 'Tài khoản này đang bị tạm khóa.' });
+      return res.status(403).json({ code: 'ACCOUNT_DISABLED', message: 'Tài khoản này đang bị tạm khóa.' });
     }
 
     const matched = await bcrypt.compare(password, row.password_hash);
     if (!matched) {
-      return res.status(401).json({ message: 'Tên đăng nhập hoặc mật khẩu không chính xác.' });
+      return res.status(401).json({ code: 'INVALID_CREDENTIALS', message: 'Tên đăng nhập hoặc mật khẩu không chính xác.' });
     }
 
     await pool.query('UPDATE users SET last_login_at = NOW(3) WHERE id = ?', [row.id]);
@@ -144,7 +146,7 @@ async function handleUpdateProfile(req, res) {
 
     if (body.avatarUrl !== undefined || body.avatar_url !== undefined) {
       const check = validateAvatarInput(body.avatarUrl ?? body.avatar_url);
-      if (!check.ok) return res.status(400).json({ message: check.message });
+      if (!check.ok) return res.status(400).json({ code: check.code || 'AVATAR_INVALID', message: check.message });
       updates.push('avatar_url = ?');
       params.push(check.value);
     }
@@ -163,7 +165,7 @@ async function handleUpdateProfile(req, res) {
       }
       if (cleanEmail) {
         const [dup] = await pool.query('SELECT id FROM users WHERE email = ? AND id <> ? LIMIT 1', [cleanEmail, uid]);
-        if (dup.length) return res.status(409).json({ message: 'Email này đã được sử dụng bởi tài khoản khác.' });
+        if (dup.length) return res.status(409).json({ code: 'EMAIL_EXISTS', message: 'Email này đã được sử dụng bởi tài khoản khác.' });
       }
       updates.push('email = ?');
       params.push(cleanEmail);
@@ -215,7 +217,7 @@ router.post('/forgot-password', async (req, res) => {
     );
     const user = rows[0];
     if (!user || !user.is_active || user.is_bot) {
-      return res.status(404).json({ message: 'Không tìm thấy tài khoản nào đăng ký với email này.' });
+      return res.status(404).json({ code: 'EMAIL_NOT_FOUND', message: 'Không tìm thấy tài khoản nào đăng ký với email này.' });
     }
 
     const otpCode = String(crypto.randomInt(100000, 1000000));
@@ -235,6 +237,7 @@ router.post('/forgot-password', async (req, res) => {
 
     return res.json({
       ok: true,
+      code: mailRes.sent ? 'OTP_SENT' : 'OTP_SENT_CONSOLE',
       delivery: mailRes.sent ? 'smtp' : 'console',
       message: mailRes.sent
         ? 'Đã gửi mã OTP 6 số (kèm tên đăng nhập) tới email của bạn. Mã có hiệu lực 10 phút.'
@@ -273,13 +276,13 @@ router.post('/reset-password', async (req, res) => {
     );
     const user = rows[0];
     if (!user) {
-      return res.status(400).json({ message: 'Mã OTP không hợp lệ hoặc đã hết hạn (10 phút).' });
+      return res.status(400).json({ code: 'RESET_CODE_EXPIRED', message: 'Mã OTP không hợp lệ hoặc đã hết hạn (10 phút).' });
     }
 
     const expectedBuf = Buffer.from(String(user.reset_code), 'utf8');
     const actualBuf = Buffer.from(hashOtpCode(code), 'utf8');
     if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) {
-      return res.status(400).json({ message: 'Mã OTP không chính xác. Vui lòng kiểm tra lại.' });
+      return res.status(400).json({ code: 'RESET_CODE_INVALID', message: 'Mã OTP không chính xác. Vui lòng kiểm tra lại.' });
     }
 
     const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);

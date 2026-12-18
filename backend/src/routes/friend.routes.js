@@ -153,7 +153,7 @@ router.post('/request', requireAuth, async (req, res) => {
     );
     const target = targets[0];
     if (!target || !target.is_active) {
-      return res.status(404).json({ message: 'Không tìm thấy người chơi này.' });
+      return res.status(404).json({ code: 'USER_NOT_FOUND', message: 'Không tìm thấy người chơi này.' });
     }
 
     const [existing] = await pool.query(
@@ -166,10 +166,10 @@ router.post('/request', requireAuth, async (req, res) => {
     if (existing.length) {
       const rel = existing[0];
       if (rel.status === 'accepted') {
-        return res.json({ ok: true, status: 'accepted', friendshipId: Number(rel.id), message: 'Hai bạn đã là bạn bè.' });
+        return res.json({ ok: true, code: 'ALREADY_FRIENDS', status: 'accepted', friendshipId: Number(rel.id), message: 'Hai bạn đã là bạn bè.' });
       }
       if (rel.status === 'blocked') {
-        return res.status(403).json({ message: 'Không thể gửi lời mời kết bạn tới người dùng này.' });
+        return res.status(403).json({ code: 'USER_BLOCKED', message: 'Không thể gửi lời mời kết bạn tới người dùng này.' });
       }
       if (rel.requester_id === targetUserId) {
         // Đối phương đã gửi trước -> chấp nhận luôn!
@@ -192,6 +192,7 @@ router.post('/request', requireAuth, async (req, res) => {
 
     return res.status(201).json({
       ok: true,
+      code: target.is_bot ? 'FRIEND_AUTO_ACCEPTED' : 'FRIEND_REQUEST_SENT',
       friendshipId: Number(ins.insertId),
       status,
       autoAccepted: Boolean(target.is_bot),
@@ -220,7 +221,7 @@ router.post('/:friendshipId/respond', requireAuth, async (req, res) => {
       [friendshipId, uid],
     );
     const rel = rows[0];
-    if (!rel) return res.status(404).json({ message: 'Không tìm thấy lời mời kết bạn.' });
+    if (!rel) return res.status(404).json({ code: 'FRIEND_REQUEST_NOT_FOUND', message: 'Không tìm thấy lời mời kết bạn.' });
 
     const io = req.app.get('io');
     if (action === 'reject') {

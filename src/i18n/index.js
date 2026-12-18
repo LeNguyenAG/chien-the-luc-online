@@ -1,7 +1,7 @@
 import { reactive } from 'vue';
 import vi from './vi.json';
 import en from './en.json';
-import api, { AUTH_TOKEN_KEY } from '../api/axios.js';
+import api, { AUTH_TOKEN_KEY, setApiErrorTranslator } from '../api/axios.js';
 
 const LOCALE_KEY = 'tld_locale_v1';
 const MESSAGES = { vi, en };
@@ -37,6 +37,7 @@ function applyHtmlLang(lang) {
 applyHtmlLang(i18nState.locale);
 
 export function t(key, params = null) {
+  if (key === '__locale__') return i18nState.locale;
   const dict = MESSAGES[i18nState.locale] || vi;
   let text = resolvePath(dict, key) ?? resolvePath(vi, key) ?? key;
   if (params && typeof params === 'object') {
@@ -73,6 +74,8 @@ export function syncLocaleFromUser(user) {
     setLocale(lang, { sync: false });
   }
 }
+
+setApiErrorTranslator((k, p) => t(k, p));
 
 export function useI18n() {
   return {

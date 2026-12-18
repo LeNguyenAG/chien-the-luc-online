@@ -5,6 +5,7 @@ import {
   STARS_PER_TIER,
   getRankTier,
 } from '../../data/rank.data.js';
+import { t } from '../../i18n/index.js';
 
 const props = defineProps({
   tier: { type: [String, Number], default: 'SAT' },
@@ -85,7 +86,7 @@ const isInfiniteStars = computed(() => Boolean(tierMeta.value.isTopServer) && sa
     class="rank-badge"
     :class="{ compact, 'has-glow': vis.sheen, 'is-emperor': vis.prismatic }"
     :style="{ '--rglow': vis.glow, '--rrim': vis.rim }"
-    :title="`${tierMeta.name} · ${safeStars} sao · ${safePoints}/${POINTS_PER_BONUS_STAR} điểm tinh anh`"
+    :title="t('app.rankBadgeTitle', { name: tierMeta.name, stars: safeStars, points: safePoints, max: POINTS_PER_BONUS_STAR })"
   >
     <div class="emblem-wrap" :style="{ width: `${size}px`, height: `${size}px` }">
       <svg :width="size" :height="size" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Gamepad2, Keyboard, Mouse, RotateCcw, X } from '@lucide/vue';
 import LanguageSwitcher from './LanguageSwitcher.vue';
+import { t } from '../i18n/index.js';
 import {
   CONTROL_ACTIONS,
   CONTROL_PRESETS,
@@ -136,22 +137,22 @@ onBeforeUnmount(() => {
     <section class="ctrl-modal" role="dialog" aria-modal="true">
       <header class="ctrl-head">
         <div>
-          <span class="eyebrow">3 Kiểu Điều Khiển &amp; Tùy Chỉnh Phím / Chuột Từng Thao Tác</span>
-          <h3><Gamepad2 :size="18" /> Cài Đặt Điều Khiển Thao Lược Đài</h3>
+          <span class="eyebrow">{{ t('controls.eyebrow') }}</span>
+          <h3><Gamepad2 :size="18" /> {{ t('controls.title') }}</h3>
         </div>
         <div style="display:flex;align-items:center;gap:8px">
           <LanguageSwitcher compact />
-          <button class="icon-btn" @click="$emit('close')"><X :size="16" /> Xong</button>
+          <button class="icon-btn" @click="$emit('close')"><X :size="16" /> {{ t('app.done') }}</button>
         </div>
       </header>
 
       <!-- CHỌN NGƯỜI CHƠI P1 / P2 -->
       <div class="player-tabs">
         <button :class="{ active: activePlayer === 'F1' }" @click="activePlayer = 'F1'; listeningAction = null">
-          🔴 Người chơi 1 (P1) — {{ CONTROL_PRESETS[profiles.F1?.preset]?.short || '⚙️ Tùy chỉnh' }}
+          🔴 {{ t('controls.p1') }} — {{ CONTROL_PRESETS[profiles.F1?.preset]?.short || `⚙️ ${t('controls.custom')}` }}
         </button>
         <button v-if="showP2" :class="{ active: activePlayer === 'F2' }" @click="activePlayer = 'F2'; listeningAction = null">
-          🔵 Người chơi 2 (P2) — {{ CONTROL_PRESETS[profiles.F2?.preset]?.short || '⚙️ Tùy chỉnh' }}
+          🔵 {{ t('controls.p2') }} — {{ CONTROL_PRESETS[profiles.F2?.preset]?.short || `⚙️ ${t('controls.custom')}` }}
         </button>
       </div>
 
@@ -176,15 +177,15 @@ onBeforeUnmount(() => {
       <div class="aim-row">
         <label class="aim-toggle">
           <input type="checkbox" :checked="currentProfile.usesMouseAim" @change="toggleMouseAim" />
-          <span><b>🖱️ Di chuột tự trỏ thành trên bản đồ</b> (hỗ trợ kéo-thả chuột trái &amp; dùng nút hông chuột trực tiếp lên thành đang rê tới)</span>
+          <span><b>🖱️ {{ t('controls.hoverHint') }}</b></span>
         </label>
-        <button class="reset-btn" @click="resetPlayerDefaults"><RotateCcw :size="13" /> Mặc định</button>
+        <button class="reset-btn" @click="resetPlayerDefaults"><RotateCcw :size="13" /> {{ t('controls.resetDefault') }}</button>
       </div>
 
       <!-- THÔNG BÁO ĐANG CHỜ GÁN PHÍM / NÚT CHUỘT -->
       <div v-if="listeningAction" class="listen-banner">
-        <span>⏳ Đang chờ nút mới cho <b>{{ CONTROL_ACTIONS.find((a) => a.id === listeningAction)?.label }}</b> — hãy bấm <b>phím bất kỳ</b>, <b>Chuột Trái/Phải/Giữa</b>, <b>Cuộn Lên/Xuống</b> hoặc <b>2 Nút Hông Chuột (Trên/Dưới)</b>!</span>
-        <button class="cancel-listen-btn" @click.stop="listeningAction = null">Hủy (Esc)</button>
+        <span>⏳ {{ t('controls.listening', { action: CONTROL_ACTIONS.find((a) => a.id === listeningAction)?.label || '' }) }}</span>
+        <button class="cancel-listen-btn" @click.stop="listeningAction = null">{{ t('controls.cancelEsc') }}</button>
       </div>
 
       <!-- DANH SÁCH TÙY CHỈNH TỪNG THAO TÁC RIÊNG -->
@@ -200,12 +201,12 @@ onBeforeUnmount(() => {
               :class="{ active: listeningAction === act.id, empty: !currentProfile.bindings?.[act.id] }"
               @click.stop="listeningAction = act.id"
             >
-              {{ listeningAction === act.id ? '⏳ Nhấn phím / chuột...' : formatBindingLabel(currentProfile.bindings?.[act.id]) }}
+              {{ listeningAction === act.id ? `⏳ ${t('controls.pressKey')}` : formatBindingLabel(currentProfile.bindings?.[act.id]) }}
             </button>
             <button
               v-if="currentProfile.bindings?.[act.id]"
               class="clear-btn"
-              title="Xóa nút gán"
+              :title="t('controls.clearBind')"
               @click.stop="clearActionBinding(act.id)"
             >×</button>
           </div>
@@ -213,7 +214,7 @@ onBeforeUnmount(() => {
       </div>
 
       <p class="ctrl-tip">
-        💡 <b>Mẹo chơi 2 người:</b> P1 có thể chọn <b>⌨️ Bàn Phím Trái (WASD)</b> còn P2 chọn <b>🖱️ Bàn Chuột</b> hoặc <b>🔢 Bàn Phím Phải</b> (hoặc ngược lại) — mọi thao tác đều có thể gán tự do theo thói quen tay của bạn!
+        💡 {{ t('controls.tip2p') }}
       </p>
     </section>
   </div>

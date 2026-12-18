@@ -27,10 +27,10 @@ const MAX_BYTES = 500 * 1024;
 function compressImageToDataUrl(file, maxDim = 256) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Không thể đọc file ảnh.'));
+    reader.onerror = () => reject(new Error(t('app.errReadFile')));
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error('Định dạng ảnh không hợp lệ.'));
+      img.onerror = () => reject(new Error(t('app.errInvalidImg')));
       img.onload = () => {
         const side = Math.min(img.width, img.height);
         const sx = Math.floor((img.width - side) / 2);
@@ -41,7 +41,7 @@ function compressImageToDataUrl(file, maxDim = 256) {
         canvas.width = outSize;
         canvas.height = outSize;
         const ctx = canvas.getContext('2d');
-        if (!ctx) return reject(new Error('Trình duyệt không hỗ trợ nén ảnh Canvas.'));
+        if (!ctx) return reject(new Error(t('app.errNoCanvas')));
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, sx, sy, side, side, 0, 0, outSize, outSize);

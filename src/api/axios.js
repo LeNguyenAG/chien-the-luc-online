@@ -45,8 +45,26 @@ api.interceptors.response.use(
   },
 );
 
-export function apiError(err, fallback = 'Không thể kết nối tới máy chủ.') {
-  return err?.response?.data?.message || err?.message || fallback;
+let translateErrorFn = null;
+export function setApiErrorTranslator(fn) {
+  translateErrorFn = typeof fn === 'function' ? fn : null;
+}
+
+export function apiError(err, fallback = 'errors.NETWORK') {
+  const code = err?.response?.data?.code;
+  if (code && translateErrorFn) {
+    const mapped = translateErrorFn(`errors.${code}`);
+    if (mapped && mapped !== `errors.${code}`) return mapped;
+  }
+  const serverMsg = err?.response?.data?.message;
+  if (serverMsg && (!translateErrorFn || translateErrorFn('__locale__') === 'vi')) {
+    return serverMsg;
+  }
+  if (fallback && translateErrorFn && fallback.startsWith('errors.')) {
+    const fb = translateErrorFn(fallback);
+    if (fb && fb !== fallback) return fb;
+  }
+  return fallback || serverMsg || err?.message || 'Unable to connect to server.';
 }
 
 export default api;

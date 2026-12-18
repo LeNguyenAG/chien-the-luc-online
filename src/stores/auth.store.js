@@ -82,7 +82,7 @@ const state = reactive({
       state.persist(data.token, data.user);
       return data.user;
     } catch (err) {
-      state.error = apiError(err, 'Đăng nhập thất bại.');
+      state.error = apiError(err, 'errors.LOGIN_FAILED');
       throw err;
     } finally {
       state.loading = false;
@@ -97,7 +97,7 @@ const state = reactive({
       state.persist(data.token, data.user);
       return data.user;
     } catch (err) {
-      state.error = apiError(err, 'Đăng ký thất bại.');
+      state.error = apiError(err, 'errors.REGISTER_FAILED');
       throw err;
     } finally {
       state.loading = false;

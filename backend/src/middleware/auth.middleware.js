@@ -54,16 +54,16 @@ export async function requireAuth(req, res, next) {
     const header = req.headers.authorization || '';
     const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
     if (!token) {
-      return res.status(401).json({ message: 'Vui lòng đăng nhập để tiếp tục.' });
+      return res.status(401).json({ code: 'AUTH_REQUIRED', message: 'Vui lòng đăng nhập để tiếp tục.' });
     }
     const payload = verifyToken(token);
     const userRow = await findUserById(payload.sub);
     if (!userRow || !userRow.is_active) {
-      return res.status(401).json({ message: 'Phiên đăng nhập không hợp lệ hoặc tài khoản đã bị khóa.' });
+      return res.status(401).json({ code: 'SESSION_INVALID', message: 'Phiên đăng nhập không hợp lệ hoặc tài khoản đã bị khóa.' });
     }
     req.user = serializeUser(userRow);
     next();
   } catch (err) {
-    return res.status(401).json({ message: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.' });
+    return res.status(401).json({ code: 'SESSION_EXPIRED', message: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.' });
   }
 }

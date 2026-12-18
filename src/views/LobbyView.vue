@@ -114,7 +114,7 @@ async function refreshRooms() {
 
 function openCreateModal() {
   error.value = '';
-  newRoomName.value = `Chiến trường của ${auth.user?.displayName || 'Thái Thú'}`;
+  newRoomName.value = t('app.defaultRoomName', { name: auth.user?.displayName || t('app.defaultGovernor') });
   newRoomPrivate.value = false;
   newRoomPassword.value = '';
   newRoomMaxPlayers.value = 4;
@@ -234,7 +234,7 @@ onBeforeUnmount(() => {
   <div class="lobby-wrap">
     <header class="lobby-topbar panel">
       <div class="lobby-brand">
-        <img src="/assets/Thaoluocdai.png" alt="Thao Lược Đài" class="brand-logo-img" />
+        <img src="/assets/Thaoluocdai.png" :alt="t('brand.name')" class="brand-logo-img" />
         <div>
           <strong>{{ t('brand.name') }}</strong>
           <small>{{ t('brand.lobbySub') }}</small>
@@ -345,12 +345,12 @@ onBeforeUnmount(() => {
                 <small>@{{ p.username }}</small>
               </div>
               <span class="ready-pill" :class="{ ok: p.isReady }">
-                {{ p.userId === mp.currentRoom.hostUserId ? 'Chủ phòng' : p.isReady ? 'Sẵn sàng' : 'Đang chờ' }}
+                {{ p.userId === mp.currentRoom.hostUserId ? t('lobby.hostBadge') : p.isReady ? t('lobby.ready') : t('lobby.waitingBadge') }}
               </span>
             </div>
 
             <div class="player-region">
-              <span>Châu quận:</span>
+              <span>{{ t('lobby.regionLabel') }}</span>
               <select
                 v-if="p.userId === auth.user?.id"
                 :value="p.regionCode || 'TU_LE'"
@@ -368,19 +368,19 @@ onBeforeUnmount(() => {
             class="player-card empty"
           >
             <Users :size="20" />
-            <span>Đang chờ Thái Thú tham gia...</span>
+            <span>{{ t('lobby.waitingPlayer') }}</span>
           </article>
         </div>
       </div>
 
       <aside class="panel room-chat">
         <header>
-          <h3>Thảo luận chiến lược</h3>
+          <h3>{{ t('lobby.chatTitle') }}</h3>
           <small>Realtime</small>
         </header>
         <div class="chat-list">
           <div v-if="!mp.roomMessages.length" class="chat-empty">
-            Chưa có tin nhắn nào. Hãy gửi lời chào các Thái Thú!
+            {{ t('lobby.chatEmpty') }}
           </div>
           <div v-for="m in mp.roomMessages" :key="m.id" class="chat-msg" :class="{ mine: m.userId === auth.user?.id }">
             <div class="chat-meta">
@@ -391,7 +391,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <form class="chat-form" @submit.prevent="handleSendChat">
-          <input v-model="chatInput" type="text" maxlength="300" placeholder="Nhập tin nhắn..." />
+          <input v-model="chatInput" type="text" maxlength="300" :placeholder="t('lobby.chatPh')" />
           <button type="submit" class="button button-primary" :disabled="!chatInput.trim()">
             <Send :size="15" />
           </button>
@@ -484,13 +484,13 @@ onBeforeUnmount(() => {
             <span class="badge-type" :class="{ private: room.isPrivate }">
               <Lock v-if="room.isPrivate" :size="12" />
               <Globe v-else :size="12" />
-              {{ room.isPrivate ? 'Khóa mật khẩu' : 'Công khai' }}
+              {{ room.isPrivate ? t('lobby.lockedRoom') : t('lobby.publicRoom') }}
             </span>
             <span class="badge-status" :data-status="room.status">{{ statusLabel(room.status) }}</span>
           </div>
 
           <h3>{{ room.name }}</h3>
-          <p class="room-host">Chủ phòng: <b>{{ room.hostDisplayName }}</b></p>
+          <p class="room-host">{{ t('lobby.hostLabel') }} <b>{{ room.hostDisplayName }}</b></p>
 
           <div class="room-card-foot">
             <span class="player-count">
@@ -504,7 +504,7 @@ onBeforeUnmount(() => {
             >
               <KeyRound v-if="room.isPrivate" :size="14" />
               <Play v-else :size="14" />
-              {{ room.players?.some((p) => p.userId === auth.user?.id) ? 'Quay lại phòng' : 'Tham gia' }}
+              {{ room.players?.some((p) => p.userId === auth.user?.id) ? t('lobby.rejoin') : t('lobby.join') }}
             </button>
           </div>
         </article>
@@ -575,7 +575,7 @@ onBeforeUnmount(() => {
       <div class="modal-box panel">
         <header>
           <div>
-            <span class="eyebrow">Phòng riêng tư</span>
+            <span class="eyebrow">{{ t('lobby.privateRoom') }}</span>
             <h3>{{ joinTargetRoom.name }}</h3>
           </div>
           <button class="icon-button" @click="joinTargetRoom = null"><X :size="18" /></button>
@@ -583,20 +583,20 @@ onBeforeUnmount(() => {
 
         <form @submit.prevent="executeJoin(joinTargetRoom.id, joinPassword)">
           <label class="field">
-            <span>Nhập mật khẩu phòng *</span>
+            <span>{{ t('lobby.enterPassLabel') }}</span>
             <input
               v-model="joinPassword"
               type="password"
               required
               autofocus
-              placeholder="Mật khẩu do chủ phòng cung cấp"
+              :placeholder="t('lobby.enterPassPh')"
             />
           </label>
 
           <div class="modal-foot">
-            <button type="button" class="button button-ghost" @click="joinTargetRoom = null">Hủy</button>
+            <button type="button" class="button button-ghost" @click="joinTargetRoom = null">{{ t('common.cancel') }}</button>
             <button type="submit" class="button button-primary" :disabled="joining">
-              <KeyRound :size="15" /> {{ joining ? 'Đang kiểm tra...' : 'Vào phòng' }}
+              <KeyRound :size="15" /> {{ joining ? t('lobby.checking') : t('lobby.enterRoom') }}
             </button>
           </div>
         </form>

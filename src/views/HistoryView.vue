@@ -20,6 +20,7 @@ import api, { apiError } from '../api/axios.js';
 import { CAMPAIGN_STAGE_BY_ID } from '../data/campaign.data.js';
 import { POINTS_PER_BONUS_STAR, getRankTier } from '../data/rank.data.js';
 import { useAuthStore } from '../stores/auth.store.js';
+import { t } from '../i18n/index.js';
 import LoadingState from '../components/LoadingState.vue';
 import UserAvatar from '../components/UserAvatar.vue';
 import RankBadge from '../components/icons/RankBadge.vue';
@@ -194,7 +195,7 @@ async function openMatchDetail(item) {
     const { data } = await api.get(`/matches/${item.id}`);
     if (data?.match) selectedMatch.value = data.match;
   } catch (err) {
-    detailError.value = apiError(err, 'Không thể tải đầy đủ chi tiết trận đấu.');
+    detailError.value = apiError(err, t('history.errDetail'));
   } finally {
     loadingDetail.value = false;
   }
@@ -222,7 +223,7 @@ async function fetchWorldLeaderboard() {
     };
     if (meRes.data) myRankDetail.value = meRes.data;
   } catch (err) {
-    error.value = apiError(err, 'Không thể tải Bảng xếp hạng Thế giới.');
+    error.value = apiError(err, t('history.errWorld'));
   } finally {
     loading.value = false;
   }
@@ -240,7 +241,7 @@ async function fetchHistory(nextPage = 1) {
     total.value = Number(data.total || 0);
     hasMore.value = Boolean(data.hasMore);
   } catch (err) {
-    error.value = apiError(err, 'Không thể tải lịch sử đấu.');
+    error.value = apiError(err, t('history.errHistory'));
   } finally {
     loading.value = false;
   }
@@ -268,11 +269,11 @@ onMounted(() => {
     <header class="hist-head">
       <div class="hist-title-group">
         <button type="button" class="button button-ghost" @click="emit('back')">
-          <ArrowLeft :size="15" /> Sảnh
+          <ArrowLeft :size="15" /> {{ t('common.lobby') }}
         </button>
         <div>
-          <span class="eyebrow">Bảng Vàng Thiên Hạ &amp; Sử Ký Chinh Chiến</span>
-          <h2>Vinh Danh &amp; Lịch Sử Đấu</h2>
+          <span class="eyebrow">{{ t('history.eyebrow') }}</span>
+          <h2>{{ t('history.title') }}</h2>
         </div>
       </div>
 
@@ -283,11 +284,11 @@ onMounted(() => {
           class="mode-select"
           @change="modeFilter = $event.target.value; fetchHistory(1)"
         >
-          <option value="">Tất cả chế độ</option>
-          <option value="campaign">Cốt truyện (Campaign)</option>
-          <option value="multiplayer">Đấu Rank / Online</option>
+          <option value="">{{ t('history.allModes') }}</option>
+          <option value="campaign">{{ t('history.modeCampaign') }}</option>
+          <option value="multiplayer">{{ t('history.modeMultiplayer') }}</option>
         </select>
-        <button type="button" class="icon-button" title="Làm mới" :disabled="loading" @click="reloadCurrent">
+        <button type="button" class="icon-button" :title="t('common.refresh')" :disabled="loading" @click="reloadCurrent">
           <RefreshCw :size="16" :class="{ spin: loading }" />
         </button>
       </div>
@@ -305,15 +306,15 @@ onMounted(() => {
       />
       <div class="mrb-stats">
         <div class="mrb-pill gold">
-          <span>Thứ hạng Server</span>
+          <span>{{ t('history.serverRank') }}</span>
           <b>#{{ myRankDetail?.ladderPosition || '—' }}</b>
         </div>
         <div class="mrb-pill">
-          <span>Tổng trận thắng</span>
+          <span>{{ t('history.totalWins') }}</span>
           <b>{{ myRankDetail?.stats?.totalWins || 0 }} / {{ myRankDetail?.stats?.totalMatches || 0 }}</b>
         </div>
         <div class="mrb-pill violet">
-          <span>Đánh giá cao (S/SS/SSS)</span>
+          <span>{{ t('history.highGrades') }}</span>
           <b>
             SSS: {{ myRankDetail?.stats?.sssCount || 0 }} ·
             SS: {{ myRankDetail?.stats?.ssCount || 0 }} ·
@@ -325,10 +326,10 @@ onMounted(() => {
 
     <nav class="hist-tabs">
       <button type="button" :class="{ active: activeTab === 'WORLD' }" @click="switchMainTab('WORLD')">
-        <Trophy :size="16" /> Bảng Xếp Hạng Thế Giới
+        <Trophy :size="16" /> {{ t('history.tabWorld') }}
       </button>
       <button type="button" :class="{ active: activeTab === 'HISTORY' }" @click="switchMainTab('HISTORY')">
-        <History :size="16" /> Lịch Sử Đấu ({{ total }})
+        <History :size="16" /> {{ t('history.tabHistory', { count: total }) }}
       </button>
     </nav>
 
@@ -347,8 +348,8 @@ onMounted(() => {
         >
           <Crown :size="18" />
           <div>
-            <b>Top Rank</b>
-            <small>Thiên Đế · Cao nhất Server</small>
+            <b>{{ t('history.catRank') }}</b>
+            <small>{{ t('history.catRankSub') }}</small>
           </div>
         </button>
 
@@ -360,8 +361,8 @@ onMounted(() => {
         >
           <Flame :size="18" />
           <div>
-            <b>Chiến Thần Diệt Địch</b>
-            <small>Tổng &amp; kỷ lục diệt lính/pháo</small>
+            <b>{{ t('history.catKills') }}</b>
+            <small>{{ t('history.catKillsSub') }}</small>
           </div>
         </button>
 
@@ -373,8 +374,8 @@ onMounted(() => {
         >
           <Zap :size="18" />
           <div>
-            <b>Thần Tốc Công Thành</b>
-            <small>Chiếm thành nhanh nhất</small>
+            <b>{{ t('history.catSpeed') }}</b>
+            <small>{{ t('history.catSpeedSub') }}</small>
           </div>
         </button>
 
@@ -386,8 +387,8 @@ onMounted(() => {
         >
           <Sparkles :size="18" />
           <div>
-            <b>Chiến Thuật Gia Tài Ba</b>
-            <small>Nhiều trận S / SS / SSS nhất</small>
+            <b>{{ t('history.catStrat') }}</b>
+            <small>{{ t('history.catStratSub') }}</small>
           </div>
         </button>
       </div>
@@ -396,7 +397,7 @@ onMounted(() => {
 
       <div v-else-if="!activeWorldRows.length" class="empty-box">
         <Trophy :size="36" />
-        <p class="muted">Chưa có dữ liệu cho hạng mục này.</p>
+        <p class="muted">{{ t('history.emptyWorld') }}</p>
       </div>
 
       <div v-else class="table-wrap">
@@ -404,11 +405,11 @@ onMounted(() => {
         <table v-if="worldTab === 'topRank'" class="hist-table">
           <thead>
             <tr>
-              <th>Hạng</th>
-              <th>Thái Thú</th>
-              <th>Bậc Rank &amp; Sao</th>
-              <th>Điểm Tinh Anh</th>
-              <th>Đỉnh Cao</th>
+              <th>{{ t('history.colRank') }}</th>
+              <th>{{ t('history.colPlayer') }}</th>
+              <th>{{ t('history.colTierStars') }}</th>
+              <th>{{ t('history.colPoints') }}</th>
+              <th>{{ t('history.colPeak') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -444,12 +445,12 @@ onMounted(() => {
         <table v-else-if="worldTab === 'topKills'" class="hist-table">
           <thead>
             <tr>
-              <th>Hạng</th>
-              <th>Thái Thú</th>
+              <th>{{ t('history.colRank') }}</th>
+              <th>{{ t('history.colPlayer') }}</th>
               <th>Rank</th>
-              <th>Tổng Lính Diệt</th>
-              <th>Kỷ Lục 1 Trận</th>
-              <th>Pháo / Công Thành Diệt</th>
+              <th>{{ t('history.colTotalKills') }}</th>
+              <th>{{ t('history.colMaxKills') }}</th>
+              <th>{{ t('history.colSiegeKills') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -477,12 +478,12 @@ onMounted(() => {
         <table v-else-if="worldTab === 'fastestCapture'" class="hist-table">
           <thead>
             <tr>
-              <th>Hạng</th>
-              <th>Thái Thú</th>
+              <th>{{ t('history.colRank') }}</th>
+              <th>{{ t('history.colPlayer') }}</th>
               <th>Rank</th>
-              <th>Tốc Độ Chiếm Thành</th>
-              <th>Trận Thắng Nhanh Nhất</th>
-              <th>Kỷ Lục Thành / Trận</th>
+              <th>{{ t('history.colCaptureSpeed') }}</th>
+              <th>{{ t('history.colFastestWin') }}</th>
+              <th>{{ t('history.colMaxCities') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -510,12 +511,12 @@ onMounted(() => {
         <table v-else class="hist-table">
           <thead>
             <tr>
-              <th>Hạng</th>
-              <th>Thái Thú</th>
+              <th>{{ t('history.colRank') }}</th>
+              <th>{{ t('history.colPlayer') }}</th>
               <th>Rank</th>
-              <th>Tổng Trận S / SS / SSS</th>
-              <th>Chi Tiết Huy Hiệu</th>
-              <th>Điểm Hiệu Suất TB</th>
+              <th>{{ t('history.colHighGrades') }}</th>
+              <th>{{ t('history.colGradeDetail') }}</th>
+              <th>{{ t('history.colAvgScore') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -553,22 +554,22 @@ onMounted(() => {
     <div v-else class="hist-body">
       <div v-if="!historyItems.length" class="empty-box">
         <History :size="36" />
-        <p class="muted">Chưa có trận đấu nào được ghi nhận. Hãy xuất quân để lưu chiến tích!</p>
+        <p class="muted">{{ t('history.emptyHistory') }}</p>
       </div>
 
       <div v-else class="table-wrap">
         <table class="hist-table">
           <thead>
             <tr>
-              <th>Kết quả</th>
-              <th>Đánh giá</th>
-              <th>Sao / Điểm</th>
-              <th>Trận / Chế độ</th>
-              <th>Đối thủ / Đồng đội</th>
-              <th>Thời gian</th>
-              <th>Lính diệt</th>
-              <th>Thành hạ</th>
-              <th>Lúc</th>
+              <th>{{ t('history.colResult') }}</th>
+              <th>{{ t('history.colGrade') }}</th>
+              <th>{{ t('history.colStarsPts') }}</th>
+              <th>{{ t('history.colMode') }}</th>
+              <th>{{ t('history.colOpponents') }}</th>
+              <th>{{ t('history.colDuration') }}</th>
+              <th>{{ t('history.colKilled') }}</th>
+              <th>{{ t('history.colCaptured') }}</th>
+              <th>{{ t('history.colAt') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -581,7 +582,7 @@ onMounted(() => {
             >
               <td>
                 <span class="res-pill" :class="item.result">
-                  {{ item.result === 'win' ? 'THẮNG' : item.result === 'draw' ? 'HÒA' : 'THUA' }}
+                  {{ item.result === 'win' ? t('history.win') : item.result === 'draw' ? t('history.draw') : t('history.lose') }}
                 </span>
               </td>
               <td>
@@ -610,7 +611,7 @@ onMounted(() => {
                     class="opp-chip"
                     :class="{ ally: op.isAlly }"
                   >
-                    <span class="opp-rel">{{ op.isAlly ? 'Đội' : 'VS' }}</span>
+                    <span class="opp-rel">{{ op.isAlly ? t('history.ally') : 'VS' }}</span>
                     <span class="opp-rk">{{ op.tierMeta.icon }}</span>
                     <b>{{ op.name }}</b>
                     <small class="opp-tier" :style="{ color: op.tierMeta.color }">{{ op.tierMeta.name }}</small>
@@ -633,11 +634,11 @@ onMounted(() => {
 
       <footer v-if="total > LIMIT" class="pager">
         <button type="button" class="button button-ghost" :disabled="page <= 1 || loading" @click="fetchHistory(page - 1)">
-          <ChevronLeft :size="15" /> Trang trước
+          <ChevronLeft :size="15" /> {{ t('history.prevPage') }}
         </button>
-        <span class="muted">Trang <b>{{ page }}</b> · Tổng {{ total }} trận</span>
+        <span class="muted">{{ t('history.pageInfo', { page, total }) }}</span>
         <button type="button" class="button button-ghost" :disabled="!hasMore || loading" @click="fetchHistory(page + 1)">
-          Trang sau <ChevronRight :size="15" />
+          {{ t('history.nextPage') }} <ChevronRight :size="15" />
         </button>
       </footer>
     </div>
@@ -647,7 +648,7 @@ onMounted(() => {
         <header class="md-head">
           <div class="md-title">
             <span class="res-pill" :class="selectedMatch.result">
-              {{ selectedMatch.result === 'win' ? 'CHIẾN THẮNG' : selectedMatch.result === 'draw' ? 'NGHỊ HÒA' : 'THẤT BẠI' }}
+              {{ selectedMatch.result === 'win' ? t('history.victory') : selectedMatch.result === 'draw' ? t('history.drawFull') : t('history.defeat') }}
             </span>
             <div>
               <h3>{{ stageLabel(selectedMatch) }}</h3>
@@ -664,19 +665,19 @@ onMounted(() => {
 
         <div class="md-overview">
           <div class="md-ov-item">
-            <span>Thời gian</span>
+            <span>{{ t('history.colDuration') }}</span>
             <b><Clock :size="13" class="ico-inline" /> {{ formatDuration(selectedMatch.durationSec) }}</b>
           </div>
           <div class="md-ov-item">
-            <span>Thời tiết chính</span>
+            <span>{{ t('history.mainWeather') }}</span>
             <b>{{ selectedMatch.matchSummary?.weather_icon || '☀️' }} {{ selectedMatch.matchSummary?.main_weather || 'Quang đãng' }}</b>
           </div>
           <div class="md-ov-item">
-            <span>Thành đổi chủ</span>
-            <b>{{ selectedMatch.matchSummary?.cities_changed ?? selectedMatch.citiesCaptured ?? 0 }} lượt</b>
+            <span>{{ t('history.citiesChanged') }}</span>
+            <b>{{ selectedMatch.matchSummary?.cities_changed ?? selectedMatch.citiesCaptured ?? 0 }}</b>
           </div>
           <div class="md-ov-item">
-            <span>Đánh giá &amp; Sao</span>
+            <span>{{ t('history.gradeAndStars') }}</span>
             <b>
               <span class="g-pill" :class="(selectedMatch.performanceGrade || 'B').toLowerCase()">
                 {{ selectedMatch.performanceGrade || 'B' }}
@@ -695,9 +696,9 @@ onMounted(() => {
         <!-- SO SÁNH SONG SONG 2 BÊN -->
         <div v-if="detailView.hasFullData && detailView.enemySide.length" class="md-compare">
           <div class="md-cmp-head">
-            <span class="side-lbl ally"><Shield :size="14" /> Phe Bạn ({{ detailView.mySide.length }})</span>
-            <span class="muted">So Sánh Thông Số</span>
-            <span class="side-lbl enemy"><Swords :size="14" /> Đối Thủ ({{ detailView.enemySide.length }})</span>
+            <span class="side-lbl ally"><Shield :size="14" /> {{ t('history.mySide') }} ({{ detailView.mySide.length }})</span>
+            <span class="muted">{{ t('history.compare') }}</span>
+            <span class="side-lbl enemy"><Swords :size="14" /> {{ t('history.enemySide') }} ({{ detailView.enemySide.length }})</span>
           </div>
           <div v-for="m in detailView.metrics" :key="m.key" class="md-bar-row">
             <b class="bar-val left">{{ m.left.toLocaleString('vi-VN') }}</b>
@@ -713,20 +714,20 @@ onMounted(() => {
         </div>
 
         <p v-else-if="!detailView.hasFullData" class="muted md-legacy-note">
-          Trận đấu này được lưu trước khi cập nhật dữ liệu chi tiết từng đối thủ. Dưới đây là thông số tổng kết của bạn.
+          {{ t('history.legacyNote') }}
         </p>
 
         <!-- DANH SÁCH THÀNH VIÊN 2 BÊN -->
         <div class="md-sides-grid">
           <div class="md-side-col">
-            <h4 class="side-lbl ally"><Shield :size="14" /> Phe Bạn</h4>
+            <h4 class="side-lbl ally"><Shield :size="14" /> {{ t('history.mySide') }}</h4>
             <article v-for="(p, idx) in detailView.mySide" :key="`my-${idx}`" class="md-pcard" :class="{ me: p.isMe }">
               <div class="md-pcard-top">
                 <RankBadge :tier="p.rank_tier || 'SAT'" :size="36" :show-label="false" :show-stars="false" compact />
                 <div class="md-pinfo">
                   <div class="md-pname">
                     <b>{{ p.name }}</b>
-                    <span v-if="p.isMe" class="me-tag">Bạn</span>
+                    <span v-if="p.isMe" class="me-tag">{{ t('history.you') }}</span>
                     <em v-if="p.is_bot" class="bot-tag">Bot</em>
                   </div>
                   <small :style="{ color: p.tierMeta.color }">{{ p.tierMeta.icon }} {{ p.tierMeta.name }}</small>
@@ -749,8 +750,8 @@ onMounted(() => {
           </div>
 
           <div class="md-side-col">
-            <h4 class="side-lbl enemy"><Swords :size="14" /> Đối Thủ</h4>
-            <div v-if="!detailView.enemySide.length" class="muted md-empty-side">Không có dữ liệu đối thủ.</div>
+            <h4 class="side-lbl enemy"><Swords :size="14" /> {{ t('history.enemySide') }}</h4>
+            <div v-if="!detailView.enemySide.length" class="muted md-empty-side">{{ t('history.noEnemyData') }}</div>
             <article v-for="(p, idx) in detailView.enemySide" :key="`en-${idx}`" class="md-pcard enemy">
               <div class="md-pcard-top">
                 <RankBadge :tier="p.rank_tier || 'SAT'" :size="36" :show-label="false" :show-stars="false" compact />

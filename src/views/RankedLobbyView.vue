@@ -22,6 +22,7 @@ import {
   X,
 } from '@lucide/vue';
 import api, { apiError } from '../api/axios.js';
+import { t } from '../i18n/index.js';
 import { useAuthStore } from '../stores/auth.store.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
 import RankBadge from '../components/icons/RankBadge.vue';
@@ -261,7 +262,7 @@ onBeforeUnmount(() => {
     <header class="ranked-hero">
       <div class="hero-left">
         <button type="button" class="button button-ghost back-btn" @click="emit('back')">
-          <ArrowLeft :size="15" /> Sảnh
+          <ArrowLeft :size="15" /> {{ t('common.lobby') }}
         </button>
 
         <RankBadge
@@ -274,8 +275,8 @@ onBeforeUnmount(() => {
         />
 
         <div class="rank-meta-pills">
-          <span class="meta-chip gold"><Crown :size="13" /> Hạng #{{ ladderPos }} Server</span>
-          <span class="meta-chip">Đỉnh cao: <b>{{ myRank.peakRankName || myRank.rankName }}</b></span>
+          <span class="meta-chip gold"><Crown :size="13" /> {{ t('ranked.serverRank', { pos: ladderPos }) }}</span>
+          <span class="meta-chip">{{ t('ranked.peak') }} <b>{{ myRank.peakRankName || myRank.rankName }}</b></span>
           <span class="meta-chip violet">
             <Sparkles :size="13" />
             SSS: <b>{{ gradeStats.sssCount }}</b> · SS: <b>{{ gradeStats.ssCount }}</b> · S: <b>{{ gradeStats.sCount }}</b>
@@ -293,8 +294,8 @@ onBeforeUnmount(() => {
         >
           <Swords :size="16" />
           <div>
-            <b>Đấu Đơn</b>
-            <small>1v1 Công Thành</small>
+            <b>{{ t('ranked.solo') }}</b>
+            <small>{{ t('ranked.soloSub') }}</small>
           </div>
         </button>
 
@@ -307,8 +308,8 @@ onBeforeUnmount(() => {
         >
           <Users :size="16" />
           <div>
-            <b>Đấu Team</b>
-            <small>2 – 6 Thái Thú</small>
+            <b>{{ t('ranked.team') }}</b>
+            <small>{{ t('ranked.teamSub') }}</small>
           </div>
         </button>
 
@@ -343,7 +344,7 @@ onBeforeUnmount(() => {
             <Flame :size="14" />
             {{ matchMode === 'solo' ? 'LÔI ĐÀI XẾP HẠNG ĐƠN (1v1)' : `ĐẠI CHIẾN XẾP HẠNG (${teamSize} NGƯỜI)` }}
           </span>
-          <h2>{{ isSearchingMatch ? 'Đang Chiêu Mộ Đối Thủ...' : 'Sẵn Sàng Xuất Chinh' }}</h2>
+          <h2>{{ isSearchingMatch ? t('ranked.searchingTitle') : t('ranked.readyTitle') }}</h2>
           <p class="mc-hint">{{ queueHint }}</p>
 
           <!-- Vòng radar & nút lớn Tìm Trận -->
@@ -358,12 +359,12 @@ onBeforeUnmount(() => {
             >
               <template v-if="isSearchingMatch">
                 <span class="wait-clock">{{ formatWait(waitSeconds) }}</span>
-                <small>Bấm để hủy tìm</small>
+                <small>{{ t('ranked.cancelFind') }}</small>
               </template>
               <template v-else>
                 <Swords :size="30" />
-                <strong>TÌM TRẬN</strong>
-                <small>{{ matchMode === 'solo' ? 'Đấu Đơn Rank' : `Đấu ${teamSize} Người` }}</small>
+                <strong>{{ t('ranked.findMatch') }}</strong>
+                <small>{{ matchMode === 'solo' ? t('ranked.soloBtn') : t('ranked.teamBtn', { n: teamSize }) }}</small>
               </template>
             </button>
           </div>
@@ -393,9 +394,9 @@ onBeforeUnmount(() => {
                 class="button button-primary"
                 @click="mp.startRoom()"
               >
-                <Play :size="15" /> Khai chiến ngay
+                <Play :size="15" /> {{ t('ranked.startNow') }}
               </button>
-              <button type="button" class="button button-ghost" @click="mp.leaveRoom()">Rời phòng</button>
+              <button type="button" class="button button-ghost" @click="mp.leaveRoom()">{{ t('ranked.leave') }}</button>
             </div>
           </header>
 
@@ -422,8 +423,8 @@ onBeforeUnmount(() => {
         <div class="side-panel">
           <header class="sp-head">
             <div>
-              <h3><Users :size="16" /> Bạn Bè Realtime ({{ friends.length }})</h3>
-              <small>Kết bạn &amp; mời vào Party / Phòng PK</small>
+              <h3><Users :size="16" /> {{ t('ranked.friendsTitle', { count: friends.length }) }}</h3>
+              <small>{{ t('ranked.friendsSub') }}</small>
             </div>
             <button type="button" class="icon-button sm" title="Làm mới" @click="loadFriends">
               <RefreshCw :size="14" />
@@ -435,7 +436,7 @@ onBeforeUnmount(() => {
             <input
               v-model="searchQuery"
               type="text"
-              placeholder="Tìm tên Thái Thú để kết bạn..."
+              :placeholder="t('ranked.searchPh')"
             />
             <button type="submit" class="button button-secondary sm" :disabled="searching">
               <Search :size="14" /> Tìm
@@ -503,7 +504,7 @@ onBeforeUnmount(() => {
                 :disabled="!f.isOnline && !f.isBot"
                 @click="inviteFriendToPlay(f)"
               >
-                <Send :size="12" /> Mời
+                <Send :size="12" /> {{ t('ranked.invite') }}
               </button>
             </div>
           </div>
@@ -513,17 +514,17 @@ onBeforeUnmount(() => {
         <div class="side-panel">
           <header class="sp-head">
             <div>
-              <h3><Shield :size="16" /> Phòng PK ({{ mp.rooms.length }})</h3>
-              <small>Đấu tự chọn · Có khóa mật khẩu</small>
+              <h3><Shield :size="16" /> {{ t('ranked.pkTitle', { count: mp.rooms.length }) }}</h3>
+              <small>{{ t('ranked.pkSub') }}</small>
             </div>
             <button type="button" class="button button-primary xs" @click="openCreatePkModal">
-              <Plus :size="14" /> Tạo phòng
+              <Plus :size="14" /> {{ t('ranked.createPk') }}
             </button>
           </header>
 
           <div class="pk-list">
             <div v-if="!mp.rooms.length" class="sp-empty">
-              Chưa có phòng PK nào đang mở.
+              {{ t('ranked.noPk') }}
             </div>
             <div v-for="room in mp.rooms" :key="room.id" class="pk-row">
               <div class="pk-row-info">
@@ -542,7 +543,7 @@ onBeforeUnmount(() => {
                 @click="handleJoinPkClick(room)"
               >
                 <KeyRound v-if="room.isPrivate" :size="12" />
-                {{ room.status === 'WAITING' ? 'Vào' : 'Đang đấu' }}
+                {{ room.status === 'WAITING' ? t('ranked.enter') : t('ranked.playing') }}
               </button>
             </div>
           </div>
@@ -555,16 +556,16 @@ onBeforeUnmount(() => {
       <article v-for="inv in mp.incomingInvites" :key="inv.inviteId" class="invite-toast">
         <div class="it-icon"><Bell :size="18" /></div>
         <div class="it-body">
-          <span class="it-eyebrow">Lời mời tham chiến Realtime</span>
+          <span class="it-eyebrow">{{ t('ranked.inviteEyebrow') }}</span>
           <b>{{ inv.fromUser?.rankIcon }} {{ inv.fromUser?.displayName }} ({{ inv.fromUser?.rankName }})</b>
           <small v-if="inv.roomName">Mời bạn vào: {{ inv.roomName }} (#{{ inv.roomCode }})</small>
         </div>
         <div class="it-actions">
           <button type="button" class="button button-primary xs" @click="mp.acceptInvite(inv.inviteId)">
-            Chấp nhận
+            {{ t('ranked.accept') }}
           </button>
           <button type="button" class="button button-ghost xs" @click="mp.declineInvite(inv.inviteId)">
-            Từ chối
+            {{ t('ranked.decline') }}
           </button>
         </div>
       </article>
