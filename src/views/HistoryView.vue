@@ -20,7 +20,8 @@ import api, { apiError } from '../api/axios.js';
 import { CAMPAIGN_STAGE_BY_ID } from '../data/campaign.data.js';
 import { POINTS_PER_BONUS_STAR, getRankTier } from '../data/rank.data.js';
 import { useAuthStore } from '../stores/auth.store.js';
-import { t } from '../i18n/index.js';
+import { i18nState, t } from '../i18n/index.js';
+import { localizeParticipant, localizeWeather } from '../i18n/geo.js';
 import LoadingState from '../components/LoadingState.vue';
 import UserAvatar from '../components/UserAvatar.vue';
 import RankBadge from '../components/icons/RankBadge.vue';
@@ -62,12 +63,12 @@ function formatDuration(sec) {
   const s = Math.max(0, Math.floor(Number(sec) || 0));
   const m = Math.floor(s / 60);
   const r = s % 60;
-  return `${m}p${String(r).padStart(2, '0')}s`;
+  return `${m}${t('histExtra.minUnit')}${String(r).padStart(2, '0')}s`;
 }
 
 function formatDate(iso) {
   try {
-    return new Date(iso).toLocaleString('vi-VN', {
+    return new Date(iso).toLocaleString(i18nState.locale === 'en' ? 'en-US' : 'vi-VN', {
       day: '2-digit',
       month: '2-digit',
       hour: '2-digit',
@@ -613,7 +614,7 @@ onMounted(() => {
                   >
                     <span class="opp-rel">{{ op.isAlly ? t('history.ally') : 'VS' }}</span>
                     <span class="opp-rk">{{ op.tierMeta.icon }}</span>
-                    <b>{{ op.name }}</b>
+                    <b>{{ localizeParticipant(op.name) }}</b>
                     <small class="opp-tier" :style="{ color: op.tierMeta.color }">{{ op.tierMeta.name }}</small>
                     <em v-if="op.is_bot" class="bot-tag">Bot</em>
                   </span>
@@ -670,7 +671,7 @@ onMounted(() => {
           </div>
           <div class="md-ov-item">
             <span>{{ t('history.mainWeather') }}</span>
-            <b>{{ selectedMatch.matchSummary?.weather_icon || '☀️' }} {{ selectedMatch.matchSummary?.main_weather || t('histExtra.clearWeather') }}</b>
+            <b>{{ selectedMatch.matchSummary?.weather_icon || '☀️' }} {{ localizeWeather(selectedMatch.matchSummary?.main_weather) }}</b>
           </div>
           <div class="md-ov-item">
             <span>{{ t('history.citiesChanged') }}</span>
@@ -726,7 +727,7 @@ onMounted(() => {
                 <RankBadge :tier="p.rank_tier || 'SAT'" :size="36" :show-label="false" :show-stars="false" compact />
                 <div class="md-pinfo">
                   <div class="md-pname">
-                    <b>{{ p.name }}</b>
+                    <b>{{ localizeParticipant(p.name) }}</b>
                     <span v-if="p.isMe" class="me-tag">{{ t('history.you') }}</span>
                     <em v-if="p.is_bot" class="bot-tag">Bot</em>
                   </div>
@@ -757,7 +758,7 @@ onMounted(() => {
                 <RankBadge :tier="p.rank_tier || 'SAT'" :size="36" :show-label="false" :show-stars="false" compact />
                 <div class="md-pinfo">
                   <div class="md-pname">
-                    <b>{{ p.name }}</b>
+                    <b>{{ localizeParticipant(p.name) }}</b>
                     <em v-if="p.is_bot" class="bot-tag">Bot</em>
                   </div>
                   <small :style="{ color: p.tierMeta.color }">{{ p.tierMeta.icon }} {{ p.tierMeta.name }}</small>

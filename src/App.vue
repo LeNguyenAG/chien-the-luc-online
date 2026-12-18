@@ -25,7 +25,7 @@ function formatResumeElapsed(sec) {
   const s = Math.max(0, Math.floor(Number(sec) || 0));
   const m = Math.floor(s / 60);
   const r = s % 60;
-  return `${m}p${String(r).padStart(2, '0')}s`;
+  return `${m}${t('histExtra.minUnit')}${String(r).padStart(2, '0')}s`;
 }
 
 async function checkActiveMatch() {

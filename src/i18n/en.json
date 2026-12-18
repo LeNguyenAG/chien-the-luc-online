@@ -611,7 +611,8 @@
     "mCities": "Cities Captured",
     "mLost": "Troops Lost",
     "mFood": "Grain Transported",
-    "clearWeather": "Clear"
+    "clearWeather": "Clear",
+    "minUnit": "m"
   },
   "data": {
     "rank": {
@@ -766,7 +767,7 @@
           "description": "Topple the prosperous heart of Yangzhou. Repeating crossbows at Hefei and Jianye marines constantly reinforce one another."
         },
         "C3_S3": {
-          "cities": "Xiangyang|Jiangling|Red Cliffs",
+          "cities": "Xiangyang|Jiangling|Chibi",
           "name": "Siege of Xiangyang",
           "description": "Jingzhou is the crossroads of the realm and key to the Central Plains. Secure Red Cliffs and Jiangling before encircling Xiangyang."
         },
@@ -776,7 +777,7 @@
           "description": "Sweep across the Xuzhou plains to open a northeastern staging ground. Foes ring Xiapi with barricades and siege engines."
         },
         "C4_S1": {
-          "cities": "Xudu|Runan|Xiaopei",
+          "cities": "Xuchang|Runan|Xiaopei",
           "name": "Plains of Xudu",
           "description": "Step into grain-rich Yuzhou. Xudu levies troops at blistering speed — cut off its satellite towns first."
         },
@@ -831,7 +832,7 @@
           "description": "The final icebound stronghold in the far northeast. Seize Hwando to secure the entire border before the historic finale."
         },
         "C5_S6": {
-          "cities": "Luoyang|Chang'an|Tong Pass|Hangu Pass",
+          "cities": "Luoyang|Chang'an|Tongguan|Hangu Pass",
           "name": "Imperial Luoyang — Unification",
           "description": "Luoyang, Chang'an, Tong Pass, and Hangu Pass form the ultimate gauntlet. Smash the imperial host to unify the realm!"
         }
@@ -866,11 +867,11 @@
         }
       },
       "role": {
-        "CHU_CONG": "Warlord",
-        "TIEN_PHONG": "Vanguard General",
-        "PHO_TUONG_1": "Deputy General (Defense)",
-        "PHO_TUONG_2": "Deputy General (Medic)",
-        "HAU_UNG": "Logistics General",
+        "CHU_CONG": "Lord",
+        "TIEN_PHONG": "Vanguard",
+        "PHO_TUONG_1": "Deputy (Defense)",
+        "PHO_TUONG_2": "Deputy (Medic)",
+        "HAU_UNG": "Logistics",
         "DAI_TUONG": "Grand General"
       },
       "unit": {
@@ -1093,27 +1094,27 @@
     "map": {
       "prov": {
         "LUONG_CHAU": {
-          "name": "Liangzhou",
+          "name": "Liang",
           "short": "LIANG"
         },
         "TINH_CHAU": {
-          "name": "Bingzhou",
+          "name": "Bing",
           "short": "BING"
         },
         "U_CHAU": {
-          "name": "Youzhou",
+          "name": "You",
           "short": "YOU"
         },
         "KY_CHAU": {
-          "name": "Jizhou",
+          "name": "Ji",
           "short": "JI"
         },
         "THANH_CHAU": {
-          "name": "Qingzhou",
+          "name": "Qing",
           "short": "QING"
         },
         "DUYEN_CHAU": {
-          "name": "Yanzhou",
+          "name": "Yan",
           "short": "YAN"
         },
         "TU_LE": {
@@ -1121,31 +1122,31 @@
           "short": "SILI"
         },
         "DU_CHAU": {
-          "name": "Yuzhou",
+          "name": "Yu",
           "short": "YU"
         },
         "TU_CHAU": {
-          "name": "Xuzhou",
+          "name": "Xu",
           "short": "XU"
         },
         "KINH_CHAU": {
-          "name": "Jingzhou",
+          "name": "Jing",
           "short": "JING"
         },
         "DUONG_CHAU": {
-          "name": "Yangzhou",
+          "name": "Yang",
           "short": "YANG"
         },
         "ICH_CHAU": {
-          "name": "Yizhou",
+          "name": "Yi",
           "short": "YI"
         },
         "GIAO_CHAU": {
-          "name": "Jiaozhou",
+          "name": "Jiao",
           "short": "JIAO"
         },
         "UNG_CHAU": {
-          "name": "Yongzhou",
+          "name": "Yong",
           "short": "YONG"
         }
       },
@@ -1258,7 +1259,7 @@
   "store": {
     "campaign": {
       "CHU_CONG": {
-        "title": "Warlord",
+        "title": "Lord",
         "focus": "Army-wide buff & rear recovery"
       },
       "DAI_TUONG": {
@@ -1278,7 +1279,7 @@
         "focus": "Casualty reduction & troop recovery"
       },
       "HAU_UNG": {
-        "title": "Logistics",
+        "title": "Support",
         "focus": "Lower losses & larger reserve pool"
       },
       "invalidUpgrade": "Invalid upgrade type.",
@@ -1483,7 +1484,10 @@
     "endedEarly": "(ended early)",
     "unified22": "· Unified 22 regions",
     "delHofTip": "Delete this Hall of Fame entry",
-    "noHof": "No champions yet. Unify all 22 regions to claim Season 1!"
+    "noHof": "No champions yet. Unify all 22 regions to claim Season 1!",
+    "wShort": "W",
+    "dShort": "D",
+    "lShort": "L"
   },
   "cv": {
     "confirmNextSeason": "Archive Season {cur} to the Hall of Fame and start Season {next} for all 22 regions?",
@@ -1545,7 +1549,7 @@
     "pickEyebrow": "100% Fullscreen Battlefield",
     "pickTitle": "Select Warring Regions",
     "btnRandFair": "🎲 Random Fair Match ({n}P)",
-    "preset1": "⚔️ Sili vs Jingzhou",
+    "preset1": "⚔️ Sili vs Jing",
     "preset2": "🔥 Central Plains 4P",
     "frontierHead": "Suggested border targets for Empire {name}",
     "frontierSub": "auto-analyzes Fair Match or suggests 1v2 / 1v3 if a foe dominates!",
@@ -1582,7 +1586,7 @@
     "troops": "troops",
     "ransomBtn": "Ransom 5",
     "histTitle": "Battle Log & Military Score",
-    "emptyHist": "No battles yet. Pick regions (e.g. Sili vs Jingzhou) and launch a match to earn military score & unlock Legacy Buffs!",
+    "emptyHist": "No battles yet. Pick regions (e.g. Sili vs Jing) and launch a match to earn military score & unlock Legacy Buffs!",
     "resEyebrow": "Battle Complete · {c} Cities · Time {m}m{s}s",
     "resVictory": "{name} Victorious!",
     "campWin": "🏆 Stage Conquered: {name}",
@@ -2377,6 +2381,196 @@
       "5": "🥷 Ambush & Terrain: Select city → tap Ambush to show ✕ markers; bushes grant +15% ambush DMG! Passing lakes grants +8% speed!",
       "6": "⛰️ 7 Terrains: Mountains (+28% DEF, +15% cannon, slow), Plains (+14% SPD, +28% grain), Forest (+22% ambush), River/Sea (+22–30% fish), Hills & Desert!",
       "7": "🏅 Legacy Buffs:"
+    }
+  },
+  "geo": {
+    "region": {
+      "TAY_VUC": "Western Regions",
+      "KHUONG": "Qiang",
+      "LUONG_CHAU": "Liang",
+      "ICH_CHAU": "Yi",
+      "NAM_MAN": "Nanman",
+      "LAM_AP": "Linyi",
+      "GIAO_CHAU": "Jiao",
+      "SON_VIET": "Shanyue",
+      "DUONG_CHAU": "Yang",
+      "KINH_CHAU": "Jing",
+      "DU_CHAU": "Yu",
+      "TU_LE": "Sili",
+      "TINH_CHAU": "Bing",
+      "HUNG_NO": "Xiongnu",
+      "TIEN_TI": "Xianbei",
+      "KY_CHAU": "Ji",
+      "U_CHAU": "You",
+      "O_HOAN": "Wuhuan",
+      "CAO_CAU_LY": "Goguryeo",
+      "DUYEN_CHAU": "Yan",
+      "TU_CHAU": "Xu",
+      "THANH_CHAU": "Qing",
+      "UNG_CHAU": "Yong"
+    },
+    "city": {
+      "CITY_73": "Khotan",
+      "CITY_74": "Gaochang",
+      "CITY_75": "Hecheng",
+      "CITY_24": "Mianchi",
+      "CITY_83": "Gujianmian",
+      "CITY_80": "Hegu",
+      "CITY_82": "Xihai",
+      "CITY_81": "Songpan",
+      "CITY_86": "Dangzuan",
+      "CITY_87": "Shilou",
+      "CITY_84": "Jishengshan",
+      "CITY_85": "Gansu",
+      "CITY_25": "Guzang",
+      "CITY_27": "Jincheng",
+      "CITY_31": "Baohan",
+      "CITY_26": "Jixian",
+      "CITY_28": "Lintao",
+      "CITY_32": "Heguan",
+      "CITY_30": "Zhangye",
+      "CITY_29": "Dunhuang",
+      "CITY_5": "Chengdu",
+      "CITY_16": "Hanzhong",
+      "CITY_76": "Lingling",
+      "CITY_6": "Jiangzhou",
+      "CITY_77": "Yunnan",
+      "CITY_126": "Wuzhang Plains",
+      "CITY_23": "Qiyang",
+      "CITY_128": "Yangping Pass",
+      "CITY_127": "Yangping",
+      "CITY_78": "Hexian",
+      "CITY_79": "Chongqing",
+      "CITY_143": "Yongchang",
+      "CITY_146": "Dianchi",
+      "CITY_144": "Zhuangxi",
+      "CITY_147": "Bana Grotto",
+      "CITY_142": "Jianning",
+      "CITY_151": "Xingbi",
+      "CITY_145": "Yuexi",
+      "CITY_150": "Buwei",
+      "CITY_149": "Yeyu",
+      "CITY_148": "Yelang",
+      "CITY_152": "Sixi",
+      "CITY_153": "Erhe",
+      "LAM_AP_KHU_TUC": "Qusu",
+      "LAM_AP_TUONG_LAM": "Xianglin",
+      "LAM_AP_TAY_QUYEN": "Xijuan",
+      "LAM_AP_NHAT_NAM": "Rinan",
+      "LAM_AP_TRA_KIEU": "Tra Kieu",
+      "CITY_68": "Jiaozhi",
+      "CITY_72": "Me Linh",
+      "CITY_69": "Jiuzhen",
+      "CITY_71": "Rinan",
+      "CITY_70": "Zhuyuan",
+      "CITY_129": "Liangtian",
+      "CITY_130": "Dangdang",
+      "CITY_140": "Xianglin",
+      "CITY_139": "Yangling",
+      "CITY_132": "Suodu",
+      "CITY_137": "Dongye",
+      "CITY_135": "Lingyang",
+      "CITY_131": "Jian'an",
+      "CITY_133": "Kuaiji",
+      "CITY_136": "Wuhu",
+      "CITY_141": "Lin'an",
+      "CITY_138": "Yuhe",
+      "CITY_134": "Luling",
+      "CITY_9": "Jianye",
+      "CITY_18": "Kuaiji",
+      "CITY_122": "Xincheng",
+      "CITY_121": "Hefei",
+      "CITY_17": "Lujiang",
+      "CITY_10": "Shouxun",
+      "CITY_123": "Wu Commandery",
+      "CITY_125": "Anhui",
+      "CITY_124": "Ruxu",
+      "CITY_7": "Xiangyang",
+      "CITY_13": "Wancheng",
+      "CITY_8": "Jingzhou",
+      "CITY_57": "Xiakou",
+      "CITY_55": "Jiangling",
+      "CITY_60": "Chibi",
+      "CITY_61": "Lukou",
+      "CITY_59": "Maicheng",
+      "CITY_56": "Fancheng",
+      "CITY_58": "Xinye",
+      "CITY_14": "Shanyang",
+      "CITY_3": "Xudu",
+      "CITY_62": "Runan",
+      "CITY_63": "Xiaopei",
+      "CITY_64": "Dingling",
+      "CITY_1": "Luoyang",
+      "CITY_2": "Chang'an",
+      "CITY_53": "Tongguan",
+      "CITY_52": "Xinzheng",
+      "CITY_22": "Xuchang",
+      "CITY_51": "Hangu Pass",
+      "CITY_20": "Hulao Pass",
+      "CITY_54": "Shanxian",
+      "CITY_21": "Huai'an",
+      "CITY_15": "Jinyang",
+      "CITY_33": "Jiuqiang",
+      "CITY_35": "Shangdang",
+      "CITY_34": "Pingcheng",
+      "CITY_156": "Taiyuan",
+      "CITY_88": "Ping'an",
+      "CITY_89": "Qiyuan",
+      "CITY_94": "Wangting",
+      "CITY_93": "Xihe",
+      "CITY_91": "Puzi",
+      "CITY_90": "Dapeng",
+      "CITY_92": "Nuzhai",
+      "CITY_96": "Yanmen",
+      "CITY_95": "Meiji",
+      "CITY_99": "Liucheng",
+      "CITY_100": "Shanggu",
+      "CITY_101": "Daijun",
+      "CITY_97": "Shengle",
+      "CITY_98": "Dahan",
+      "CITY_4": "Nanyang",
+      "CITY_40": "Ye",
+      "CITY_41": "Lelang",
+      "CITY_42": "Guang'an",
+      "CITY_19": "Ji",
+      "CITY_43": "Liqiu",
+      "CITY_38": "Xuling",
+      "CITY_37": "Jixian",
+      "CITY_39": "Xiangping",
+      "CITY_36": "Yijing",
+      "CITY_108": "Liaodong",
+      "CITY_107": "Liaoxi",
+      "CITY_109": "Donggaoli",
+      "CITY_102": "Liaoning",
+      "CITY_104": "Pinggang",
+      "CITY_105": "Chuling",
+      "CITY_106": "Wuhuanyou",
+      "CITY_110": "Tielang",
+      "CITY_111": "Chima",
+      "CITY_112": "Jiuying",
+      "CITY_103": "Bailang",
+      "CITY_113": "Hwando",
+      "CITY_114": "Ji'an",
+      "CITY_120": "Lelang",
+      "CITY_117": "Jolbon",
+      "CITY_116": "Hulsunggol",
+      "CITY_119": "Xuangu",
+      "CITY_118": "Chigu",
+      "CITY_115": "Jilin",
+      "CITY_50": "Fanxian",
+      "CITY_49": "Dingtao",
+      "CITY_48": "Rencheng",
+      "CITY_155": "Chenliu",
+      "CITY_11": "Xiapi",
+      "CITY_67": "Yinping",
+      "CITY_65": "Pengcheng",
+      "CITY_66": "Guangling",
+      "CITY_45": "Linzi",
+      "CITY_46": "Chuling",
+      "CITY_12": "Duxian",
+      "CITY_154": "Beihai",
+      "CITY_47": "Harbor",
+      "CITY_44": "Qi"
     }
   }
 }

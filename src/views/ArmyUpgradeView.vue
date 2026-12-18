@@ -22,6 +22,7 @@ import {
   Zap,
 } from '@lucide/vue';
 import { t } from '../i18n/index.js';
+import { localizeGeneralRole } from '../i18n/geo.js';
 import {
   CAMPAIGN_ECONOMY,
   getGeneralUpgradeCost,
@@ -94,7 +95,7 @@ const pickerSkills = computed(() => {
 
 function getDraftName(g) {
   if (nameDrafts[g.role] === undefined) {
-    nameDrafts[g.role] = g.customName || g.roleName;
+    nameDrafts[g.role] = g.customName ? localizeGeneralRole(g.customName, 'barracks', g.customName) : localizeGeneralRole(g.role, 'barracks', g.roleName);
   }
   return nameDrafts[g.role];
 }
@@ -115,7 +116,7 @@ function openSkillPicker(entityType, entity, replaceSkillId = null) {
   skillPicker.value = {
     entityType,
     entityId: entityType === 'GENERAL' ? entity.role : entity.unitId,
-    title: entityType === 'GENERAL' ? (entity.customName || entity.roleName) : (entity.meta?.name || entity.unitId),
+    title: entityType === 'GENERAL' ? (entity.customName ? localizeGeneralRole(entity.customName, 'barracks', entity.customName) : localizeGeneralRole(entity.role, 'barracks', entity.roleName)) : (entity.meta?.name || entity.unitId),
     equippedIds: [...(entity.skills || [])],
     replaceSkillId,
   };
@@ -152,7 +153,7 @@ async function refresh() {
   try {
     await army.fetchProfile();
     for (const g of army.generals) {
-      nameDrafts[g.role] = g.customName || g.roleName;
+      nameDrafts[g.role] = g.customName ? localizeGeneralRole(g.customName, 'barracks', g.customName) : localizeGeneralRole(g.role, 'barracks', g.roleName);
     }
   } catch { /* error shown in banner */ }
 }
@@ -217,8 +218,8 @@ onMounted(() => {
             <GeneralBannerIcon :role="g.role" :size="30" />
           </span>
           <div class="gen-meta">
-            <span class="role-tag">{{ g.roleName }}</span>
-            <h3>{{ g.customName || g.roleName }}</h3>
+            <span class="role-tag">{{ localizeGeneralRole(g.role, 'barracks', g.roleName) }}</span>
+            <h3>{{ g.customName ? localizeGeneralRole(g.customName, 'barracks', g.customName) : localizeGeneralRole(g.role, 'barracks', g.roleName) }}</h3>
           </div>
           <span class="lv-pill">Lv.{{ g.level }}/{{ maxLv }}</span>
         </header>
@@ -244,7 +245,7 @@ onMounted(() => {
             <button
               type="button"
               class="button button-secondary sm"
-              :disabled="army.busy || (nameDrafts[g.role] || '').trim() === (g.customName || g.roleName) || (nameDrafts[g.role] || '').trim().length < 2"
+              :disabled="army.busy || (nameDrafts[g.role] || '').trim() === (g.customName ? localizeGeneralRole(g.customName, 'barracks', g.customName) : localizeGeneralRole(g.role, 'barracks', g.roleName)) || (nameDrafts[g.role] || '').trim().length < 2"
               @click="saveGeneralName(g)"
             >
               <Save :size="13" /> {{ t('army.saveShort') }}

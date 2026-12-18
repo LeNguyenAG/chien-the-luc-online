@@ -1,5 +1,6 @@
 <script setup>
 import { t } from '../i18n/index.js';
+import { localizeEmpireLabel } from '../i18n/geo.js';
 defineProps({
   report: { type: Object, default: null },
   canApplyCoalition: { type: Boolean, default: true },
@@ -27,7 +28,7 @@ const emit = defineEmits(['apply-coalition', 'auto-balance']);
         class="mic-power-seg"
         :style="{ width: `${Math.max(10, s.powerPct)}%`, background: s.color }"
       >
-        <span>{{ s.shortLabel }} · {{ s.powerPct }}%</span>
+        <span>{{ localizeEmpireLabel(s.shortLabel) }} · {{ s.powerPct }}%</span>
       </div>
     </div>
 

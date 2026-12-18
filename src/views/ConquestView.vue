@@ -1,5 +1,6 @@
 <script setup>
 import { t } from '../i18n/index.js';
+import { localizeBootstrap, localizeEmpireLabel, localizeGeneralRole, localizeRegionRecords } from '../i18n/geo.js';
 import { getGradeMeta } from '../data/rank.data.js';
 import { computed, onMounted, ref, watch } from 'vue';
 import {
@@ -359,7 +360,7 @@ const battleConfig = computed(() => {
   if (!bootstrap.value || selectedParticipants.value.length < 2) return null;
   const factions = selectedParticipants.value.map((p, idx) => {
     const emp = resolveSeasonEmpire(p.regionCode);
-    const labelBase = emp.empireCode !== p.regionCode ? `${emp.empireName} (${p.short})` : p.regionName;
+    const labelBase = emp.empireCode !== p.regionCode ? `${localizeEmpireLabel(emp.empireName, emp.empireCode)} (${p.short})` : p.regionName;
     return {
       id: p.id,
       teamId: slotTeams.value[idx] || 'FFA',
@@ -482,6 +483,7 @@ async function loadBootstrap(forceReset = false) {
   error.value = '';
   try {
     const { data } = await api.get('/arena/bootstrap');
+    localizeBootstrap(data);
     bootstrap.value = data;
     const fresh = buildFreshRecords(data.regions);
     if (!forceReset) {
@@ -493,14 +495,14 @@ async function loadBootstrap(forceReset = false) {
               fresh[code] = { ...rec, ...saved.regionRecords[code], name: rec.name, short: rec.short };
             }
           }
-          regionRecords.value = fresh;
+          regionRecords.value = localizeRegionRecords(fresh);
           matchHistory.value = saved.history || [];
           loading.value = false;
           return;
         }
       } catch { /* ignore */ }
     }
-    regionRecords.value = fresh;
+    regionRecords.value = localizeRegionRecords(fresh);
     matchHistory.value = [];
     saveState();
     if (forceReset) notice.value = t('cv.resetDone');
@@ -920,7 +922,7 @@ function onMatchEnd(result) {
     at: new Date().toLocaleTimeString('vi-VN'),
     fighters: fightersLabel,
     winnerName: result.winnerName,
-    duration: `${Math.floor(result.elapsed / 60)}p${result.elapsed % 60}s`,
+    duration: `${Math.floor(result.elapsed / 60)}${t('histExtra.minUnit')}${result.elapsed % 60}s`,
     scores: result.factions.map((f) => `${f.regionName} +${f.militaryScoreGain}${t('histExtra.ptsShort')}`).join(' · '),
     unlocked: newlyUnlocked,
   });
@@ -1251,7 +1253,7 @@ onMounted(async () => {
 
           <div class="ownership-strip">
             <span v-for="o in ownershipStats" :key="o.code" :style="{ '--oc': o.color }">
-              <i /><b>{{ o.name }}</b>: {{ o.count }} {{ t('stm.regionsUnit') }} <small v-if="o.score > 0">(★{{ o.score }})</small>
+              <i /><b>{{ localizeEmpireLabel(o.name) }}</b>: {{ o.count }} {{ t('stm.regionsUnit') }} <small v-if="o.score > 0">(★{{ o.score }})</small>
             </span>
           </div>
         </article>
@@ -1272,7 +1274,7 @@ onMounted(async () => {
 
           <div v-if="empireFrontierSuggestion.targets.length" class="frontier-suggest-box">
             <small>
-              🎯 <b>{{ t('cv.frontierHead', { name: empireFrontierSuggestion.empireName }) }}</b>
+              🎯 <b>{{ t('cv.frontierHead', { name: localizeEmpireLabel(empireFrontierSuggestion.empireName, empireFrontierSuggestion.empireCode) }) }}</b>
               ({{ t('cv.frontierSub') }}):
             </small>
             <div class="frontier-chips">
@@ -1285,8 +1287,8 @@ onMounted(async () => {
                 :title="tg.fairness?.fullLabel || ''"
                 @click="quickSelectFrontierTarget(tg)"
               >
-                ⚔️ {{ tg.regionName }}
-                <small v-if="tg.defenderEmpireCode !== tg.regionCode">({{ tg.defenderEmpireName }})</small>
+                ⚔️ {{ localizeEmpireLabel(tg.regionName, tg.regionCode) }}
+                <small v-if="tg.defenderEmpireCode !== tg.regionCode">({{ localizeEmpireLabel(tg.defenderEmpireName, tg.defenderEmpireCode) }})</small>
                 <small v-else-if="tg.isSplit">({{ t('stm.splitTag') }})</small>
                 <em
                   v-if="tg.fairness"
@@ -1444,7 +1446,7 @@ onMounted(async () => {
           <!-- 6 VÕ TƯỚNG -->
           <div class="mini-gens">
             <span v-for="g in p.record?.generals || []" :key="g.role" :data-status="g.status.toLowerCase()" :title="`${g.name}: ${GENERAL_GARRISON_BUFFS[g.role]?.summary}`">
-              {{ bootstrap.generalsCatalog[g.role]?.badge }} {{ g.title }}
+              {{ bootstrap.generalsCatalog[g.role]?.badge }} {{ localizeGeneralRole(g.role, 'prebattle', g.title) }}
               <em class="h-row"><Heart v-for="n in 2" :key="n" :size="9" :class="{ lost: n > g.lives }" /></em>
               <button v-if="g.status === 'BAT_SONG'" class="ransom-mini" @click="ransomGeneral(p.regionCode, g.role)">{{ t('cv.ransomBtn') }}</button>
             </span>

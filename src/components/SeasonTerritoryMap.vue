@@ -1,5 +1,6 @@
 <script setup>
 import { t } from '../i18n/index.js';
+import { localizeEmpireLabel, localizeRegion } from '../i18n/geo.js';
 import { computed, ref } from 'vue';
 import { Castle, Crown, Flag, History, Map as MapIcon, Pencil, RotateCcw, Search, Shield, Sparkles, Swords, Trash2, Trophy } from '@lucide/vue';
 import { outerTerritories, provinceMap, rivers } from '../data/threeKingdomsMap.js';
@@ -166,11 +167,11 @@ function regionSubLabel(poly) {
   const terr = territories.value[poly.code];
   if (!terr || !terr.shares?.length) return '';
   if (terr.isSplit) {
-    return terr.shares.slice(0, 2).map((s) => `${s.share}% ${s.empireShort || s.empireName}`).join(' / ');
+    return terr.shares.slice(0, 2).map((s) => `${s.share}% ${localizeEmpireLabel(s.empireShort || s.empireName, s.empireCode)}`).join(' / ');
   }
   const owner = terr.shares[0];
   if (owner.empireCode !== poly.code) {
-    return t('stm.belongsTo', { name: owner.empireShort || owner.empireName });
+    return t('stm.belongsTo', { name: localizeEmpireLabel(owner.empireShort || owner.empireName, owner.empireCode) });
   }
   return '';
 }
@@ -217,8 +218,8 @@ const inspectedNeighbors = computed(() => {
   const list = Array.isArray(dbReg?.neighbors) ? dbReg.neighbors : [];
   return list.map((code) => ({
     code,
-    name: props.regionsByCode[code]?.name || polyByCode[code]?.name || code,
-    ownerName: territories.value[code]?.shares?.[0]?.empireName || code,
+    name: props.regionsByCode[code]?.name || polyByCode[code]?.name || localizeRegion(code),
+    ownerName: localizeEmpireLabel(territories.value[code]?.shares?.[0]?.empireName || code, territories.value[code]?.shares?.[0]?.empireCode || code),
   }));
 });
 
@@ -360,7 +361,7 @@ async function handleDeleteHof(idx) {
         </span>
         <div class="season-stats">
           <span v-if="topEmpire">
-            {{ t('stm.leader') }} <b :style="{ color: topEmpire.color }">{{ topEmpire.empireName }}</b>
+            {{ t('stm.leader') }} <b :style="{ color: topEmpire.color }">{{ localizeEmpireLabel(topEmpire.empireName, topEmpire.empireCode) }}</b>
             ({{ topEmpire.weightedRegions }}/22 {{ t('stm.regionsUnit') }} · {{ topEmpire.sharePct }}%)
           </span>
           <span>· {{ t('stm.factionsLeft') }} <b>{{ empires.length || 22 }}</b> {{ t('stm.factionsUnit') }}</span>
@@ -429,7 +430,7 @@ async function handleDeleteHof(idx) {
     <div v-if="season?.status === 'UNIFIED' && season?.champion" class="unified-banner">
       <Crown :size="22" />
       <div>
-        <b>{{ t('stm.champBanner', { name: season.champion.empireName.toUpperCase(), n: season.seasonNumber }) }}</b>
+        <b>{{ t('stm.champBanner', { name: localizeEmpireLabel(season.champion.empireName, season.champion.empireCode).toUpperCase(), n: season.seasonNumber }) }}</b>
         <small>
           {{ t('stm.champSub', { b: season.champion.totalBattles, n: season.seasonNumber + 1 }) }}
         </small>
@@ -571,11 +572,11 @@ async function handleDeleteHof(idx) {
           <div class="inspect-head">
             <div>
               <span class="eyebrow">{{ t('stm.selectedEyebrow') }}</span>
-              <h3>{{ inspectedTerr?.nativeName || polyByCode[inspectedCodeEff]?.name || inspectedCodeEff }}</h3>
+              <h3>{{ localizeRegion(inspectedCodeEff, inspectedTerr?.nativeName || polyByCode[inspectedCodeEff]?.name || inspectedCodeEff) }}</h3>
             </div>
             <span v-if="inspectedTerr?.isSplit" class="split-tag">{{ t('stm.splitTag') }}</span>
             <span v-else class="owner-tag" :style="{ '--oc': inspectedTerr?.shares?.[0]?.color || '#d4aa48' }">
-              {{ inspectedTerr?.shares?.[0]?.empireName || inspectedCodeEff }}
+              {{ localizeEmpireLabel(inspectedTerr?.shares?.[0]?.empireName, inspectedTerr?.shares?.[0]?.empireCode || inspectedCodeEff) }}
             </span>
           </div>
 
@@ -583,7 +584,7 @@ async function handleDeleteHof(idx) {
           <div class="share-bars">
             <div v-for="sh in (inspectedTerr?.shares || [])" :key="sh.empireCode" class="share-row">
               <span class="sh-dot" :style="{ background: sh.color }" />
-              <b>{{ sh.empireName }}</b>
+              <b>{{ localizeEmpireLabel(sh.empireName, sh.empireCode) }}</b>
               <div class="sh-track"><div class="sh-fill" :style="{ width: `${sh.share}%`, background: sh.color }" /></div>
               <small>{{ sh.share }}%</small>
             </div>
@@ -592,7 +593,7 @@ async function handleDeleteHof(idx) {
           <!-- Lãnh thổ mở rộng của Đế chế chủ quản (gộp cả các thành ở vùng đã chiếm!) -->
           <div v-if="inspectedEmpire" class="empire-scope">
             <small class="scope-title">
-              <Flag :size="12" /> {{ t('stm.empireHoldsPre') }} <b>{{ inspectedEmpire.empireName }}</b> {{ t('stm.empireHoldsMid') }}
+              <Flag :size="12" /> {{ t('stm.empireHoldsPre') }} <b>{{ localizeEmpireLabel(inspectedEmpire.empireName, inspectedEmpire.empireCode) }}</b> {{ t('stm.empireHoldsMid') }}
               <b>{{ inspectedEmpire.weightedRegions }}</b> {{ t('stm.regionsUnit') }} · <b>{{ inspectedEmpireCities.length }}</b> {{ t('stm.citiesUnit') }}:
             </small>
             <div class="city-chips">
@@ -641,10 +642,10 @@ async function handleDeleteHof(idx) {
             <span class="rank-no">{{ idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}` }}</span>
             <i class="emp-swatch" :style="{ background: emp.color }" />
             <div class="emp-info">
-              <b>{{ emp.displayTitle }}</b>
+              <b>{{ localizeEmpireLabel(emp.displayTitle, emp.empireCode) }}</b>
               <small>
                 {{ emp.weightedRegions }}/22 {{ t('stm.regionsUnit') }} ({{ emp.sharePct }}%)
-                <template v-if="emp.battles > 0"> · {{ emp.wins }}T-{{ emp.draws }}H-{{ emp.losses }}B ({{ emp.winRate }}%)</template>
+                <template v-if="emp.battles > 0"> · {{ emp.wins }}{{ t('stm.wShort') }}-{{ emp.draws }}{{ t('stm.dShort') }}-{{ emp.losses }}{{ t('stm.lShort') }} ({{ emp.winRate }}%)</template>
                 · ★{{ emp.seasonPoints || Math.round(emp.weightedRegions * 100) }}{{ t('histExtra.ptsShort') }}
               </small>
             </div>
@@ -703,7 +704,7 @@ async function handleDeleteHof(idx) {
           <article v-for="(h, hIdx) in (season?.hallOfFame || [])" :key="`${h.seasonNumber}-${hIdx}`" class="hof-row">
             <Crown :size="15" :style="{ color: h.color }" />
             <div style="flex:1">
-              <b>{{ t('stm.hofRow', { n: h.seasonNumber, name: h.empireName }) }}</b>
+              <b>{{ t('stm.hofRow', { n: h.seasonNumber, name: localizeEmpireLabel(h.empireName, h.empireCode) }) }}</b>
               <small>{{ h.totalBattles }} {{ t('stm.battlesUnit') }} {{ h.endedEarly ? t('stm.endedEarly') : t('stm.unified22') }}</small>
             </div>
             <button v-if="canAdvanceSeason" type="button" class="mini-del-btn" :title="t('stm.delHofTip')" @click="handleDeleteHof(hIdx)">
