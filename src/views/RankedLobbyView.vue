@@ -36,10 +36,10 @@ const mp = useMultiplayerStore();
 // Rank cá nhân
 const myRank = ref({
   rankTier: 'SAT',
-  rankName: 'Sắt',
+  rankName: t('ranked.defaultTier'),
   rankStars: 0,
   rankPoints: 0,
-  peakRankName: 'Sắt',
+  peakRankName: t('ranked.defaultTier'),
 });
 const ladderPos = ref(1);
 const gradeStats = ref({ totalMatches: 0, totalWins: 0, sssCount: 0, ssCount: 0, sCount: 0 });
@@ -77,12 +77,12 @@ const isRoomHost = computed(() => mp.currentRoom?.hostUserId === auth.user?.id);
 const queueHint = computed(() => {
   if (!isSearchingMatch.value) {
     return matchMode.value === 'solo'
-      ? 'Ghép 1v1 cùng bậc Rank · Thắng +1~2 sao · Mỗi 1.000 điểm thưởng +1 sao'
-      : `Ghép chiến trường ${teamSize.value} người · Cạnh tranh cao thưởng +2~3 sao`;
+      ? t('ranked.hintSolo')
+      : t('ranked.hintTeam', { n: teamSize.value });
   }
-  if (waitSeconds.value < 5) return 'Đang ưu tiên tìm Thái Thú thật đang Online cùng bậc Rank...';
-  if (waitSeconds.value < 9) return 'Đang mở rộng biên độ Rank (±2 bậc) để ghép nhanh...';
-  return 'Đang triệu tập đối thủ / Danh Tướng tương đương lấp đủ đội hình...';
+  if (waitSeconds.value < 5) return t('ranked.hintWait1');
+  if (waitSeconds.value < 9) return t('ranked.hintWait2');
+  return t('ranked.hintWait3');
 });
 
 function formatWait(sec) {
@@ -115,7 +115,7 @@ async function handleSearchFriends() {
     const { data } = await api.get(`/friends/search?q=${encodeURIComponent(searchQuery.value.trim())}`);
     searchResults.value = data.results || [];
   } catch (err) {
-    localError.value = apiError(err, 'Không thể tìm người chơi.');
+    localError.value = apiError(err, t('friends.errSearch'));
   } finally {
     searching.value = false;
   }
@@ -125,11 +125,11 @@ async function handleAddFriend(user) {
   localError.value = '';
   try {
     const { data } = await api.post('/friends/request', { targetUserId: user.userId });
-    mp.inviteNotice = data.message || 'Đã gửi lời mời kết bạn!';
+    mp.inviteNotice = data.code ? t(`errors.${data.code}`) : (data.message || t('friends.msgSent'));
     await loadFriends();
     if (searchResults.value.length) await handleSearchFriends();
   } catch (err) {
-    localError.value = apiError(err, 'Không thể kết bạn.');
+    localError.value = apiError(err, t('friends.errSend'));
   }
 }
 
@@ -138,7 +138,7 @@ async function handleRespondFriendReq(friendshipId, action) {
     await api.post(`/friends/${friendshipId}/respond`, { action });
     await loadFriends();
   } catch (err) {
-    localError.value = apiError(err, 'Không thể xử lý lời mời kết bạn.');
+    localError.value = apiError(err, t('friends.errRespond'));
   }
 }
 
@@ -159,7 +159,7 @@ async function inviteFriendToPlay(friend) {
     let roomId = mp.currentRoom?.id || null;
     if (!roomId) {
       const created = await mp.createRoom({
-        name: `Phòng Đấu của ${auth.user?.displayName || 'Thái Thú'}`,
+        name: t('ranked.defaultMatchRoomName', { name: auth.user?.displayName || t('app.defaultGovernor') }),
         isPrivate: false,
         maxPlayers: matchMode.value === 'solo' ? 2 : teamSize.value,
       });
@@ -173,13 +173,12 @@ async function inviteFriendToPlay(friend) {
       teamSize: matchMode.value === 'solo' ? 2 : teamSize.value,
     });
   } catch (err) {
-    localError.value = apiError(err, 'Không thể tạo phòng mời bạn.');
+    localError.value = apiError(err, t('ranked.errCreateInvite'));
   }
 }
 
 function openCreatePkModal() {
-  pkName.value = ` lôi đài của ${auth.user?.displayName || 'Thái Thú'}`.trim();
-  pkName.value = `Lôi Đài của ${auth.user?.displayName || 'Thái Thú'}`;
+  pkName.value = t('ranked.defaultArenaName', { name: auth.user?.displayName || t('app.defaultGovernor') });
   pkPrivate.value = false;
   pkPassword.value = '';
   pkMaxPlayers.value = 2;
@@ -188,7 +187,7 @@ function openCreatePkModal() {
 
 function submitCreatePk() {
   if (pkPrivate.value && pkPassword.value.length < 3) {
-    localError.value = 'Mật khẩu phòng riêng phải có ít nhất 3 ký tự.';
+    localError.value = t('ranked.passMinErr');
     return;
   }
   mp.createPkRoom({
@@ -219,7 +218,7 @@ async function executeJoinRoom(roomId, password) {
     joinTargetRoom.value = null;
     joinPassword.value = '';
   } catch (err) {
-    localError.value = apiError(err, 'Không thể vào phòng PK.');
+    localError.value = apiError(err, t('ranked.errJoinPk'));
   } finally {
     joiningRoom.value = false;
   }
@@ -342,7 +341,7 @@ onBeforeUnmount(() => {
           <div class="mc-glow" />
           <span class="mc-eyebrow">
             <Flame :size="14" />
-            {{ matchMode === 'solo' ? 'LÔI ĐÀI XẾP HẠNG ĐƠN (1v1)' : `ĐẠI CHIẾN XẾP HẠNG (${teamSize} NGƯỜI)` }}
+            {{ matchMode === 'solo' ? t('ranked.eyebrowSolo') : t('ranked.eyebrowTeam', { n: teamSize }) }}
           </span>
           <h2>{{ isSearchingMatch ? t('ranked.searchingTitle') : t('ranked.readyTitle') }}</h2>
           <p class="mc-hint">{{ queueHint }}</p>
@@ -370,9 +369,9 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="mc-rules">
-            <span>★ Đủ <b>5 sao</b> thăng bậc</span>
-            <span>⚡ Mỗi <b>+1.000 điểm</b> thưởng <b>+1 sao</b></span>
-            <span>🛡️ Đạt <b>SS / SSS</b> miễn trừ sao khi thua</span>
+            <span>★ {{ t('ranked.rule1') }}</span>
+            <span>⚡ {{ t('ranked.rule2') }}</span>
+            <span>🛡️ {{ t('ranked.rule3') }}</span>
           </div>
         </div>
 
@@ -383,7 +382,7 @@ onBeforeUnmount(() => {
               <span class="pk-tag">
                 <Lock v-if="mp.currentRoom.isPrivate" :size="12" />
                 <Globe v-else :size="12" />
-                PHÒNG #{{ mp.currentRoom.code }} · {{ mp.currentRoom.playerCount }}/{{ mp.currentRoom.maxPlayers }}
+                {{ t('ranked.roomTag', { code: mp.currentRoom.code, cur: mp.currentRoom.playerCount, max: mp.currentRoom.maxPlayers }) }}
               </span>
               <h3>{{ mp.currentRoom.name }}</h3>
             </div>
@@ -404,14 +403,14 @@ onBeforeUnmount(() => {
             <div v-for="p in mp.currentRoom.players" :key="p.userId" class="pk-slot filled">
               <UserAvatar :src="p.avatarUrl" :name="p.displayName" :size="30" />
               <b>{{ p.displayName }}</b>
-              <small>{{ p.userId === mp.currentRoom.hostUserId ? '👑 Chủ phòng' : 'Sẵn sàng' }}</small>
+              <small>{{ p.userId === mp.currentRoom.hostUserId ? `👑 ${t('lobby.hostBadge')}` : t('lobby.ready') }}</small>
             </div>
             <div
               v-for="i in Math.max(0, mp.currentRoom.maxPlayers - mp.currentRoom.playerCount)"
               :key="`empty-${i}`"
               class="pk-slot empty"
             >
-              Bấm "Mời" ở cột Bạn bè →
+              {{ t('ranked.emptySlot') }}
             </div>
           </div>
         </div>
@@ -426,7 +425,7 @@ onBeforeUnmount(() => {
               <h3><Users :size="16" /> {{ t('ranked.friendsTitle', { count: friends.length }) }}</h3>
               <small>{{ t('ranked.friendsSub') }}</small>
             </div>
-            <button type="button" class="icon-button sm" title="Làm mới" @click="loadFriends">
+            <button type="button" class="icon-button sm" :title="t('common.refresh')" @click="loadFriends">
               <RefreshCw :size="14" />
             </button>
           </header>
@@ -439,13 +438,13 @@ onBeforeUnmount(() => {
               :placeholder="t('ranked.searchPh')"
             />
             <button type="submit" class="button button-secondary sm" :disabled="searching">
-              <Search :size="14" /> Tìm
+              <Search :size="14" /> {{ t('ranked.findBtn') }}
             </button>
             <button
               v-if="searchResults.length"
               type="button"
               class="icon-button sm"
-              title="Đóng kết quả tìm"
+              :title="t('ranked.closeSearch')"
               @click="searchResults = []; searchQuery = ''"
             >
               <X :size="14" />
@@ -455,7 +454,7 @@ onBeforeUnmount(() => {
           <!-- Lời mời kết bạn đến -->
           <div v-if="incomingFriendReqs.length" class="freq-list">
             <div v-for="req in incomingFriendReqs" :key="req.friendshipId" class="freq-item">
-              <span><b>{{ req.displayName }}</b> muốn kết bạn</span>
+              <span><b>{{ req.displayName }}</b> {{ t('friends.wantsFriend') }}</span>
               <div>
                 <button type="button" class="mini-ok" @click="handleRespondFriendReq(req.friendshipId, 'accept')"><Check :size="13" /></button>
                 <button type="button" class="mini-no" @click="handleRespondFriendReq(req.friendshipId, 'reject')"><X :size="13" /></button>
@@ -479,19 +478,19 @@ onBeforeUnmount(() => {
                 class="button button-primary xs"
                 @click="handleAddFriend(u)"
               >
-                <UserPlus :size="13" /> Kết bạn
+                <UserPlus :size="13" /> {{ t('friends.addFriend') }}
               </button>
-              <span v-else class="rel-tag">{{ u.relation === 'accepted' ? 'Đã kết bạn' : 'Đã gửi' }}</span>
+              <span v-else class="rel-tag">{{ u.relation === 'accepted' ? t('ranked.alreadyFriend') : t('ranked.sent') }}</span>
             </div>
           </div>
 
           <!-- Danh sách bạn bè chính -->
           <div v-else class="friends-list">
             <div v-if="!friends.length" class="sp-empty">
-              Chưa có bạn bè. Bấm <b>Tìm</b> (để trống cũng được) để khám phá các Thái Thú đang online!
+              {{ t('ranked.noFriendsHint') }}
             </div>
             <div v-for="f in friends" :key="f.userId" class="friend-row">
-              <i class="status-dot" :class="{ on: f.isOnline || f.isBot }" :title="(f.isOnline || f.isBot) ? 'Đang Online' : 'Ngoại tuyến'" />
+              <i class="status-dot" :class="{ on: f.isOnline || f.isBot }" :title="(f.isOnline || f.isBot) ? t('common.online') : t('common.offline')" />
               <UserAvatar :src="f.avatarUrl" :name="f.displayName" :size="32" :is-bot="f.isBot" />
               <RankBadge :tier="f.rankTier" :stars="f.rankStars" :size="34" :show-label="false" :show-stars="false" compact />
               <div class="f-info">
@@ -529,11 +528,11 @@ onBeforeUnmount(() => {
             <div v-for="room in mp.rooms" :key="room.id" class="pk-row">
               <div class="pk-row-info">
                 <div class="pk-title-line">
-                  <Lock v-if="room.isPrivate" :size="13" class="lock-ico" title="Phòng có mật khẩu" />
-                  <Globe v-else :size="13" class="open-ico" title="Phòng công khai" />
+                  <Lock v-if="room.isPrivate" :size="13" class="lock-ico" :title="t('lobby.lockedRoom')" />
+                  <Globe v-else :size="13" class="open-ico" :title="t('lobby.publicRoom')" />
                   <b>{{ room.name }}</b>
                 </div>
-                <small>#{{ room.code }} · Chủ: {{ room.hostDisplayName }} · {{ room.playerCount }}/{{ room.maxPlayers }}</small>
+                <small>#{{ room.code }} · {{ t('ranked.hostShort') }} {{ room.hostDisplayName }} · {{ room.playerCount }}/{{ room.maxPlayers }}</small>
               </div>
               <button
                 type="button"
@@ -558,7 +557,7 @@ onBeforeUnmount(() => {
         <div class="it-body">
           <span class="it-eyebrow">{{ t('ranked.inviteEyebrow') }}</span>
           <b>{{ inv.fromUser?.rankIcon }} {{ inv.fromUser?.displayName }} ({{ inv.fromUser?.rankName }})</b>
-          <small v-if="inv.roomName">Mời bạn vào: {{ inv.roomName }} (#{{ inv.roomCode }})</small>
+          <small v-if="inv.roomName">{{ t('ranked.invitedTo', { name: inv.roomName, code: inv.roomCode }) }}</small>
         </div>
         <div class="it-actions">
           <button type="button" class="button button-primary xs" @click="mp.acceptInvite(inv.inviteId)">
@@ -575,35 +574,35 @@ onBeforeUnmount(() => {
     <div v-if="showCreatePk" class="rk-modal-backdrop" @click.self="showCreatePk = false">
       <div class="rk-modal">
         <header>
-          <h3>Tạo Phòng PK Riêng</h3>
+          <h3>{{ t('ranked.createPkTitle') }}</h3>
           <button type="button" class="icon-button sm" @click="showCreatePk = false"><X :size="16" /></button>
         </header>
         <form @submit.prevent="submitCreatePk">
           <label class="field">
-            <span>Tên phòng PK</span>
+            <span>{{ t('ranked.pkNameLabel') }}</span>
             <input v-model="pkName" type="text" maxlength="100" required />
           </label>
           <label class="field">
-            <span>Số người tối đa</span>
+            <span>{{ t('lobby.maxPlayersLabel') }}</span>
             <select v-model="pkMaxPlayers">
-              <option v-for="n in [2, 3, 4, 5, 6]" :key="n" :value="n">{{ n }} Thái Thú</option>
+              <option v-for="n in [2, 3, 4, 5, 6]" :key="n" :value="n">{{ t('ranked.pkMaxPlayers', { n }) }}</option>
             </select>
           </label>
           <div class="pk-priv-switch">
             <button type="button" :class="{ active: !pkPrivate }" @click="pkPrivate = false">
-              <Globe :size="14" /> Công khai
+              <Globe :size="14" /> {{ t('lobby.publicRoom') }}
             </button>
             <button type="button" :class="{ active: pkPrivate }" @click="pkPrivate = true">
-              <Lock :size="14" /> Đặt mật khẩu
+              <Lock :size="14" /> {{ t('ranked.setPassword') }}
             </button>
           </div>
           <label v-if="pkPrivate" class="field">
-            <span>Mật khẩu phòng *</span>
-            <input v-model="pkPassword" type="password" minlength="3" required placeholder="Tối thiểu 3 ký tự" />
+            <span>{{ t('lobby.roomPassLabel') }}</span>
+            <input v-model="pkPassword" type="password" minlength="3" required :placeholder="t('ranked.passMinPh')" />
           </label>
           <div class="rk-modal-foot">
-            <button type="button" class="button button-ghost" @click="showCreatePk = false">Hủy</button>
-            <button type="submit" class="button button-primary">Tạo phòng ngay</button>
+            <button type="button" class="button button-ghost" @click="showCreatePk = false">{{ t('common.cancel') }}</button>
+            <button type="submit" class="button button-primary">{{ t('ranked.createPkNow') }}</button>
           </div>
         </form>
       </div>
@@ -618,13 +617,13 @@ onBeforeUnmount(() => {
         </header>
         <form @submit.prevent="executeJoinRoom(joinTargetRoom.id, joinPassword)">
           <label class="field">
-            <span>Nhập mật khẩu phòng PK</span>
-            <input v-model="joinPassword" type="password" required autofocus placeholder="Mật khẩu phòng..." />
+            <span>{{ t('ranked.enterPkPass') }}</span>
+            <input v-model="joinPassword" type="password" required autofocus :placeholder="t('ranked.pkPassPh')" />
           </label>
           <div class="rk-modal-foot">
-            <button type="button" class="button button-ghost" @click="joinTargetRoom = null">Hủy</button>
+            <button type="button" class="button button-ghost" @click="joinTargetRoom = null">{{ t('common.cancel') }}</button>
             <button type="submit" class="button button-primary" :disabled="joiningRoom">
-              {{ joiningRoom ? 'Đang vào...' : 'Vào phòng' }}
+              {{ joiningRoom ? t('ranked.joining') : t('lobby.enterRoom') }}
             </button>
           </div>
         </form>

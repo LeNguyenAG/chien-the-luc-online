@@ -83,16 +83,16 @@ function stageLabel(item) {
     const sum = item.matchSummary || {};
     if (sum.is_ranked) {
       return sum.queue_mode === 'team' || (item.teamSize || 0) > 2
-        ? `Đấu Rank (${item.teamSize || 2}P)`
-        : 'Đấu Rank 1v1';
+        ? t('histExtra.rankedTeam', { n: item.teamSize || 2 })
+        : t('histExtra.rankedSolo');
     }
-    return sum.room_code ? `Phòng PK #${sum.room_code}` : 'Đấu Rank / Phòng Online';
+    return sum.room_code ? t('histExtra.pkRoom', { code: sum.room_code }) : t('history.modeMultiplayer');
   }
   if (item.stageId && CAMPAIGN_STAGE_BY_ID[item.stageId]) {
     const st = CAMPAIGN_STAGE_BY_ID[item.stageId];
     return `Ch.${st.chapter} · ${st.name}`;
   }
-  return 'Chiến Dịch Tự Do';
+  return t('histExtra.freeSkirmish');
 }
 
 function isMeParticipant(p, match) {
@@ -122,7 +122,7 @@ function splitMatchSides(match) {
     // Dự phòng cho các trận cũ chưa có participants_json
     const me = {
       user_id: auth.user?.id,
-      name: auth.user?.displayName || auth.user?.username || 'Bạn',
+      name: auth.user?.displayName || auth.user?.username || t('history.you'),
       is_bot: false,
       team: 'FFA',
       rank_tier: myRankDetail.value?.rank?.rankTier || 'SAT',
@@ -173,11 +173,11 @@ const detailView = computed(() => {
   const myTotals = sumSideStats(mySide);
   const enemyTotals = sumSideStats(enemySide);
   const metrics = [
-    { key: 'troops_killed', label: 'Tổng lính diệt', unit: '' },
-    { key: 'siege_killed', label: 'Pháo / Công thành diệt', unit: '' },
-    { key: 'cities_captured', label: 'Thành chiếm được', unit: '' },
-    { key: 'troops_lost', label: 'Lính tổn thất', unit: '' },
-    { key: 'food_sent', label: 'Lương đã vận chuyển', unit: '' },
+    { key: 'troops_killed', label: t('histExtra.mKills'), unit: '' },
+    { key: 'siege_killed', label: t('histExtra.mSiege'), unit: '' },
+    { key: 'cities_captured', label: t('histExtra.mCities'), unit: '' },
+    { key: 'troops_lost', label: t('histExtra.mLost'), unit: '' },
+    { key: 'food_sent', label: t('histExtra.mFood'), unit: '' },
   ].map((m) => {
     const a = myTotals[m.key];
     const b = enemyTotals[m.key];
@@ -468,7 +468,7 @@ onMounted(() => {
               </td>
               <td><RankBadge :tier="row.rankTier" :size="34" :show-stars="false" compact /></td>
               <td><b class="crimson-txt">{{ row.totalKills.toLocaleString('vi-VN') }}</b></td>
-              <td><b>{{ row.maxKillsInMatch.toLocaleString('vi-VN') }}</b> / trận</td>
+              <td><b>{{ row.maxKillsInMatch.toLocaleString('vi-VN') }}</b> {{ t('histExtra.perMatch') }}</td>
               <td>{{ row.totalSiegeKilled.toLocaleString('vi-VN') }}</td>
             </tr>
           </tbody>
@@ -500,9 +500,9 @@ onMounted(() => {
                 </div>
               </td>
               <td><RankBadge :tier="row.rankTier" :size="34" :show-stars="false" compact /></td>
-              <td><b class="cyan-txt">{{ row.citiesPerMin }} thành / phút</b></td>
+              <td><b class="cyan-txt">{{ t('histExtra.citiesPerMin', { n: row.citiesPerMin }) }}</b></td>
               <td><Clock :size="12" class="ico-inline" /> {{ formatDuration(row.bestDurationSec) }}</td>
-              <td>{{ row.maxCities }} thành</td>
+              <td>{{ t('histExtra.nCities', { n: row.maxCities }) }}</td>
             </tr>
           </tbody>
         </table>
@@ -533,7 +533,7 @@ onMounted(() => {
                 </div>
               </td>
               <td><RankBadge :tier="row.rankTier" :size="34" :show-stars="false" compact /></td>
-              <td><b class="violet-txt">{{ row.highGradeCount }} trận</b></td>
+              <td><b class="violet-txt">{{ t('histExtra.nMatches', { n: row.highGradeCount }) }}</b></td>
               <td>
                 <div class="grade-mini-row">
                   <span class="g-pill sss">SSS ×{{ row.sssCount }}</span>
@@ -541,7 +541,7 @@ onMounted(() => {
                   <span class="g-pill s">S ×{{ row.sCount }}</span>
                 </div>
               </td>
-              <td><b>{{ row.avgScore }}</b> điểm</td>
+              <td><b>{{ row.avgScore }}</b> {{ t('histExtra.points') }}</td>
             </tr>
           </tbody>
         </table>
@@ -577,7 +577,7 @@ onMounted(() => {
               v-for="item in historyItems"
               :key="item.id"
               class="clickable-row"
-              title="Bấm để xem chi tiết so sánh trận đấu"
+              :title="t('histExtra.rowTip')"
               @click="openMatchDetail(item)"
             >
               <td>
@@ -589,7 +589,7 @@ onMounted(() => {
                 <span class="g-pill" :class="(item.performanceGrade || 'B').toLowerCase()">
                   {{ item.performanceGrade || 'B' }}
                 </span>
-                <small class="muted"> {{ item.performanceScore || 0 }}đ</small>
+                <small class="muted"> {{ item.performanceScore || 0 }}{{ t('histExtra.ptsShort') }}</small>
               </td>
               <td>
                 <b :class="item.starsDelta > 0 ? 'up-txt' : item.starsDelta < 0 ? 'loss-col' : 'muted'">
@@ -653,12 +653,12 @@ onMounted(() => {
             <div>
               <h3>{{ stageLabel(selectedMatch) }}</h3>
               <small class="muted">
-                Mã trận #{{ selectedMatch.id }} · {{ formatDate(selectedMatch.playedAt) }}
+                {{ t('histExtra.matchId', { id: selectedMatch.id }) }} · {{ formatDate(selectedMatch.playedAt) }}
                 <template v-if="selectedMatch.matchSummary?.room_name"> · {{ selectedMatch.matchSummary.room_name }}</template>
               </small>
             </div>
           </div>
-          <button type="button" class="icon-button" title="Đóng" @click="closeMatchDetail">
+          <button type="button" class="icon-button" :title="t('common.close')" @click="closeMatchDetail">
             <X :size="18" />
           </button>
         </header>
@@ -670,7 +670,7 @@ onMounted(() => {
           </div>
           <div class="md-ov-item">
             <span>{{ t('history.mainWeather') }}</span>
-            <b>{{ selectedMatch.matchSummary?.weather_icon || '☀️' }} {{ selectedMatch.matchSummary?.main_weather || 'Quang đãng' }}</b>
+            <b>{{ selectedMatch.matchSummary?.weather_icon || '☀️' }} {{ selectedMatch.matchSummary?.main_weather || t('histExtra.clearWeather') }}</b>
           </div>
           <div class="md-ov-item">
             <span>{{ t('history.citiesChanged') }}</span>
@@ -685,13 +685,13 @@ onMounted(() => {
               <span :class="selectedMatch.starsDelta > 0 ? 'up-txt' : selectedMatch.starsDelta < 0 ? 'loss-col' : 'muted'">
                 {{ selectedMatch.starsDelta > 0 ? `+${selectedMatch.starsDelta}` : selectedMatch.starsDelta }}★
               </span>
-              <small v-if="selectedMatch.pointsDelta" class="muted"> (+{{ selectedMatch.pointsDelta }}đ)</small>
+              <small v-if="selectedMatch.pointsDelta" class="muted"> (+{{ selectedMatch.pointsDelta }}{{ t('histExtra.ptsShort') }})</small>
             </b>
           </div>
         </div>
 
         <div v-if="detailError" class="alert alert-error hist-alert">{{ detailError }}</div>
-        <div v-else-if="loadingDetail" class="md-loading muted">Đang tải chi tiết trận đấu...</div>
+        <div v-else-if="loadingDetail" class="md-loading muted">{{ t('histExtra.loadingDetail') }}</div>
 
         <!-- SO SÁNH SONG SONG 2 BÊN -->
         <div v-if="detailView.hasFullData && detailView.enemySide.length" class="md-compare">
@@ -740,11 +740,11 @@ onMounted(() => {
                 </div>
               </div>
               <div class="md-pstats">
-                <div><span>Lính diệt</span><b>{{ Number(p.troops_killed || 0).toLocaleString('vi-VN') }}</b></div>
-                <div><span>Pháo diệt</span><b>{{ Number(p.siege_killed || 0).toLocaleString('vi-VN') }}</b></div>
-                <div><span>Thành chiếm</span><b>{{ Number(p.cities_captured || 0) }}</b></div>
-                <div><span>Tổn thất</span><b class="loss-col">{{ Number(p.troops_lost || 0).toLocaleString('vi-VN') }}</b></div>
-                <div><span>Lương chuyển</span><b>{{ Number(p.food_sent || 0).toLocaleString('vi-VN') }}</b></div>
+                <div><span>{{ t('histExtra.kills') }}</span><b>{{ Number(p.troops_killed || 0).toLocaleString('vi-VN') }}</b></div>
+                <div><span>{{ t('histExtra.siege') }}</span><b>{{ Number(p.siege_killed || 0).toLocaleString('vi-VN') }}</b></div>
+                <div><span>{{ t('histExtra.cities') }}</span><b>{{ Number(p.cities_captured || 0) }}</b></div>
+                <div><span>{{ t('histExtra.lost') }}</span><b class="loss-col">{{ Number(p.troops_lost || 0).toLocaleString('vi-VN') }}</b></div>
+                <div><span>{{ t('histExtra.food') }}</span><b>{{ Number(p.food_sent || 0).toLocaleString('vi-VN') }}</b></div>
               </div>
             </article>
           </div>
@@ -770,11 +770,11 @@ onMounted(() => {
                 </div>
               </div>
               <div class="md-pstats">
-                <div><span>Lính diệt</span><b>{{ Number(p.troops_killed || 0).toLocaleString('vi-VN') }}</b></div>
-                <div><span>Pháo diệt</span><b>{{ Number(p.siege_killed || 0).toLocaleString('vi-VN') }}</b></div>
-                <div><span>Thành chiếm</span><b>{{ Number(p.cities_captured || 0) }}</b></div>
-                <div><span>Tổn thất</span><b class="loss-col">{{ Number(p.troops_lost || 0).toLocaleString('vi-VN') }}</b></div>
-                <div><span>Lương chuyển</span><b>{{ Number(p.food_sent || 0).toLocaleString('vi-VN') }}</b></div>
+                <div><span>{{ t('histExtra.kills') }}</span><b>{{ Number(p.troops_killed || 0).toLocaleString('vi-VN') }}</b></div>
+                <div><span>{{ t('histExtra.siege') }}</span><b>{{ Number(p.siege_killed || 0).toLocaleString('vi-VN') }}</b></div>
+                <div><span>{{ t('histExtra.cities') }}</span><b>{{ Number(p.cities_captured || 0) }}</b></div>
+                <div><span>{{ t('histExtra.lost') }}</span><b class="loss-col">{{ Number(p.troops_lost || 0).toLocaleString('vi-VN') }}</b></div>
+                <div><span>{{ t('histExtra.food') }}</span><b>{{ Number(p.food_sent || 0).toLocaleString('vi-VN') }}</b></div>
               </div>
             </article>
           </div>

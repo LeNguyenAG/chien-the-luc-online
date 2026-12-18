@@ -13,6 +13,7 @@ import {
   Swords,
   X,
 } from '@lucide/vue';
+import { t } from '../i18n/index.js';
 import {
   CAMPAIGN_CHAPTERS,
   CAMPAIGN_STAGES,
@@ -258,26 +259,26 @@ onBeforeUnmount(() => {
   <section class="campaign-shell panel">
     <header class="campaign-head">
       <div class="campaign-title">
-        <span class="eyebrow"><Compass :size="12" /> Chế Độ Cốt Truyện · Chinh Phục 22 Châu Quận</span>
-        <h2>Bản Đồ Chiến Dịch Thiên Hạ</h2>
+        <span class="eyebrow"><Compass :size="12" /> {{ t('campaign.eyebrow') }}</span>
+        <h2>{{ t('campaign.title') }}</h2>
       </div>
 
       <div class="campaign-stats">
         <div class="gold-pill">
-          <Coins :size="15" /> <b>{{ effectiveGold.toLocaleString('vi-VN') }}</b> vàng
+          <Coins :size="15" /> <b>{{ effectiveGold.toLocaleString('vi-VN') }}</b> {{ t('campaign.gold') }}
         </div>
         <button
           type="button"
           class="button button-secondary upgrade-open-btn"
           @click="showUpgradeModal = true"
         >
-          <ArrowUpCircle :size="16" /> Nâng cấp
-          <i v-if="campaign.canAffordAny" class="afford-dot" title="Có thể nâng cấp ngay!" />
+          <ArrowUpCircle :size="16" /> {{ t('campaign.upgrade') }}
+          <i v-if="campaign.canAffordAny" class="afford-dot" :title="t('campaign.canAfford')" />
         </button>
         <div class="progress-box">
           <div class="progress-text">
-            <span>Tiến độ chinh phục</span>
-            <b>{{ completedSet.size }} / {{ CAMPAIGN_STAGES.length }} ải ({{ progressPct }}%)</b>
+            <span>{{ t('campaign.progress') }}</span>
+            <b>{{ t('campaign.progressVal', { done: completedSet.size, total: CAMPAIGN_STAGES.length, pct: progressPct }) }}</b>
           </div>
           <div class="progress-track">
             <div class="progress-fill" :style="{ width: `${progressPct}%` }" />
@@ -293,7 +294,7 @@ onBeforeUnmount(() => {
           :class="{ active: activeChapterFilter === 'ALL' }"
           @click="activeChapterFilter = 'ALL'"
         >
-          Toàn bản đồ
+          {{ t('campaign.allMap') }}
         </button>
         <button
           v-for="ch in CAMPAIGN_CHAPTERS"
@@ -308,10 +309,10 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="map-legend">
-        <span><i class="dot cleared" /> Đã chiếm</span>
-        <span><i class="dot unlocked" /> Đang mở</span>
-        <span><i class="dot locked" /> Đang khóa</span>
-        <span><i class="dot boss" /> Ải Boss</span>
+        <span><i class="dot cleared" /> {{ t('campaign.cleared') }}</span>
+        <span><i class="dot unlocked" /> {{ t('campaign.unlocked') }}</span>
+        <span><i class="dot locked" /> {{ t('campaign.locked') }}</span>
+        <span><i class="dot boss" /> {{ t('campaign.boss') }}</span>
       </div>
     </div>
 
@@ -321,7 +322,7 @@ onBeforeUnmount(() => {
           <source :media="WIDE_QUERY" srcset="/assets/han-imperial-atlas-wide-v1.25.0.webp" type="image/webp" />
           <img
             src="/assets/han-imperial-atlas-v1.5.1.png"
-            alt="Bản đồ cổ điển Đại Hán"
+            :alt="t('campaign.mapAlt')"
             class="map-bg"
             draggable="false"
           />
@@ -334,7 +335,7 @@ onBeforeUnmount(() => {
           :viewBox="`0 0 ${svgWidth} ${svgHeight}`"
           preserveAspectRatio="xMidYMid meet"
           role="img"
-          aria-label="Các ải chiến dịch trên bản đồ Tam Quốc"
+          :aria-label="t('campaign.mapAria')"
         >
           <defs>
             <filter id="cm-glow-gold" x="-50%" y="-50%" width="200%" height="200%">
@@ -382,7 +383,7 @@ onBeforeUnmount(() => {
               :transform="`translate(${node.x.toFixed(1)}, ${node.y.toFixed(1)})`"
               tabindex="0"
               role="button"
-              :aria-label="`${node.name} - Chương ${node.chapter}`"
+              :aria-label="t('campaign.nodeAria', { name: node.name, ch: node.chapter })"
               @click="handleNodeClick(node)"
               @keydown.enter.prevent="handleNodeClick(node)"
               @mouseenter="hoveredStageId = node.id"
@@ -463,13 +464,13 @@ onBeforeUnmount(() => {
         <header class="stage-panel-head">
           <div>
             <div class="stage-badges">
-              <span class="badge-ch">CHƯƠNG {{ selectedStage.chapter }} · ẢI {{ selectedStage.order }}</span>
+              <span class="badge-ch">{{ t('campaign.stageBadge', { ch: selectedStage.chapter, order: selectedStage.order }) }}</span>
               <span v-if="selectedStage.isBoss" class="badge-boss"><Crown :size="11" /> BOSS</span>
               <span v-if="selectedStage.state === 'cleared'" class="badge-cleared">
-                <CheckCircle2 :size="11" /> Đã chiếm
+                <CheckCircle2 :size="11" /> {{ t('campaign.cleared') }}
               </span>
               <span v-else-if="selectedStage.state === 'locked'" class="badge-locked">
-                <Lock :size="11" /> Đang khóa
+                <Lock :size="11" /> {{ t('campaign.locked') }}
               </span>
             </div>
             <h3>{{ selectedStage.name }}</h3>
@@ -481,7 +482,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="icon-button close-btn"
-            title="Đóng bảng"
+            :title="t('campaign.closePanel')"
             @click="selectedStageId = null"
           >
             <X :size="16" />
@@ -492,8 +493,8 @@ onBeforeUnmount(() => {
 
         <div class="stage-metrics">
           <div class="metric">
-            <span>Độ khó</span>
-            <div class="stars" :aria-label="`Độ khó ${selectedStage.difficulty} trên 5`">
+            <span>{{ t('campaign.difficulty') }}</span>
+            <div class="stars" :aria-label="t('campaign.diffAria', { n: selectedStage.difficulty })">
               <Star
                 v-for="i in 5"
                 :key="i"
@@ -504,23 +505,23 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="metric">
-            <span>Tiền thưởng</span>
+            <span>{{ t('campaign.reward') }}</span>
             <b class="gold-val">
-              <Coins :size="14" /> +{{ selectedStage.rewardGold.toLocaleString('vi-VN') }} vàng
+              <Coins :size="14" /> {{ t('campaign.rewardVal', { gold: selectedStage.rewardGold.toLocaleString('vi-VN') }) }}
             </b>
           </div>
 
           <div v-if="selectedStage.biomeMeta" class="metric full">
-            <span>Địa hình chiến trường</span>
+            <span>{{ t('campaign.terrain') }}</span>
             <b>{{ selectedStage.biomeMeta.icon }} {{ selectedStage.biomeMeta.name }}</b>
           </div>
 
           <div class="metric full">
-            <span>Lực lượng địch</span>
+            <span>{{ t('campaign.enemyForce') }}</span>
             <b>
               <Shield :size="13" class="inline-ico" />
-              {{ selectedStage.botConfig.startingTroops }} quân khởi đầu ·
-              {{ selectedStage.botConfig.generals.length }} võ tướng (Lv.{{ selectedStage.botConfig.generalLevel }})
+              {{ t('campaign.startingTroops', { n: selectedStage.botConfig.startingTroops }) }}
+              {{ t('campaign.enemyGenerals', { n: selectedStage.botConfig.generals.length, lv: selectedStage.botConfig.generalLevel }) }}
             </b>
             <div class="enemy-banners">
               <GeneralBannerIcon
@@ -536,7 +537,7 @@ onBeforeUnmount(() => {
 
         <div v-if="selectedStage.state === 'locked'" class="lock-notice">
           <Lock :size="15" />
-          <span>Cần chinh phục <b>{{ selectedStage.missingReqs.join(', ') }}</b> để mở khóa ải này.</span>
+          <span>{{ t('campaign.reqHint', { reqs: selectedStage.missingReqs.join(', ') }) }}</span>
         </div>
 
         <div class="stage-panel-foot">
@@ -550,10 +551,10 @@ onBeforeUnmount(() => {
             <Swords v-else :size="16" />
             {{
               selectedStage.state === 'locked'
-                ? 'Chưa mở khóa'
+                ? t('campaign.btnLocked')
                 : selectedStage.state === 'cleared'
-                  ? 'Xuất quân (Đánh lại)'
-                  : 'Xuất quân'
+                  ? t('campaign.btnReplay')
+                  : t('campaign.btnDeploy')
             }}
           </button>
         </div>

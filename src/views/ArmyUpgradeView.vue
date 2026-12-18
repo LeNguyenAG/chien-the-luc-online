@@ -21,6 +21,7 @@ import {
   X,
   Zap,
 } from '@lucide/vue';
+import { t } from '../i18n/index.js';
 import {
   CAMPAIGN_ECONOMY,
   getGeneralUpgradeCost,
@@ -143,8 +144,8 @@ function generalUnlockChapter(role) {
 
 function slotUnlockHint(slotIndex) {
   const rule = SKILL_SLOT_RULES.thresholds[slotIndex];
-  if (!rule) return 'Đã khóa';
-  return `Mở khi xong Ch.${rule.minClearedChapters} hoặc đạt Lv.${rule.minLevel}`;
+  if (!rule) return t('army.locked');
+  return t('army.slotUnlockRule', { ch: rule.minClearedChapters, lv: rule.minLevel });
 }
 
 async function refresh() {
@@ -166,23 +167,23 @@ onMounted(() => {
     <header class="army-head">
       <div class="army-title-group">
         <button type="button" class="button button-ghost" @click="emit('back')">
-          <ArrowLeft :size="15" /> Bản đồ
+          <ArrowLeft :size="15" /> {{ t('army.backMap') }}
         </button>
         <div>
-          <span class="eyebrow">Quân Doanh · Lưu Vĩnh Viễn Theo Tài Khoản</span>
-          <h2>Rèn Binh &amp; Huấn Luyện Võ Tướng</h2>
+          <span class="eyebrow">{{ t('army.eyebrow') }}</span>
+          <h2>{{ t('army.title') }}</h2>
         </div>
       </div>
 
       <div class="army-head-right">
         <span class="tier-pill">
-          <Sparkles :size="14" /> Kỹ năng bậc {{ Math.max(1, army.unlocked?.skillTier || 0) }} ·
-          {{ army.unlocked?.clearedChapters || 0 }}/5 chương
+          <Sparkles :size="14" /> {{ t('army.skillTier', { tier: Math.max(1, army.unlocked?.skillTier || 0), ch: army.unlocked?.clearedChapters || 0 }) }}
+          
         </span>
         <span class="gold-pill">
-          <Coins :size="15" /> <b>{{ army.gold.toLocaleString('vi-VN') }}</b> vàng
+          <Coins :size="15" /> <b>{{ army.gold.toLocaleString('vi-VN') }}</b> {{ t('campaign.gold') }}
         </span>
-        <button type="button" class="icon-button" title="Tải lại từ máy chủ" :disabled="army.loading" @click="refresh">
+        <button type="button" class="icon-button" :title="t('army.reloadTip')" :disabled="army.loading" @click="refresh">
           <RefreshCw :size="16" :class="{ spin: army.loading }" />
         </button>
       </div>
@@ -190,10 +191,10 @@ onMounted(() => {
 
     <nav class="army-tabs">
       <button type="button" :class="{ active: activeTab === 'GENERALS' }" @click="activeTab = 'GENERALS'">
-        <Crown :size="16" /> Võ Tướng ({{ army.generals.filter((g) => g.isUnlocked).length }}/{{ army.generals.length }})
+        <Crown :size="16" /> {{ t('army.tabGenerals', { cur: army.generals.filter((g) => g.isUnlocked).length, total: army.generals.length }) }}
       </button>
       <button type="button" :class="{ active: activeTab === 'UNITS' }" @click="activeTab = 'UNITS'">
-        <Swords :size="16" /> 4 Binh Chủng ({{ army.units.filter((u) => u.isUnlocked).length }}/{{ army.units.length }})
+        <Swords :size="16" /> {{ t('army.tabUnits', { cur: army.units.filter((u) => u.isUnlocked).length, total: army.units.length }) }}
       </button>
     </nav>
 
@@ -224,7 +225,7 @@ onMounted(() => {
 
         <div v-if="!g.isUnlocked" class="lock-banner">
           <Lock :size="15" />
-          <span>Hoàn thành <b>Chương {{ generalUnlockChapter(g.role) }}</b> để chiêu mộ tướng này.</span>
+          <span>{{ t('army.unlockGeneral', { ch: generalUnlockChapter(g.role) }) }}</span>
         </div>
 
         <template v-else>
@@ -234,10 +235,10 @@ onMounted(() => {
               :value="getDraftName(g)"
               type="text"
               maxlength="40"
-              placeholder="Đặt danh hiệu..."
+              :placeholder="t('army.namePh')"
               @input="nameDrafts[g.role] = $event.target.value"
             />
-            <button type="button" class="icon-button sm" title="Tên ngẫu nhiên" @click="randomizeName(g)">
+            <button type="button" class="icon-button sm" :title="t('army.randomNameTip')" @click="randomizeName(g)">
               <Dices :size="15" />
             </button>
             <button
@@ -246,40 +247,40 @@ onMounted(() => {
               :disabled="army.busy || (nameDrafts[g.role] || '').trim() === (g.customName || g.roleName) || (nameDrafts[g.role] || '').trim().length < 2"
               @click="saveGeneralName(g)"
             >
-              <Save :size="13" /> Lưu
+              <Save :size="13" /> {{ t('army.saveShort') }}
             </button>
           </div>
 
           <!-- 4 chỉ số thực tế -->
           <div class="stats-4">
             <div class="stat-item">
-              <span>Công</span>
+              <span>{{ t('army.statAtk') }}</span>
               <b>{{ g.stats.attack }}</b>
             </div>
             <div class="stat-item">
-              <span>Thủ</span>
+              <span>{{ t('army.statDef') }}</span>
               <b>{{ g.stats.defense }}</b>
             </div>
             <div class="stat-item">
-              <span>Tốc độ</span>
+              <span>{{ t('army.statSpd') }}</span>
               <b>{{ g.stats.speed }}</b>
             </div>
             <div class="stat-item">
-              <span>Lãnh đạo</span>
+              <span>{{ t('army.statLead') }}</span>
               <b>{{ g.stats.leadership }}</b>
             </div>
           </div>
 
           <!-- Ô kỹ năng (Slots) -->
           <div class="slots-section">
-            <small>Ô kỹ năng ({{ g.skills.length }}/{{ g.unlockedSlots }} mở · tối đa {{ maxSlots }})</small>
+            <small>{{ t('army.skillSlots', { used: g.skills.length, open: g.unlockedSlots, max: maxSlots }) }}</small>
             <div class="slots-row">
               <template v-for="idx in maxSlots" :key="idx">
                 <button
                   v-if="g.skills[idx - 1]"
                   type="button"
                   class="skill-slot filled"
-                  :title="`${getSkillMeta('GENERAL', g.skills[idx - 1])?.summary || ''} (Bấm để đổi)`"
+                  :title="`${getSkillMeta('GENERAL', g.skills[idx - 1])?.summary || ''}${t('army.clickToSwap')}`"
                   @click="openSkillPicker('GENERAL', g, g.skills[idx - 1])"
                 >
                   <span>{{ getSkillMeta('GENERAL', g.skills[idx - 1])?.icon }}</span>
@@ -291,10 +292,10 @@ onMounted(() => {
                   class="skill-slot open"
                   @click="openSkillPicker('GENERAL', g, null)"
                 >
-                  <Plus :size="14" /> Học kỹ năng
+                  <Plus :size="14" /> {{ t('army.learnSkill') }}
                 </button>
                 <div v-else class="skill-slot closed" :title="slotUnlockHint(idx - 1)">
-                  <Lock :size="13" /> Ô {{ idx }}
+                  <Lock :size="13" /> {{ t('army.slotN', { n: idx }) }}
                 </div>
               </template>
             </div>
@@ -309,11 +310,11 @@ onMounted(() => {
               @click="army.upgradeGeneral(g.role)"
             >
               <template v-if="getGeneralUpgradeCost(g.level) === null">
-                <Check :size="15" /> Đã đạt cấp tối đa
+                <Check :size="15" /> {{ t('army.maxLevel') }}
               </template>
               <template v-else>
                 <ArrowUpCircle :size="15" />
-                Nâng cấp Lv.{{ g.level + 1 }} · {{ getGeneralUpgradeCost(g.level).toLocaleString('vi-VN') }} vàng
+                {{ t('army.upgradeLv', { lv: g.level + 1, cost: getGeneralUpgradeCost(g.level).toLocaleString('vi-VN') }) }}
               </template>
             </button>
           </footer>
@@ -325,18 +326,18 @@ onMounted(() => {
     <div v-else class="units-wrap">
       <div class="counter-banner">
         <div class="counter-cycle">
-          <span class="c-node archer"><UnitIcon unit="ARCHER" :size="20" /> Cung Thủ</span>
+          <span class="c-node archer"><UnitIcon unit="ARCHER" :size="20" /> {{ t('army.archer') }}</span>
           <ArrowRight :size="15" class="c-arrow" />
-          <span class="c-node cavalry"><UnitIcon unit="CAVALRY" :size="20" /> Kỵ Binh</span>
+          <span class="c-node cavalry"><UnitIcon unit="CAVALRY" :size="20" /> {{ t('army.cavalry') }}</span>
           <ArrowRight :size="15" class="c-arrow" />
-          <span class="c-node infantry"><UnitIcon unit="INFANTRY" :size="20" /> Bộ Binh</span>
+          <span class="c-node infantry"><UnitIcon unit="INFANTRY" :size="20" /> {{ t('army.infantry') }}</span>
           <ArrowRight :size="15" class="c-arrow" />
-          <span class="c-node archer"><UnitIcon unit="ARCHER" :size="20" /> Cung Thủ</span>
-          <em class="c-mult">+30% công / -22% thủ</em>
+          <span class="c-node archer"><UnitIcon unit="ARCHER" :size="20" /> {{ t('army.archer') }}</span>
+          <em class="c-mult">{{ t('army.counterMult') }}</em>
         </div>
         <div class="counter-siege">
-          <span class="c-node siege"><UnitIcon unit="SIEGE" :size="20" /> Công Thành</span>
-          <small>Chậm · Yếu trước cả 3 binh chủng · <b>×2.8 phá tường thành</b></small>
+          <span class="c-node siege"><UnitIcon unit="SIEGE" :size="20" /> {{ t('army.siege') }}</span>
+          <small>{{ t('army.siegeNote') }}</small>
         </div>
       </div>
 
@@ -356,7 +357,7 @@ onMounted(() => {
               </span>
               <div class="unit-title-col">
                 <h3>{{ u.meta.name }}</h3>
-                <span class="unit-role-sub">{{ u.unitId === 'ARCHER' ? 'Tầm xa · Thủ thành' : u.unitId === 'INFANTRY' ? 'Tuyến đầu · Khiên giáp' : u.unitId === 'CAVALRY' ? 'Cơ động · Đột kích' : 'Phá tường · Công sự' }}</span>
+                <span class="unit-role-sub">{{ u.unitId === 'ARCHER' ? t('army.roleArcher') : u.unitId === 'INFANTRY' ? t('army.roleInfantry') : u.unitId === 'CAVALRY' ? t('army.roleCavalry') : t('army.roleSiege') }}</span>
               </div>
               <span class="lv-pill unit-lv">Lv.{{ u.level }}/{{ maxLv }}</span>
             </div>
@@ -365,41 +366,41 @@ onMounted(() => {
 
           <div v-if="!u.isUnlocked" class="lock-banner">
             <Lock :size="15" />
-            <span>Hoàn thành <b>Chương {{ u.meta.unlockChapter }}</b> để mở khóa binh chủng này.</span>
+            <span>{{ t('army.unlockUnit', { ch: u.meta.unlockChapter }) }}</span>
           </div>
 
           <template v-else>
             <!-- 2. Cặp tag Khắc chế nằm ngang -->
             <div class="counter-tags">
-              <span class="tag-strong">▲ Khắc chế: {{ (u.meta.strongAgainst || []).map((id) => id === 'WALL' ? 'Tường thành' : UNIT_TYPES[id]?.name || id).join(', ') }}</span>
-              <span class="tag-weak">▼ Bị khắc: {{ (u.meta.weakAgainst || []).map((id) => UNIT_TYPES[id]?.name || id).join(', ') }}</span>
+              <span class="tag-strong">{{ t('army.strongAgainst') }} {{ (u.meta.strongAgainst || []).map((id) => id === 'WALL' ? t('army.wall') : UNIT_TYPES[id]?.name || id).join(', ') }}</span>
+              <span class="tag-weak">{{ t('army.weakAgainst') }} {{ (u.meta.weakAgainst || []).map((id) => UNIT_TYPES[id]?.name || id).join(', ') }}</span>
             </div>
 
             <!-- 3. Lưới chỉ số 3 cột × 2 hàng -->
             <div class="stats-4 unit-stats">
-              <div class="stat-item st-hp"><span><Heart :size="11" /> Máu</span><b>{{ u.scaledHp }}</b></div>
-              <div class="stat-item st-atk"><span><Swords :size="11" /> Công</span><b>{{ u.scaledAttack }}</b></div>
-              <div class="stat-item st-def"><span><Shield :size="11" /> Thủ</span><b>{{ u.scaledDefense }}</b></div>
-              <div class="stat-item st-spd"><span><Zap :size="11" /> Tốc độ</span><b>×{{ u.meta.stats?.speedMult }}</b></div>
-              <div class="stat-item st-wall"><span><Hammer :size="11" /> Phá tường</span><b>×{{ u.meta.stats?.wallDamageMult }}</b></div>
-              <div class="stat-item st-gar"><span><Castle :size="11" /> Thủ thành</span><b>{{ (u.meta.stats?.wallDefenseBonus || 0) >= 0 ? '+' : '' }}{{ Math.round((u.meta.stats?.wallDefenseBonus || 0) * 100) }}%</b></div>
+              <div class="stat-item st-hp"><span><Heart :size="11" /> {{ t('army.statHp') }}</span><b>{{ u.scaledHp }}</b></div>
+              <div class="stat-item st-atk"><span><Swords :size="11" /> {{ t('army.statAtk') }}</span><b>{{ u.scaledAttack }}</b></div>
+              <div class="stat-item st-def"><span><Shield :size="11" /> {{ t('army.statDef') }}</span><b>{{ u.scaledDefense }}</b></div>
+              <div class="stat-item st-spd"><span><Zap :size="11" /> {{ t('army.statSpd') }}</span><b>×{{ u.meta.stats?.speedMult }}</b></div>
+              <div class="stat-item st-wall"><span><Hammer :size="11" /> {{ t('army.statWall') }}</span><b>×{{ u.meta.stats?.wallDamageMult }}</b></div>
+              <div class="stat-item st-gar"><span><Castle :size="11" /> {{ t('army.statGar') }}</span><b>{{ (u.meta.stats?.wallDefenseBonus || 0) >= 0 ? '+' : '' }}{{ Math.round((u.meta.stats?.wallDefenseBonus || 0) * 100) }}%</b></div>
             </div>
 
             <!-- 4. Khu vực 3 ô Kỹ năng nằm ngang -->
             <div class="slots-section">
-              <small>Kỹ năng binh chủng ({{ u.skills.length }}/{{ u.unlockedSlots }} mở · tối đa {{ maxSlots }})</small>
+              <small>{{ t('army.unitSkillSlots', { used: u.skills.length, open: u.unlockedSlots, max: maxSlots }) }}</small>
               <div class="slots-row">
                 <template v-for="idx in maxSlots" :key="idx">
                   <button
                     v-if="u.skills[idx - 1]"
                     type="button"
                     class="skill-slot filled unit-skill-filled"
-                    :title="`${getSkillMeta('UNIT', u.skills[idx - 1])?.summary || ''} (Bấm để đổi)`"
+                    :title="`${getSkillMeta('UNIT', u.skills[idx - 1])?.summary || ''}${t('army.clickToSwap')}`"
                     @click="openSkillPicker('UNIT', u, u.skills[idx - 1])"
                   >
                     <span class="sk-slot-ico">{{ getSkillMeta('UNIT', u.skills[idx - 1])?.icon }}</span>
                     <b>{{ getSkillMeta('UNIT', u.skills[idx - 1])?.name }}</b>
-                    <em class="sk-slot-tier">Bậc {{ getSkillMeta('UNIT', u.skills[idx - 1])?.tier || 1 }}</em>
+                    <em class="sk-slot-tier">{{ t('army.tierN', { n: getSkillMeta('UNIT', u.skills[idx - 1])?.tier || 1 }) }}</em>
                   </button>
                   <button
                     v-else-if="idx <= u.unlockedSlots"
@@ -407,10 +408,10 @@ onMounted(() => {
                     class="skill-slot open"
                     @click="openSkillPicker('UNIT', u, null)"
                   >
-                    <Plus :size="14" /> Học kỹ năng
+                    <Plus :size="14" /> {{ t('army.learnSkill') }}
                   </button>
                   <div v-else class="skill-slot closed" :title="slotUnlockHint(idx - 1)">
-                    <Lock :size="13" /> Ô {{ idx }}
+                    <Lock :size="13" /> {{ t('army.slotN', { n: idx }) }}
                   </div>
                 </template>
               </div>
@@ -426,11 +427,11 @@ onMounted(() => {
                 @click="army.upgradeUnit(u.unitId)"
               >
                 <template v-if="u.isMax">
-                  <Check :size="16" /> Đã đạt cấp tối đa
+                  <Check :size="16" /> {{ t('army.maxLevel') }}
                 </template>
                 <template v-else>
                   <ArrowUpCircle :size="16" />
-                  Nâng cấp Lv.{{ u.level + 1 }} — {{ u.cost.toLocaleString('vi-VN') }} vàng
+                  {{ t('army.upgradeLv', { lv: u.level + 1, cost: u.cost.toLocaleString('vi-VN') }) }}
                 </template>
               </button>
             </footer>
@@ -444,14 +445,14 @@ onMounted(() => {
       <div class="picker-modal panel">
         <header class="picker-head">
           <div>
-            <span class="eyebrow">{{ skillPicker.replaceSkillId ? 'Đổi kỹ năng' : 'Học kỹ năng mới' }}</span>
+            <span class="eyebrow">{{ skillPicker.replaceSkillId ? t('army.swapSkill') : t('army.learnNewSkill') }}</span>
             <h3>{{ skillPicker.title }}</h3>
           </div>
           <button type="button" class="icon-button" @click="skillPicker = null"><X :size="18" /></button>
         </header>
 
         <div class="picker-cats">
-          <button type="button" :class="{ active: pickerCategory === 'ALL' }" @click="pickerCategory = 'ALL'">Tất cả</button>
+          <button type="button" :class="{ active: pickerCategory === 'ALL' }" @click="pickerCategory = 'ALL'">{{ t('army.all') }}</button>
           <button
             v-for="cat in Object.values(SKILL_CATEGORIES)"
             :key="cat.id"
@@ -470,7 +471,7 @@ onMounted(() => {
             <div class="sk-info">
               <div class="sk-title">
                 <b>{{ sk.name }}</b>
-                <span class="tier-tag">Bậc {{ sk.tier }}</span>
+                <span class="tier-tag">{{ t('army.tierN', { n: sk.tier }) }}</span>
                 <span class="cat-tag" :style="{ color: sk.catMeta.color, borderColor: `${sk.catMeta.color}66`, background: `${sk.catMeta.color}1a` }">
                   {{ sk.catMeta.label }}
                 </span>
@@ -501,8 +502,8 @@ onMounted(() => {
               :disabled="army.busy || sk.equipped || sk.tierLocked || !sk.canAfford"
               @click="handlePickSkill(sk)"
             >
-              <template v-if="sk.equipped"><Check :size="13" /> Đang dùng</template>
-              <template v-else-if="sk.tierLocked"><Lock :size="13" /> Khóa</template>
+              <template v-if="sk.equipped"><Check :size="13" /> {{ t('army.equipped') }}</template>
+              <template v-else-if="sk.tierLocked"><Lock :size="13" /> {{ t('army.lockShort') }}</template>
               <template v-else><Coins :size="13" /> {{ sk.learnCostGold }}</template>
             </button>
           </article>

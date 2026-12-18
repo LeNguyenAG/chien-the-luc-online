@@ -12,6 +12,7 @@ import {
   Users,
   X,
 } from '@lucide/vue';
+import { t } from '../i18n/index.js';
 import { CAMPAIGN_ECONOMY } from '../data/campaign.data.js';
 import {
   GENERAL_ROLE_META,
@@ -42,8 +43,8 @@ const troopItems = computed(() => {
       cost,
       isMax,
       canAfford: !isMax && campaign.gold >= cost,
-      curText: meta.reservePerLevel ? `+${curPct}% hồi · +${curReserve} dự bị` : `+${curPct}%`,
-      nextText: meta.reservePerLevel ? `+${nextPct}% hồi · +${nextReserve} dự bị` : `+${nextPct}%`,
+      curText: meta.reservePerLevel ? t('upgrade.regenReserve', { pct: curPct, res: curReserve }) : `+${curPct}%`,
+      nextText: meta.reservePerLevel ? t('upgrade.regenReserve', { pct: nextPct, res: nextReserve }) : `+${nextPct}%`,
     };
   });
 });
@@ -75,20 +76,20 @@ function pct(val) {
 
 <template>
   <div class="upg-backdrop" @click.self="emit('close')">
-    <section class="upg-modal panel" role="dialog" aria-modal="true" aria-label="Nâng cấp Lính và Tướng">
+    <section class="upg-modal panel" role="dialog" aria-modal="true" :aria-label="t('upgrade.aria')">
       <header class="upg-head">
         <div>
-          <span class="eyebrow">Quân Doanh · Chế Độ Cốt Truyện</span>
-          <h2>Nâng Cấp Lính &amp; Võ Tướng</h2>
+          <span class="eyebrow">{{ t('upgrade.eyebrow') }}</span>
+          <h2>{{ t('upgrade.title') }}</h2>
         </div>
 
         <div class="upg-head-right">
           <div class="upg-gold">
             <Coins :size="16" />
             <b>{{ campaign.gold.toLocaleString('vi-VN') }}</b>
-            <span>vàng</span>
+            <span>{{ t('campaign.gold') }}</span>
           </div>
-          <button type="button" class="icon-button" title="Đóng" @click="emit('close')">
+          <button type="button" class="icon-button" :title="t('common.close')" @click="emit('close')">
             <X :size="18" />
           </button>
         </div>
@@ -96,22 +97,22 @@ function pct(val) {
 
       <!-- Thanh tổng quan chỉ số đang hiệu lực -->
       <div class="upg-summary">
-        <span><Swords :size="13" /> Công: <b>{{ pct(campaign.bonuses.attackPct) }}</b></span>
-        <span><Shield :size="13" /> Thủ: <b>{{ pct(campaign.bonuses.defensePct) }}</b></span>
-        <span><Flame :size="13" /> Hồi quân: <b>{{ pct(campaign.bonuses.regenPct) }}</b></span>
-        <span><Users :size="13" /> Quân dự bị: <b>+{{ campaign.bonuses.bonusReserve }}</b></span>
-        <span><Crown :size="13" /> Buff tướng TB: <b>{{ pct(campaign.bonuses.generalBuffPct) }}</b></span>
+        <span><Swords :size="13" /> {{ t('upgrade.atk') }} <b>{{ pct(campaign.bonuses.attackPct) }}</b></span>
+        <span><Shield :size="13" /> {{ t('upgrade.def') }} <b>{{ pct(campaign.bonuses.defensePct) }}</b></span>
+        <span><Flame :size="13" /> {{ t('upgrade.regen') }} <b>{{ pct(campaign.bonuses.regenPct) }}</b></span>
+        <span><Users :size="13" /> {{ t('upgrade.reserve') }} <b>+{{ campaign.bonuses.bonusReserve }}</b></span>
+        <span><Crown :size="13" /> {{ t('upgrade.genBuff') }} <b>{{ pct(campaign.bonuses.generalBuffPct) }}</b></span>
       </div>
 
       <nav class="upg-tabs">
         <button type="button" :class="{ active: activeTab === 'TROOPS' }" @click="activeTab = 'TROOPS'">
-          <Swords :size="15" /> Quân Đội (3)
+          <Swords :size="15" /> {{ t('upgrade.tabArmy') }}
         </button>
         <button type="button" :class="{ active: activeTab === 'GENERALS' }" @click="activeTab = 'GENERALS'">
-          <Crown :size="15" /> Võ Tướng (6)
+          <Crown :size="15" /> {{ t('upgrade.tabGenerals') }}
         </button>
         <button type="button" :class="{ active: activeTab === 'TABLE' }" @click="activeTab = 'TABLE'">
-          <Info :size="15" /> Bảng Chi Phí
+          <Info :size="15" /> {{ t('upgrade.tabCosts') }}
         </button>
       </nav>
 
@@ -136,9 +137,9 @@ function pct(val) {
                 <div class="lv-bar-fill" :style="{ width: `${(item.level / maxLv) * 100}%` }" />
               </div>
               <div class="stat-delta">
-                <span>Hiện tại: <b>{{ item.curText }}</b></span>
-                <span v-if="!item.isMax" class="next-val">→ Tiếp theo: <b>{{ item.nextText }}</b></span>
-                <span v-else class="max-val">Đã đạt đỉnh cao</span>
+                <span>{{ t('upgrade.current') }} <b>{{ item.curText }}</b></span>
+                <span v-if="!item.isMax" class="next-val">→ {{ t('upgrade.next') }} <b>{{ item.nextText }}</b></span>
+                <span v-else class="max-val">{{ t('upgrade.maxed') }}</span>
               </div>
             </div>
 
@@ -150,11 +151,11 @@ function pct(val) {
               @click="campaign.upgradeTroop(item.key)"
             >
               <template v-if="item.isMax">
-                <Check :size="15" /> Tối đa
+                <Check :size="15" /> {{ t('upgrade.max') }}
               </template>
               <template v-else>
                 <ArrowUpCircle :size="15" />
-                {{ item.cost.toLocaleString('vi-VN') }} vàng
+                {{ item.cost.toLocaleString('vi-VN') }} {{ t('campaign.gold') }}
               </template>
             </button>
           </article>
@@ -194,7 +195,7 @@ function pct(val) {
                 @click="campaign.upgradeGeneral(g.role)"
               >
                 <template v-if="g.isMax">
-                  <Check :size="14" /> Tối đa
+                  <Check :size="14" /> {{ t('upgrade.max') }}
                 </template>
                 <template v-else>
                   <Coins :size="13" /> {{ g.cost.toLocaleString('vi-VN') }}
@@ -207,22 +208,21 @@ function pct(val) {
         <!-- TAB BẢNG CHI PHÍ -->
         <div v-else class="cost-table-wrap">
           <p class="muted table-note">
-            Chi phí được cân bằng theo tổng vàng thưởng từng chương: Ch.1 (<b>460</b>) · Ch.2 (<b>1.540</b>) ·
-            Ch.3 (<b>1.850</b>) · Ch.4 (<b>5.660</b>) · Ch.5 (<b>12.650</b>).
+            {{ t('upgrade.costNote') }}
           </p>
           <table class="cost-table">
             <thead>
               <tr>
-                <th>Cấp độ</th>
-                <th>Lính (mỗi nhánh)</th>
-                <th>Võ Tướng (mỗi vị trí)</th>
+                <th>{{ t('upgrade.colLevel') }}</th>
+                <th>{{ t('upgrade.colTroop') }}</th>
+                <th>{{ t('upgrade.colGeneral') }}</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="row in UPGRADE_COST_TABLE" :key="row.fromLevel">
                 <td><b>Lv.{{ row.fromLevel }} → Lv.{{ row.toLevel }}</b></td>
-                <td>{{ row.troopCost.toLocaleString('vi-VN') }} vàng</td>
-                <td>{{ row.generalCost.toLocaleString('vi-VN') }} vàng</td>
+                <td>{{ row.troopCost.toLocaleString('vi-VN') }} {{ t('campaign.gold') }}</td>
+                <td>{{ row.generalCost.toLocaleString('vi-VN') }} {{ t('campaign.gold') }}</td>
               </tr>
             </tbody>
           </table>
@@ -230,8 +230,8 @@ function pct(val) {
       </div>
 
       <footer class="upg-foot">
-        <small class="muted">Tiến trình &amp; cấp độ nâng cấp được tự động lưu theo tài khoản trên trình duyệt.</small>
-        <button type="button" class="button button-secondary" @click="emit('close')">Đóng</button>
+        <small class="muted">{{ t('upgrade.saveNote') }}</small>
+        <button type="button" class="button button-secondary" @click="emit('close')">{{ t('common.close') }}</button>
       </footer>
     </section>
   </div>
