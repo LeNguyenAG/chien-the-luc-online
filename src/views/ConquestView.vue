@@ -732,6 +732,12 @@ function recordMatchHistoryOnce(result) {
   }
 
   const teamSize = Math.max(1, Math.min(6, Number(matched?.targetPlayers || result.factions.length || 2)));
+  const totalCitiesChangedLocal = Number(
+    result.citiesChanged ?? result.factions.reduce((s, f) => s + Number(f.citiesCaptured || 0), 0),
+  );
+  const enemySiegeKilledLocal = result.factions
+    .filter((f) => f.id !== playerFactionRes.id)
+    .reduce((s, f) => s + Number(f.siegeKilled || 0), 0);
   const localPerf = evaluateMatchPerformance({
     result: finalResultStr,
     durationSec,
@@ -739,6 +745,9 @@ function recordMatchHistoryOnce(result) {
     troopsLost,
     siegeKilled,
     citiesCaptured,
+    foodSent,
+    totalCitiesChanged: totalCitiesChangedLocal,
+    enemySiegeKilled: enemySiegeKilledLocal,
   });
   const isRanked = Boolean(!props.campaignStage && (matched || String(props.activeRoom?.code || '').startsWith('RK')));
   const localRankUpd = isRanked
@@ -799,6 +808,9 @@ function recordMatchHistoryOnce(result) {
       troopsLost: pLost,
       siegeKilled: pSiege,
       citiesCaptured: pCities,
+      foodSent: pFood,
+      totalCitiesChanged: totalCitiesChangedLocal,
+      enemySiegeKilled: siegeKilled,
     });
     return {
       user_id: isMe ? auth.user?.id : (roster?.userId || null),
@@ -1551,7 +1563,7 @@ onMounted(async () => {
               </div>
               <div class="grade-copy">
                 <b>{{ getGradeMeta(matchSummaryStats.performance.grade).title }}</b>
-                <small>{{ matchSummaryStats.performance.score }} {{ t('cv.perfPts') }}</small>
+                <small>{{ matchSummaryStats.performance.score }}/100 {{ t('cv.perfPts') }}</small>
               </div>
             </div>
 

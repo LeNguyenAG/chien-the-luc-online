@@ -23,10 +23,8 @@ import {
 import { BATTLEFIELD_BIOMES } from '../data/battlefieldBiomes.js';
 import { GeneralBannerIcon } from './icons/index.js';
 import { useCampaignStore } from '../stores/campaign.store.js';
-import UpgradeModal from './UpgradeModal.vue';
 
 const campaign = useCampaignStore();
-const showUpgradeModal = ref(false);
 
 const props = defineProps({
   completedStageIds: {
@@ -267,14 +265,6 @@ onBeforeUnmount(() => {
         <div class="gold-pill">
           <Coins :size="15" /> <b>{{ effectiveGold.toLocaleString('vi-VN') }}</b> {{ t('campaign.gold') }}
         </div>
-        <button
-          type="button"
-          class="button button-secondary upgrade-open-btn"
-          @click="showUpgradeModal = true"
-        >
-          <ArrowUpCircle :size="16" /> {{ t('campaign.upgrade') }}
-          <i v-if="campaign.canAffordAny" class="afford-dot" :title="t('campaign.canAfford')" />
-        </button>
         <div class="progress-box">
           <div class="progress-text">
             <span>{{ t('campaign.progress') }}</span>
@@ -561,7 +551,6 @@ onBeforeUnmount(() => {
       </aside>
     </div>
 
-    <UpgradeModal v-if="showUpgradeModal" @close="showUpgradeModal = false" />
   </section>
 </template>
 

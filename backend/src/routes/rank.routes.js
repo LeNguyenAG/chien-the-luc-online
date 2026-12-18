@@ -53,15 +53,59 @@ router.get('/me', requireAuth, async (req, res) => {
       `SELECT
         COUNT(*) AS total_matches,
         COALESCE(SUM(CASE WHEN result = 'win' THEN 1 ELSE 0 END), 0) AS total_wins,
+        COALESCE(SUM(CASE WHEN result = 'lose' THEN 1 ELSE 0 END), 0) AS total_losses,
+        COALESCE(SUM(CASE WHEN result = 'draw' THEN 1 ELSE 0 END), 0) AS total_draws,
+        COALESCE(SUM(troops_killed), 0) AS total_kills,
+        COALESCE(SUM(cities_captured), 0) AS total_cities_captured,
         COALESCE(SUM(CASE WHEN performance_grade = 'SSS' THEN 1 ELSE 0 END), 0) AS sss_count,
         COALESCE(SUM(CASE WHEN performance_grade = 'SS' THEN 1 ELSE 0 END), 0) AS ss_count,
         COALESCE(SUM(CASE WHEN performance_grade = 'S' THEN 1 ELSE 0 END), 0) AS s_count,
-        COALESCE(SUM(CASE WHEN performance_grade IN ('S','SS','SSS') THEN 1 ELSE 0 END), 0) AS high_grade_count
+        COALESCE(SUM(CASE WHEN performance_grade IN ('S','SS','SSS') THEN 1 ELSE 0 END), 0) AS high_grade_count,
+        COALESCE(SUM(CASE WHEN mode = 'multiplayer' AND JSON_UNQUOTE(JSON_EXTRACT(match_summary_json, '$.is_ranked')) IN ('true','1') THEN 1 ELSE 0 END), 0) AS ranked_matches,
+        COALESCE(SUM(CASE WHEN mode = 'multiplayer' AND JSON_UNQUOTE(JSON_EXTRACT(match_summary_json, '$.is_ranked')) IN ('true','1') AND result = 'win' THEN 1 ELSE 0 END), 0) AS ranked_wins,
+        COALESCE(SUM(CASE WHEN mode = 'multiplayer' AND JSON_UNQUOTE(JSON_EXTRACT(match_summary_json, '$.is_ranked')) IN ('true','1') AND result = 'lose' THEN 1 ELSE 0 END), 0) AS ranked_losses,
+        COALESCE(SUM(CASE WHEN mode = 'campaign' AND stage_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS campaign_matches,
+        COALESCE(SUM(CASE WHEN mode = 'campaign' AND stage_id IS NOT NULL AND result = 'win' THEN 1 ELSE 0 END), 0) AS campaign_wins,
+        COALESCE(SUM(CASE WHEN NOT (mode = 'multiplayer' AND JSON_UNQUOTE(JSON_EXTRACT(match_summary_json, '$.is_ranked')) IN ('true','1')) AND NOT (mode = 'campaign' AND stage_id IS NOT NULL) THEN 1 ELSE 0 END), 0) AS normal_matches,
+        COALESCE(SUM(CASE WHEN NOT (mode = 'multiplayer' AND JSON_UNQUOTE(JSON_EXTRACT(match_summary_json, '$.is_ranked')) IN ('true','1')) AND NOT (mode = 'campaign' AND stage_id IS NOT NULL) AND result = 'win' THEN 1 ELSE 0 END), 0) AS normal_wins
       FROM match_history
       WHERE user_id = ?`,
       [req.user.id],
     );
     const g = gradeRows[0] || {};
+
+    const [streakRows] = await pool.query(
+      `SELECT result FROM match_history WHERE user_id = ? ORDER BY played_at DESC, id DESC LIMIT 100`,
+      [req.user.id],
+    );
+    let currentStreak = 0;
+    let countingCurrent = true;
+    let bestStreak = 0;
+    let run = 0;
+    for (const sr of streakRows) {
+      if (sr.result === 'win') {
+        run += 1;
+        if (run > bestStreak) bestStreak = run;
+        if (countingCurrent) currentStreak += 1;
+      } else {
+        countingCurrent = false;
+        run = 0;
+      }
+    }
+
+    const [campRows] = await pool.query(
+      'SELECT cleared_stages FROM player_campaign WHERE user_id = ? LIMIT 1',
+      [req.user.id],
+    );
+    let campaignStagesCleared = 0;
+    if (campRows[0]?.cleared_stages) {
+      try {
+        const parsed = typeof campRows[0].cleared_stages === 'string'
+          ? JSON.parse(campRows[0].cleared_stages)
+          : campRows[0].cleared_stages;
+        if (Array.isArray(parsed)) campaignStagesCleared = parsed.length;
+      } catch { /* ignore */ }
+    }
 
     const [recentRows] = await pool.query(
       `SELECT id, mode, stage_id, result, duration_sec, troops_killed, siege_killed, cities_captured, troops_lost,
@@ -85,14 +129,45 @@ router.get('/me', requireAuth, async (req, res) => {
     return res.json({
       rank,
       ladderPosition: Number(posRows[0]?.ladder_rank || 1),
-      stats: {
-        totalMatches: Number(g.total_matches || 0),
-        totalWins: Number(g.total_wins || 0),
-        sssCount: Number(g.sss_count || 0),
-        ssCount: Number(g.ss_count || 0),
-        sCount: Number(g.s_count || 0),
-        highGradeCount: Number(g.high_grade_count || 0),
-      },
+      stats: (() => {
+        const totalMatches = Number(g.total_matches || 0);
+        const totalWins = Number(g.total_wins || 0);
+        const totalLosses = Number(g.total_losses || 0);
+        const totalDraws = Number(g.total_draws || 0);
+        const rankedMatches = Number(g.ranked_matches || 0);
+        const rankedWins = Number(g.ranked_wins || 0);
+        const rankedLosses = Number(g.ranked_losses || 0);
+        const campaignMatches = Number(g.campaign_matches || 0);
+        const campaignWins = Number(g.campaign_wins || 0);
+        const normalMatches = Number(g.normal_matches || 0);
+        const normalWins = Number(g.normal_wins || 0);
+        const pct = (w, m) => (m > 0 ? Math.round((w / m) * 100) : 0);
+        return {
+          totalMatches,
+          totalWins,
+          totalLosses,
+          totalDraws,
+          overallWinRate: pct(totalWins, totalMatches),
+          rankedMatches,
+          rankedWins,
+          rankedLosses,
+          rankedWinRate: pct(rankedWins, rankedMatches),
+          campaignMatches,
+          campaignWins,
+          campaignStagesCleared,
+          normalMatches,
+          normalWins,
+          normalWinRate: pct(normalWins, normalMatches),
+          totalKills: Number(g.total_kills || 0),
+          totalCitiesCaptured: Number(g.total_cities_captured || 0),
+          currentStreak,
+          bestStreak,
+          sssCount: Number(g.sss_count || 0),
+          ssCount: Number(g.ss_count || 0),
+          sCount: Number(g.s_count || 0),
+          highGradeCount: Number(g.high_grade_count || 0),
+        };
+      })(),
       recentMatches: recentRows.map((r) => ({
         id: Number(r.id),
         mode: r.mode,

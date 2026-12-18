@@ -1,8 +1,8 @@
 <script setup>
-import { computed, ref } from 'vue';
-import { Camera, Check, Trash2, Upload, X } from '@lucide/vue';
+import { computed, onMounted, ref } from 'vue';
+import { Award, Camera, Check, Flame, Shield, Swords, Trash2, Trophy, Upload, X } from '@lucide/vue';
 import { useAuthStore } from '../stores/auth.store.js';
-import { apiError } from '../api/axios.js';
+import api, { apiError } from '../api/axios.js';
 import { i18nState, setLocale, t } from '../i18n/index.js';
 import UserAvatar from './UserAvatar.vue';
 
@@ -18,6 +18,18 @@ const fileInput = ref(null);
 const saving = ref(false);
 const localError = ref('');
 const localSuccess = ref('');
+const stats = ref(null);
+const loadingStats = ref(false);
+
+onMounted(async () => {
+  loadingStats.value = true;
+  try {
+    const { data } = await api.get('/rank/me');
+    if (data?.stats) stats.value = data.stats;
+  } catch { /* ignore */ } finally {
+    loadingStats.value = false;
+  }
+});
 
 const MAX_BYTES = 500 * 1024;
 
@@ -137,6 +149,51 @@ async function handleSave() {
       <div v-if="localError" class="alert alert-error">{{ localError }}</div>
       <div v-if="localSuccess" class="alert alert-success">{{ localSuccess }}</div>
 
+      <section class="pm-stats-box">
+        <div class="pm-stats-head">
+          <span><Trophy :size="14" /> {{ t('profile.stats.title') }}</span>
+          <small v-if="loadingStats" class="muted">...</small>
+        </div>
+        <div v-if="stats" class="pm-stats-grid">
+          <div class="pm-stat-card">
+            <small>{{ t('profile.stats.overall') }}</small>
+            <b>{{ stats.overallWinRate }}%</b>
+            <span>{{ stats.totalWins }}W · {{ stats.totalLosses }}L ({{ stats.totalMatches }})</span>
+          </div>
+          <div class="pm-stat-card ranked">
+            <small><Shield :size="11" /> {{ t('profile.stats.ranked') }}</small>
+            <b>{{ stats.rankedMatches ? `${stats.rankedWinRate}%` : '—' }}</b>
+            <span>{{ stats.rankedWins }}/{{ stats.rankedMatches }}</span>
+          </div>
+          <div class="pm-stat-card">
+            <small>{{ t('profile.stats.normal') }}</small>
+            <b>{{ stats.normalMatches ? `${stats.normalWinRate}%` : '—' }}</b>
+            <span>{{ stats.normalWins }}/{{ stats.normalMatches }}</span>
+          </div>
+          <div class="pm-stat-card">
+            <small>{{ t('profile.stats.campaign') }}</small>
+            <b>{{ stats.campaignStagesCleared }}/24</b>
+            <span>{{ stats.campaignWins }}/{{ stats.campaignMatches }}</span>
+          </div>
+          <div class="pm-stat-card mini">
+            <small><Swords :size="11" /> {{ t('profile.stats.kills') }}</small>
+            <b>{{ Number(stats.totalKills || 0).toLocaleString() }}</b>
+          </div>
+          <div class="pm-stat-card mini">
+            <small>{{ t('profile.stats.cities') }}</small>
+            <b>{{ Number(stats.totalCitiesCaptured || 0).toLocaleString() }}</b>
+          </div>
+          <div class="pm-stat-card mini">
+            <small><Award :size="11" /> {{ t('profile.stats.highGrade') }}</small>
+            <b>{{ stats.highGradeCount || 0 }}</b>
+          </div>
+          <div class="pm-stat-card mini">
+            <small><Flame :size="11" /> {{ t('profile.stats.streak') }}</small>
+            <b>{{ stats.currentStreak || 0 }} / {{ stats.bestStreak || 0 }}</b>
+          </div>
+        </div>
+      </section>
+
       <form class="pm-form" @submit.prevent="handleSave">
         <div class="pm-avatar-box">
           <UserAvatar :src="avatarPreview" :name="displayName || auth.user?.username" :size="78" />
@@ -200,10 +257,84 @@ async function handleSave() {
 
 <style scoped>
 .profile-modal {
-  width: min(480px, 95vw);
+  width: min(580px, 95vw);
+  max-height: 92vh;
+  overflow-y: auto;
   padding: 22px;
   display: grid;
   gap: 14px;
+}
+
+.pm-stats-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: rgba(15, 12, 8, 0.55);
+  display: grid;
+  gap: 10px;
+}
+
+.pm-stats-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--gold-light);
+}
+
+.pm-stats-head span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pm-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pm-stat-card {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(216, 174, 98, 0.22);
+  background: rgba(216, 174, 98, 0.05);
+  display: grid;
+  gap: 2px;
+  text-align: center;
+}
+
+.pm-stat-card.ranked {
+  border-color: rgba(250, 204, 21, 0.42);
+  background: rgba(250, 204, 21, 0.08);
+}
+
+.pm-stat-card small {
+  font-size: 10px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+
+.pm-stat-card b {
+  font-size: 16px;
+  color: var(--gold-light);
+}
+
+.pm-stat-card span {
+  font-size: 10px;
+  color: var(--text-soft, #cbbda3);
+}
+
+@media (max-width: 520px) {
+  .pm-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .pm-head {

@@ -602,7 +602,7 @@ function normalizeParticipantsJson({
       cities_captured: citiesCaptured,
       troops_lost: troopsLost,
       food_sent: foodSent,
-      performance_grade: ['C', 'B', 'A', 'S', 'SS', 'SSS'].includes(String(grade)) ? String(grade) : 'B',
+      performance_grade: ['D', 'C', 'B', 'A', 'S', 'SS', 'SSS'].includes(String(grade)) ? String(grade) : 'B',
       performance_score: clampStat(score, 5000),
       stars_delta: starsDelta,
     });
@@ -700,6 +700,20 @@ export async function finalizeRankedMatch(userId, payload = {}) {
     );
     const stageId = mode === 'campaign' && payload.stageId ? String(payload.stageId).trim().slice(0, 32) : null;
 
+    const rawSummary = payload.matchSummary || payload.match_summary || {};
+    const rawParts = Array.isArray(payload.participants ?? payload.opponents) ? (payload.participants ?? payload.opponents) : [];
+    const totalChangesHint = clampStat(
+      rawSummary.cities_changed ?? rawSummary.citiesChanged
+        ?? rawParts.reduce((s, p) => s + Number(p?.cities_captured || 0), 0),
+      5000,
+    );
+    const enemySiegeHint = clampStat(
+      rawParts
+        .filter((p) => (p?.user_id || p?.userId) !== userId)
+        .reduce((s, p) => s + Number(p?.siege_killed || 0), 0),
+      500000,
+    );
+
     const performance = evaluateMatchPerformance({
       result,
       durationSec,
@@ -707,8 +721,9 @@ export async function finalizeRankedMatch(userId, payload = {}) {
       troopsLost,
       siegeKilled,
       citiesCaptured,
-      counterUsageScore: payload.counterUsageScore,
-      weatherUsageScore: payload.weatherUsageScore,
+      foodSent,
+      totalCitiesChanged: totalChangesHint,
+      enemySiegeKilled: enemySiegeHint,
     });
 
     const curRank = await getUserRankSnapshot(userId);
@@ -741,7 +756,6 @@ export async function finalizeRankedMatch(userId, payload = {}) {
       isRanked,
     });
 
-    const rawSummary = payload.matchSummary || payload.match_summary || {};
     const totalCitiesChanged = clampStat(
       rawSummary.cities_changed ?? rawSummary.citiesChanged
         ?? participants.reduce((s, p) => s + Number(p.cities_captured || 0), 0),

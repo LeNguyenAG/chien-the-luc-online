@@ -1125,6 +1125,7 @@ onMounted(() => {
 .g-pill.a { color: #bae6fd; background: rgba(14, 165, 233, 0.22); border-color: rgba(56, 189, 248, 0.45); }
 .g-pill.b { color: #bbf7d0; background: rgba(34, 197, 94, 0.18); border-color: rgba(74, 222, 128, 0.4); }
 .g-pill.c { color: #cbd5e1; background: rgba(100, 116, 139, 0.22); border-color: rgba(148, 163, 184, 0.35); }
+.g-pill.d { color: #fecaca; background: rgba(239, 68, 68, 0.22); border-color: rgba(248, 113, 113, 0.45); }
 
 .res-pill {
   padding: 3px 9px;

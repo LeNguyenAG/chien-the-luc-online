@@ -41,11 +41,14 @@ import {
 } from '../data/warfare.data.js';
 import { GENERAL_ROLE_META } from '../stores/campaign.store.js';
 import { useArmyStore } from '../stores/army.store.js';
+import { useCampaignStore } from '../stores/campaign.store.js';
+import UpgradeModal from '../components/UpgradeModal.vue';
 import LoadingState from '../components/LoadingState.vue';
 import { GeneralBannerIcon, UnitIcon } from '../components/icons/index.js';
 
 const emit = defineEmits(['back']);
 const army = useArmyStore();
+const campaign = useCampaignStore();
 
 const activeTab = ref('GENERALS'); // 'GENERALS' | 'UNITS'
 const nameDrafts = reactive({});
@@ -197,6 +200,10 @@ onMounted(() => {
       <button type="button" :class="{ active: activeTab === 'UNITS' }" @click="activeTab = 'UNITS'">
         <Swords :size="16" /> {{ t('army.tabUnits', { cur: army.units.filter((u) => u.isUnlocked).length, total: army.units.length }) }}
       </button>
+      <button type="button" :class="{ active: activeTab === 'CAMPAIGN_UPGRADE' }" @click="activeTab = 'CAMPAIGN_UPGRADE'">
+        <ArrowUpCircle :size="16" /> {{ t('army.tabCampaignUpgrade') }}
+        <span v-if="campaign.canAffordAny" class="afford-dot" />
+      </button>
     </nav>
 
     <div v-if="army.error" class="alert alert-error army-alert">{{ army.error }}</div>
@@ -324,7 +331,7 @@ onMounted(() => {
     </div>
 
     <!-- TAB 4 BINH CHỦNG -->
-    <div v-else class="units-wrap">
+    <div v-else-if="activeTab === 'UNITS'" class="units-wrap">
       <div class="counter-banner">
         <div class="counter-cycle">
           <span class="c-node archer"><UnitIcon unit="ARCHER" :size="20" /> {{ t('army.archer') }}</span>
@@ -439,6 +446,11 @@ onMounted(() => {
           </template>
         </article>
       </div>
+    </div>
+
+    <!-- TAB NÂNG CẤP CHIẾN DỊCH (gộp từ sảnh) -->
+    <div v-else-if="activeTab === 'CAMPAIGN_UPGRADE'" class="campaign-upg-tab">
+      <UpgradeModal inline />
     </div>
 
     <!-- MODAL CHỌN HỌC / ĐỔI KỸ NĂNG -->
@@ -1214,5 +1226,14 @@ onMounted(() => {
   .generals-grid {
     grid-template-columns: 1fr;
   }
+}
+.afford-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4ade80;
+  box-shadow: 0 0 6px #4ade80;
+  display: inline-block;
+  margin-left: 4px;
 }
 </style>

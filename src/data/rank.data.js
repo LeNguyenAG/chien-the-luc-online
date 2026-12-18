@@ -28,12 +28,12 @@ export const RANK_BY_CODE = Object.freeze(
 );
 
 export const PERFORMANCE_GRADES = Object.freeze([
-  { grade: 'SSS', minScore: 920, get title() { return tr('data.grade.SSS', 'Military Genius'); }, color: '#fde047', isHighGrade: true },
-  { grade: 'SS', minScore: 780, get title() { return tr('data.grade.SS', 'Grand Marshal'); }, color: '#fb923c', isHighGrade: true },
-  { grade: 'S', minScore: 640, get title() { return tr('data.grade.S', 'Master Strategist'); }, color: '#c084fc', isHighGrade: true },
-  { grade: 'A', minScore: 480, get title() { return tr('data.grade.A', 'Elite Commander'); }, color: '#38bdf8', isHighGrade: false },
-  { grade: 'B', minScore: 320, get title() { return tr('data.grade.B', 'Seasoned Officer'); }, color: '#4ade80', isHighGrade: false },
-  { grade: 'C', minScore: 0, get title() { return tr('data.grade.C', 'Recruit'); }, color: '#94a3b8', isHighGrade: false },
+  { grade: 'SS', minScore: 90, get title() { return tr('data.grade.SS', 'Grand Marshal'); }, color: '#fde047', isHighGrade: true },
+  { grade: 'S', minScore: 80, get title() { return tr('data.grade.S', 'Master Strategist'); }, color: '#c084fc', isHighGrade: true },
+  { grade: 'A', minScore: 68, get title() { return tr('data.grade.A', 'Elite Commander'); }, color: '#38bdf8', isHighGrade: false },
+  { grade: 'B', minScore: 55, get title() { return tr('data.grade.B', 'Seasoned Officer'); }, color: '#4ade80', isHighGrade: false },
+  { grade: 'C', minScore: 40, get title() { return tr('data.grade.C', 'Recruit'); }, color: '#94a3b8', isHighGrade: false },
+  { grade: 'D', minScore: 0, get title() { return tr('data.grade.D', 'Needs Work'); }, color: '#f87171', isHighGrade: false },
 ]);
 
 export function getRankTierByIndex(index = 0) {
@@ -48,11 +48,21 @@ export function getRankTier(tierCodeOrIndex) {
 }
 
 export function getGradeMeta(grade = 'B') {
-  return PERFORMANCE_GRADES.find((g) => g.grade === grade) || PERFORMANCE_GRADES[PERFORMANCE_GRADES.length - 2];
+  if (grade === 'SSS') return PERFORMANCE_GRADES[0];
+  return PERFORMANCE_GRADES.find((g) => g.grade === grade) || PERFORMANCE_GRADES[3];
 }
 
 /**
- * Tính điểm hiệu suất trận đấu (0..1200) và xếp hạng C / B / A / S / SS / SSS.
+ * Tính điểm hiệu suất tương đối (0..100) và xếp hạng SS / S / A / B / C / D.
+ * - K/D lính: 0–30đ
+ * - Tỷ lệ chiếm thành: 0–25đ
+ * - Hiệu quả phá công thành: 0–15đ
+ * - Hậu cần / vận lương: 0–10đ
+ * - Kết quả & tốc độ trận: 0–20đ
+ * - Ràng buộc:
+ *   * SS: >= 90, Thắng & K/D >= 1.5
+ *   * S:  >= 80 & Thắng
+ *   * Thua: tối đa B (hoặc A nếu cực nổi trội: score >= 76 & K/D >= 1.25)
  */
 export function evaluateMatchPerformance({
   result = 'lose',
@@ -61,60 +71,85 @@ export function evaluateMatchPerformance({
   troopsLost = 0,
   siegeKilled = 0,
   citiesCaptured = 0,
-  counterUsageScore = null,
-  weatherUsageScore = null,
+  foodSent = 0,
+  totalCitiesChanged = null,
+  enemySiegeKilled = 0,
 } = {}) {
   const won = result === 'win';
   const isDraw = result === 'draw';
   const killed = Math.max(0, Number(troopsKilled) || 0);
   const lost = Math.max(0, Number(troopsLost) || 0);
   const siege = Math.max(0, Number(siegeKilled) || 0);
+  const eSiege = Math.max(0, Number(enemySiegeKilled) || 0);
   const cities = Math.max(0, Number(citiesCaptured) || 0);
-  const mins = Math.max(1, Number(durationSec || 60) / 60);
+  const food = Math.max(0, Number(foodSent) || 0);
+  const dur = Math.max(1, Number(durationSec) || 60);
 
-  // 1. Tỷ lệ diệt / mất lính (tối đa 320đ)
-  const kd = killed / Math.max(10, lost);
-  const kdPoints = Math.min(320, Math.round(Math.min(kd, 3.2) * 85 + Math.min(killed, 800) * 0.06));
+  // 1. K/D lính (0–30đ)
+  const kd = killed / Math.max(lost, 1);
+  const kdPoints = killed === 0 && lost === 0
+    ? 8
+    : Math.min(30, Math.round((Math.min(kd, 3.0) / 3.0) * 26 + Math.min(1, killed / 50) * 4));
 
-  // 2. Số thành chiếm được (tối đa 240đ)
-  const cityPoints = Math.min(240, cities * 30);
+  // 2. Tỷ lệ chiếm thành tương đối (0–25đ)
+  const totalChanges = totalCitiesChanged !== null && totalCitiesChanged !== undefined
+    ? Math.max(cities, Number(totalCitiesChanged) || 0)
+    : 0;
+  const captureShare = totalChanges > 0
+    ? Math.min(1, cities / totalChanges)
+    : Math.min(1, cities / Math.max(3, cities + (won ? 1 : 3)));
+  const cityPoints = Math.min(25, Math.round(captureShare * 20 + Math.min(cities, 5)));
 
-  // 3. Tốc độ chiếm thành (tối đa 200đ)
-  const citiesPerMin = cities / mins;
-  const speedBonus = won && durationSec > 0 && durationSec <= 360 ? 50 : 0;
-  const speedPoints = Math.min(200, Math.round(citiesPerMin * 110 + speedBonus));
+  // 3. Tỷ lệ phá pháo / công thành so với đối thủ (0–15đ)
+  let siegePoints = 6;
+  if (siege + eSiege > 0) {
+    siegePoints = Math.round((siege / (siege + eSiege)) * 15);
+  } else if (siege > 0) {
+    siegePoints = Math.min(15, siege * 5);
+  }
 
-  // 4. Pháo / Công thành phá hủy (tối đa 140đ)
-  const siegePoints = Math.min(140, siege * 14);
+  // 4. Hiệu quả vận lương / hậu cần (0–10đ)
+  const logisticsPoints = food > 0 ? Math.min(10, Math.round(4 + Math.min(food / 800, 1) * 6)) : 3;
 
-  // 5. Điểm chiến thuật khắc chế & thời tiết (tối đa 160đ)
-  const tactCounter = counterUsageScore !== null && counterUsageScore !== undefined
-    ? Math.min(90, Math.max(0, Number(counterUsageScore)))
-    : Math.min(80, Math.round((kd >= 1.2 ? 45 : 25) + Math.min(35, cities * 5)));
-  const tactWeather = weatherUsageScore !== null && weatherUsageScore !== undefined
-    ? Math.min(70, Math.max(0, Number(weatherUsageScore)))
-    : Math.min(65, Math.round(won ? 45 : 22));
-  const tacticalPoints = Math.min(160, tactCounter + tactWeather);
+  // 5. Kết quả & nhịp độ trận (0–20đ)
+  let tempoPoints = 0;
+  if (won) {
+    const speedRatio = Math.max(0, 1 - Math.max(0, dur - 180) / 720);
+    tempoPoints = Math.round(12 + speedRatio * 8);
+  } else if (isDraw) {
+    tempoPoints = 8;
+  } else {
+    tempoPoints = dur >= 300 ? Math.min(4, Math.round(dur / 300)) : 0;
+  }
 
-  // 6. Thưởng chiến thắng (+120đ) / Nghị hòa (+45đ)
-  const winPoints = won ? 120 : (isDraw ? 45 : 0);
+  const score = Math.max(0, Math.min(100, Math.round(kdPoints + cityPoints + siegePoints + logisticsPoints + tempoPoints)));
 
-  const score = Math.max(0, Math.round(kdPoints + cityPoints + speedPoints + siegePoints + tacticalPoints + winPoints));
-  const gradeObj = PERFORMANCE_GRADES.find((g) => score >= g.minScore) || PERFORMANCE_GRADES[PERFORMANCE_GRADES.length - 1];
+  let grade = 'D';
+  if (won && score >= 90 && kd >= 1.5) grade = 'SS';
+  else if (won && score >= 80) grade = 'S';
+  else if (score >= 68) {
+    if (!won && !isDraw) grade = score >= 76 && kd >= 1.25 ? 'A' : 'B';
+    else grade = 'A';
+  } else if (score >= 55) grade = 'B';
+  else if (score >= 40) grade = 'C';
+  else grade = 'D';
+
+  const gradeObj = getGradeMeta(grade);
 
   return {
     score,
+    maxScore: 100,
     grade: gradeObj.grade,
     gradeTitle: gradeObj.title,
     gradeColor: gradeObj.color,
     isHighGrade: gradeObj.isHighGrade,
     breakdown: {
+      kd: Math.round(kd * 100) / 100,
       kdPoints,
       cityPoints,
-      speedPoints,
       siegePoints,
-      tacticalPoints,
-      winPoints,
+      logisticsPoints,
+      tempoPoints,
     },
   };
 }
@@ -153,12 +188,13 @@ export function applyRankMatchDelta(currentRank = {}, { result = 'lose', perform
     baseStarsDelta = (protectedByRank || protectedBySkill) ? 0 : -1;
   }
 
-  // Điểm tinh anh/hiệu suất tích lũy
+  // Điểm tinh anh/hiệu suất tích lũy (chuẩn hóa từ thang 0..100 mới)
+  const scaledScore = performanceScore <= 120 ? performanceScore * 8 : performanceScore;
   const rawPointsDelta = won
-    ? Math.round(performanceScore * 0.45 + (isHigh ? 80 : 30))
+    ? Math.round(scaledScore * 0.45 + (isHigh ? 80 : 30))
     : isDraw
-      ? Math.round(performanceScore * 0.25 + 20)
-      : Math.round(performanceScore * (isHigh ? 0.3 : 0.14));
+      ? Math.round(scaledScore * 0.25 + 20)
+      : Math.round(scaledScore * (isHigh ? 0.3 : 0.14));
   const pointsDelta = Math.max(15, rawPointsDelta);
 
   points += pointsDelta;

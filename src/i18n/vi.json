@@ -183,7 +183,18 @@
     "errTooBig": "Ảnh sau khi nén vẫn vượt quá 500KB. Hãy chọn ảnh khác.",
     "errProcess": "Không thể xử lý ảnh.",
     "errEmptyName": "Tên hiển thị không được để trống.",
-    "errSave": "Không thể lưu hồ sơ."
+    "errSave": "Không thể lưu hồ sơ.",
+    "stats": {
+      "title": "Thống Kê Chiến Tích",
+      "overall": "Tổng Tỉ Lệ Thắng",
+      "ranked": "Tỉ Lệ Thắng Rank",
+      "normal": "Đấu Thường / PK",
+      "campaign": "Ải Chiến Dịch",
+      "kills": "Lính Đã Diệt",
+      "cities": "Thành Chiếm",
+      "highGrade": "Trận S / SS",
+      "streak": "Chuỗi Thắng"
+    }
   },
   "friends": {
     "eyebrow": "Giao Hảo Đồng Minh · Realtime Socket.IO",
@@ -586,7 +597,8 @@
     "learnNewSkill": "Học kỹ năng mới",
     "all": "Tất cả",
     "equipped": "Đang dùng",
-    "lockShort": "Khóa"
+    "lockShort": "Khóa",
+    "tabCampaignUpgrade": "Nâng Cấp Chiến Dịch"
   },
   "histExtra": {
     "rankedTeam": "Đấu Rank ({n}P)",
@@ -634,7 +646,8 @@
       "S": "Kỳ Tài Chiến Lược",
       "A": "Tinh Nhuệ",
       "B": "Vững Vàng",
-      "C": "Tân Binh"
+      "C": "Tân Binh",
+      "D": "Yếu Kém"
     },
     "biome": {
       "TRUNG_NGUYEN": {

@@ -183,7 +183,18 @@
     "errTooBig": "Image still exceeds 500KB after compression. Choose another.",
     "errProcess": "Could not process image.",
     "errEmptyName": "Display name cannot be empty.",
-    "errSave": "Failed to save profile."
+    "errSave": "Failed to save profile.",
+    "stats": {
+      "title": "Combat Statistics",
+      "overall": "Overall Win Rate",
+      "ranked": "Ranked Win Rate",
+      "normal": "Normal / Custom",
+      "campaign": "Campaign Cleared",
+      "kills": "Troops Defeated",
+      "cities": "Cities Captured",
+      "highGrade": "S / SS Matches",
+      "streak": "Win Streak"
+    }
   },
   "friends": {
     "eyebrow": "Allies & Social · Realtime Socket.IO",
@@ -586,7 +597,8 @@
     "learnNewSkill": "Learn New Skill",
     "all": "All",
     "equipped": "Equipped",
-    "lockShort": "Locked"
+    "lockShort": "Locked",
+    "tabCampaignUpgrade": "Campaign Upgrades"
   },
   "histExtra": {
     "rankedTeam": "Ranked ({n}P)",
@@ -634,7 +646,8 @@
       "S": "Master Strategist",
       "A": "Elite Commander",
       "B": "Seasoned Officer",
-      "C": "Recruit"
+      "C": "Recruit",
+      "D": "Needs Work"
     },
     "biome": {
       "TRUNG_NGUYEN": {

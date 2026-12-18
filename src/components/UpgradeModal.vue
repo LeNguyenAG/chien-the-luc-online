@@ -20,6 +20,9 @@ import {
   useCampaignStore,
 } from '../stores/campaign.store.js';
 
+defineProps({
+  inline: { type: Boolean, default: false },
+});
 const emit = defineEmits(['close']);
 const campaign = useCampaignStore();
 
@@ -75,8 +78,14 @@ function pct(val) {
 </script>
 
 <template>
-  <div class="upg-backdrop" @click.self="emit('close')">
-    <section class="upg-modal panel" role="dialog" aria-modal="true" :aria-label="t('upgrade.aria')">
+  <div :class="inline ? 'upg-inline-wrap' : 'upg-backdrop'" @click.self="!inline && emit('close')">
+    <section
+      class="upg-modal panel"
+      :class="{ 'upg-inline': inline }"
+      :role="inline ? undefined : 'dialog'"
+      :aria-modal="inline ? undefined : 'true'"
+      :aria-label="t('upgrade.aria')"
+    >
       <header class="upg-head">
         <div>
           <span class="eyebrow">{{ t('upgrade.eyebrow') }}</span>
@@ -89,7 +98,7 @@ function pct(val) {
             <b>{{ campaign.gold.toLocaleString('vi-VN') }}</b>
             <span>{{ t('campaign.gold') }}</span>
           </div>
-          <button type="button" class="icon-button" :title="t('common.close')" @click="emit('close')">
+          <button v-if="!inline" type="button" class="icon-button" :title="t('common.close')" @click="emit('close')">
             <X :size="18" />
           </button>
         </div>
@@ -259,6 +268,16 @@ function pct(val) {
   background: linear-gradient(160deg, #1d1811, #13100c);
   border-color: var(--line-strong);
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.6);
+}
+
+.upg-inline-wrap {
+  width: 100%;
+}
+
+.upg-modal.upg-inline {
+  width: 100%;
+  max-height: none;
+  box-shadow: none;
 }
 
 .upg-head {

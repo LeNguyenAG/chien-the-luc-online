@@ -211,7 +211,7 @@ export async function initDatabase() {
         \`siege_killed\` int unsigned NOT NULL DEFAULT '0',
         \`cities_captured\` int unsigned NOT NULL DEFAULT '0',
         \`troops_lost\` int unsigned NOT NULL DEFAULT '0',
-        \`performance_grade\` enum('C','B','A','S','SS','SSS') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'B',
+        \`performance_grade\` enum('D','C','B','A','S','SS','SSS') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'B',
         \`performance_score\` int unsigned NOT NULL DEFAULT '0',
         \`team_size\` tinyint unsigned NOT NULL DEFAULT '1',
         \`stars_delta\` tinyint NOT NULL DEFAULT '0',
@@ -270,7 +270,8 @@ export async function initDatabase() {
     await ensureColumn(conn, 'users', 'is_online', "tinyint(1) NOT NULL DEFAULT '0'");
     await ensureColumn(conn, 'users', 'last_seen', 'datetime(3) DEFAULT NULL');
 
-    await ensureColumn(conn, 'match_history', 'performance_grade', "enum('C','B','A','S','SS','SSS') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'B'");
+    await ensureColumn(conn, 'match_history', 'performance_grade', "enum('D','C','B','A','S','SS','SSS') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'B'");
+  await conn.query("ALTER TABLE match_history MODIFY COLUMN performance_grade enum('D','C','B','A','S','SS','SSS') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'B'").catch(() => {});
     await ensureColumn(conn, 'match_history', 'performance_score', "int unsigned NOT NULL DEFAULT '0'");
     await ensureColumn(conn, 'match_history', 'team_size', "tinyint unsigned NOT NULL DEFAULT '1'");
     await ensureColumn(conn, 'match_history', 'stars_delta', "tinyint NOT NULL DEFAULT '0'");
