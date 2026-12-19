@@ -956,7 +956,14 @@ function onMatchEnd(result) {
       const elapsed = Number(result.elapsed || 0);
       const stars = elapsed <= 420 ? 3 : elapsed <= 720 ? 2 : 1;
       const reward = campaign.recordStageVictory(cs.id, stars);
-      api.post('/player/campaign/stage-clear', { stageId: cs.id, stars }).catch(() => {});
+      api.post('/player/campaign/stage-clear', { stageId: cs.id, stars })
+        .then(({ data }) => {
+          if (data?.profile) army.applyProfile(data.profile);
+        })
+        .catch((err) => {
+          console.warn('[CLOUD SYNC] Lưu thắng ải thất bại, thử đồng bộ lại:', err?.response?.data?.message || err?.message);
+          army.syncCampaignFromLocal();
+        });
       const nextStage = CAMPAIGN_STAGES.find((s) =>
         s.unlockCondition?.requiredStageIds?.includes(cs.id),
       ) || null;

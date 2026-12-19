@@ -5,6 +5,8 @@ import api from './api/axios.js';
 import { clearActiveMatchState, loadActiveMatchState } from './utils/activeMatchStorage.js';
 import { t } from './i18n/index.js';
 import { useAuthStore } from './stores/auth.store.js';
+import { useArmyStore } from './stores/army.store.js';
+import { useCampaignStore } from './stores/campaign.store.js';
 import { useMultiplayerStore } from './stores/multiplayer.store.js';
 import AuthView from './views/AuthView.vue';
 import LobbyView from './views/LobbyView.vue';
@@ -13,6 +15,8 @@ import LoadingState from './components/LoadingState.vue';
 import MobileLandscapeGuard from './components/MobileLandscapeGuard.vue';
 
 const auth = useAuthStore();
+const army = useArmyStore();
+const campaign = useCampaignStore();
 const mp = useMultiplayerStore();
 
 const activeScreen = ref('LOBBY'); // 'LOBBY' | 'GAME'
@@ -129,6 +133,7 @@ function handleOpenLobby() {
   activeScreen.value = 'LOBBY';
   resumeSession.value = null;
   checkActiveMatch();
+  if (auth.isAuthenticated) army.fetchProfile().catch(() => {});
 }
 
 async function handleLogout() {
@@ -136,6 +141,9 @@ async function handleLogout() {
     try { await mp.leaveRoom(); } catch { /* ignore */ }
   }
   mp.disconnect();
+  clearActiveMatchState();
+  army.resetOnLogout();
+  campaign.clearCacheOnLogout();
   auth.logout();
   activeRoom.value = null;
   activeScreen.value = 'LOBBY';
@@ -146,15 +154,21 @@ watch(
   (authed) => {
     if (authed) {
       mp.connect();
+      army.fetchProfile().catch((err) => {
+        console.warn('[CLOUD SYNC] Không thể tải tiến trình từ server:', err?.message);
+      });
       checkActiveMatch();
     } else {
       mp.disconnect();
+      army.resetOnLogout();
+      campaign.clearCacheOnLogout();
       activeRoom.value = null;
       resumeSession.value = null;
       pendingResume.value = null;
       activeScreen.value = 'LOBBY';
     }
   },
+  { immediate: true },
 );
 
 onMounted(() => {

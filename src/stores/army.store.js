@@ -75,6 +75,24 @@ const state = reactive({
     state.error = '';
     try {
       const { data } = await api.get('/player/profile');
+      const serverCleared = Array.isArray(data?.campaign?.clearedStages) ? data.campaign.clearedStages : [];
+      const serverGold = Number(data?.campaign?.gold ?? 0);
+      // Nếu DB chưa có tiến trình chiến dịch nhưng thiết bị hiện tại đã chơi sẵn trong localStorage -> đẩy ngược lên DB để đồng bộ đa thiết bị!
+      if (serverCleared.length === 0 && serverGold === 0 && (campaign.clearedStages.length > 0 || campaign.gold > 0)) {
+        try {
+          const { data: synced } = await api.put('/player/campaign', {
+            gold: campaign.gold,
+            clearedStages: campaign.clearedStages,
+            stageStars: campaign.stageStars,
+            troopUpgrades: campaign.upgrades.troops,
+            citadelUpgrades: campaign.upgrades.citadel || state.citadelUpgrades,
+          });
+          state.applyProfile(synced);
+          return synced;
+        } catch {
+          // fallback dùng dữ liệu server
+        }
+      }
       state.applyProfile(data);
       return data;
     } catch (err) {
@@ -83,6 +101,20 @@ const state = reactive({
     } finally {
       state.loading = false;
     }
+  },
+
+  resetOnLogout() {
+    state.loaded = false;
+    state.loading = false;
+    state.busy = false;
+    state.error = '';
+    state.notice = '';
+    state.gold = 0;
+    state.unlockedChapters = 1;
+    state.clearedStages = [];
+    state.generals = [];
+    state.units = [];
+    state.citadelUpgrades = createDefaultCitadelUpgrades();
   },
 
   async syncCampaignFromLocal() {

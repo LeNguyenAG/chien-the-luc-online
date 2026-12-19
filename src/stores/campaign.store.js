@@ -1,4 +1,5 @@
 import { reactive, watch } from 'vue';
+import api from '../api/axios.js';
 import { tr } from '../i18n/runtime.js';
 import {
   CAMPAIGN_ECONOMY,
@@ -200,6 +201,17 @@ const state = reactive({
     state.upgrades.troops[key] = cur + 1;
     state.persist();
     state.lastMessage = tr('store.campaign.upgraded', 'Upgraded {name} to Lv.{lv}!', { name: meta.name, lv: cur + 1 });
+    if (auth.isAuthenticated) {
+      api.post(`/player/troops/${encodeURIComponent(key)}/upgrade`).catch(() => {
+        api.put('/player/campaign', {
+          gold: state.gold,
+          clearedStages: state.clearedStages,
+          stageStars: state.stageStars,
+          troopUpgrades: state.upgrades.troops,
+          citadelUpgrades: state.upgrades.citadel,
+        }).catch((err) => console.warn('[CLOUD SYNC] Lưu nâng cấp quân thất bại:', err?.message));
+      });
+    }
     return { ok: true, level: cur + 1, cost };
   },
 
@@ -224,6 +236,11 @@ const state = reactive({
     state.upgrades.generals[role] = cur + 1;
     state.persist();
     state.lastMessage = tr('store.campaign.trained', 'Trained {name} to Lv.{lv}!', { name: meta.title, lv: cur + 1 });
+    if (auth.isAuthenticated) {
+      api.post(`/player/generals/${encodeURIComponent(role)}/upgrade`).catch((err) => {
+        console.warn('[CLOUD SYNC] Lưu nâng cấp tướng thất bại:', err?.message);
+      });
+    }
     return { ok: true, level: cur + 1, cost };
   },
 
@@ -263,6 +280,34 @@ const state = reactive({
     state.lastMessage = tr('store.campaign.resetDone', 'All campaign progress has been reset.');
     state.lastError = '';
     state.persist();
+    if (auth.isAuthenticated) {
+      api.put('/player/campaign', {
+        gold: 0,
+        clearedStages: [],
+        stageStars: {},
+        troopUpgrades: state.upgrades.troops,
+        citadelUpgrades: state.upgrades.citadel,
+      }).catch((err) => console.warn('[CLOUD SYNC] Reset chiến dịch trên server thất bại:', err?.message));
+    }
+  },
+
+  clearCacheOnLogout() {
+    try {
+      const toRemove = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(STORAGE_PREFIX)) toRemove.push(k);
+      }
+      for (const k of toRemove) localStorage.removeItem(k);
+    } catch { /* ignore */ }
+    currentOwnerId = 'guest';
+    state.gold = 0;
+    state.clearedStages = [];
+    state.stageStars = {};
+    state.upgrades = createDefaultUpgrades();
+    state.lastMessage = '';
+    state.lastError = '';
+    state.syncDerived();
   },
 });
 
