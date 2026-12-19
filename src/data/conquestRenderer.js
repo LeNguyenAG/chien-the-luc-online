@@ -2359,6 +2359,19 @@ export function drawFortressCitadel(ctx, node, faction, { elapsed, hoveredCode, 
     ctx.font = '800 20px system-ui, sans-serif';
     ctx.fillStyle = gTextCol;
     ctx.fillText(node._grainLabelTxt, x, gy + 12);
+
+    // Biểu tượng ổ khóa nhỏ gọn cạnh huy hiệu lúa khi thành đang bị Khóa xuất lương (vẽ nhẹ, không shadowBlur)
+    if (node.supplyLocked) {
+      const lx = gx + gw + 5;
+      ctx.fillStyle = 'rgba(42, 24, 10, 0.94)';
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2.2;
+      ctx.fillRect(lx, gy, 30, gh);
+      ctx.strokeRect(lx, gy, 30, gh);
+      ctx.font = '700 18px system-ui, sans-serif';
+      ctx.fillStyle = '#fde68a';
+      ctx.fillText('🔒', lx + 15, gy + 15);
+    }
   }
 
   if (node.wounded > 0) {

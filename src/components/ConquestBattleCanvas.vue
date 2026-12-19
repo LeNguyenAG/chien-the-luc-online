@@ -228,6 +228,7 @@ const showTouchDock = ref(typeof window !== 'undefined' && (window.innerWidth <=
 const showFactionsDrawer = ref(false);
 const hideFloatingChrome = ref(false);
 const weatherBarHidden = ref(false);
+const autoSupplyEnabled = ref(true); // Tự động điều phối xe vận lương giữa các thành kề cận mỗi 4 giây
 const inspectedCityCode = ref(null);
 const inspectedCannonId = ref(null); // Chạm vào ụ Pháo Mai Phục dọc đường để soi tốc độ bắn (phát/s), tầm & sát thương!
 const ambushPlaceMode = ref(false); // Khi bật: chạm lên đường hoặc thành kề để cử quân đi Mai Phục!
@@ -263,6 +264,7 @@ let renderDirty = true;
 let hudAccum = 0;
 let regenCacheAccum = 0;
 let grainBalAccum = 0;
+let autoSupplyAccum = 0;
 let sessionSaveDirty = false;
 let lastStaticSceneBakeMs = 0;
 let staticSceneBaseKey = '';
@@ -552,6 +554,7 @@ function initGame() {
     n.localGrainMax = n.tier === 'KHO_LUONG' ? 2400 : 1400;
     n.cityLevel = 1;
     n.cityRegenMult = 1;
+    n.supplyLocked = false;
     measureAndCacheNodeLabel(n);
   }
 
@@ -1285,8 +1288,81 @@ function closeSupplyModal() {
   }
 }
 
-function dispatchSupplyWagon(factionId, fromCode, toCode, amount) {
+function toggleNodeSupplyLock(nodeCode) {
+  if (!state || matchEnded.value || isObserver.value) return false;
+  const fid = primaryMobileFid.value || 'F1';
+  const node = state.nodeByCode?.[nodeCode];
+  if (!node || node.ownerId !== fid) return false;
+  node.supplyLocked = !node.supplyLocked;
+  sessionSaveDirty = true;
+  renderDirty = true;
+  syncHud();
+  return true;
+}
+
+function runAutoSupplyTick() {
+  if (!state || !autoSupplyEnabled.value || matchEnded.value || isObserver.value) return;
+  const maxWagonsPerTick = 2;
+  let spawned = 0;
+  for (const fid of activeHumanFids.value) {
+    if (spawned >= maxWagonsPerTick) break;
+    const f = state.factionById?.[fid];
+    if (!f || f.eliminated) continue;
+
+    // Đánh dấu nhanh các thành đã có xe lương đồng minh đang trên đường tới
+    const incomingTo = new Set();
+    for (let i = 0; i < state.convoys.length; i += 1) {
+      const c = state.convoys[i];
+      if (c && c.isSupplyWagon && !c._dead && isAllyOwner(c.ownerId, fid)) {
+        incomingTo.add(c.finalToCode || c.toCode);
+      }
+    }
+
+    for (let i = 0; i < state.nodes.length && spawned < maxWagonsPerTick; i += 1) {
+      const need = state.nodes[i];
+      if (!need || need.ownerId !== fid) continue;
+      if (incomingTo.has(need.code)) continue;
+      const needMax = Math.max(1, Number(need.localGrainMax || (need.tier === 'KHO_LUONG' ? 2400 : 1400)));
+      const needCur = Number(need.localGrain ?? 0);
+      if (needCur / needMax >= 0.35) continue;
+
+      // Quét CHỈ các thành kề trực tiếp (1 cạnh, O(deg) -> không chạy BFS/Dijkstra!)
+      const adj = state.adjacency.get(need.code);
+      if (!adj) continue;
+      let bestDonor = null;
+      let bestIsGranary = false;
+      let bestGrain = -1;
+      for (const nbCode of adj) {
+        const nb = state.nodeByCode[nbCode];
+        if (!nb || nb.ownerId !== fid || nb.supplyLocked) continue;
+        const nbMax = Math.max(1, Number(nb.localGrainMax || (nb.tier === 'KHO_LUONG' ? 2400 : 1400)));
+        const nbCur = Number(nb.localGrain ?? 0);
+        if (nbCur / nbMax <= 0.6) continue;
+        const isGranary = nb.tier === 'KHO_LUONG';
+        if (!bestDonor || (isGranary && !bestIsGranary) || (isGranary === bestIsGranary && nbCur > bestGrain)) {
+          bestDonor = nb;
+          bestIsGranary = isGranary;
+          bestGrain = nbCur;
+        }
+      }
+      if (!bestDonor) continue;
+
+      const donorMax = Math.max(1, Number(bestDonor.localGrainMax || (bestDonor.tier === 'KHO_LUONG' ? 2400 : 1400)));
+      const maxSafeSend = Math.floor(bestGrain - donorMax * 0.45);
+      const sendAmt = Math.min(maxSafeSend, Math.floor(bestGrain * 0.28));
+      if (sendAmt < SUPPLY_WAGON_RULES.MIN_GRAIN) continue;
+
+      if (dispatchSupplyWagon(fid, bestDonor.code, need.code, sendAmt, { silent: true })) {
+        incomingTo.add(need.code);
+        spawned += 1;
+      }
+    }
+  }
+}
+
+function dispatchSupplyWagon(factionId, fromCode, toCode, amount, opts = {}) {
   if (!state) return false;
+  const silent = Boolean(opts?.silent);
   const fromNode = state.nodeByCode[fromCode];
   const toNode = state.nodeByCode[toCode];
   const faction = state.factionById[factionId];
@@ -1296,13 +1372,13 @@ function dispatchSupplyWagon(factionId, fromCode, toCode, amount) {
   const avail = Math.max(0, Math.floor(Number(fromNode.localGrain ?? 0)));
   const sendAmt = Math.min(avail, Math.floor(Number(amount) || 0));
   if (sendAmt < SUPPLY_WAGON_RULES.MIN_GRAIN) {
-    showCmdToast(t('cb.t.minGrain', { n: SUPPLY_WAGON_RULES.MIN_GRAIN }));
+    if (!silent) showCmdToast(t('cb.t.minGrain', { n: SUPPLY_WAGON_RULES.MIN_GRAIN }));
     return false;
   }
 
   const routeCodes = findAlliedRoadPath(fromCode, toCode, factionId, state.nodeByCode, state.adjacency, isAllyOwner);
   if (!routeCodes || routeCodes.length < 2) {
-    showCmdToast(t('cb.t.noAllyRoad'));
+    if (!silent) showCmdToast(t('cb.t.noAllyRoad'));
     return false;
   }
 
@@ -1359,11 +1435,13 @@ function dispatchSupplyWagon(factionId, fromCode, toCode, amount) {
     onWater: false,
   });
 
-  showCmdToast(t('cb.t.sentWagon', { n: sendAmt, a: fromNode.short, b: toNode.short }));
-  spawnFloat(fromNode.x, fromNode.y - 44, `🐴 −${sendAmt}🌾`, '#fde047');
-  playSyncSfx('march');
-  syncHud();
-  sessionSaveDirty = true;
+  if (!silent) {
+    showCmdToast(t('cb.t.sentWagon', { n: sendAmt, a: fromNode.short, b: toNode.short }));
+    spawnFloat(fromNode.x, fromNode.y - 44, `🐴 −${sendAmt}🌾`, '#fde047');
+    playSyncSfx('march');
+    syncHud();
+    sessionSaveDirty = true;
+  }
   return true;
 }
 
@@ -2826,6 +2904,7 @@ function buildOnlineSnapshotPayload(includeFullNodeMeta = false) {
         units: n.units ? { ...n.units } : undefined,
         localGrain: Math.round(n.localGrain ?? 0),
         localGrainMax: Math.round(n.localGrainMax || 1400),
+        supplyLocked: Boolean(n.supplyLocked),
         cachedRegen: Number((n.cachedRegen || 0).toFixed(1)),
         wallHp: Math.round(n.wallHp ?? n.wallMaxHp ?? 55),
         wallMaxHp: Math.round(n.wallMaxHp ?? 55),
@@ -2966,6 +3045,7 @@ function applyOnlineSnapshot(snap) {
       else node.units = normalizeUnitMix(node.units || createUnitMix(sn.troops), sn.troops);
       if (sn.localGrain !== undefined) node.localGrain = sn.localGrain;
       if (sn.localGrainMax !== undefined) node.localGrainMax = sn.localGrainMax;
+      if (sn.supplyLocked !== undefined) node.supplyLocked = Boolean(sn.supplyLocked);
       node.cachedRegen = sn.cachedRegen;
       if (sn.wallHp !== undefined) node.wallHp = sn.wallHp;
       if (sn.wallMaxHp !== undefined) node.wallMaxHp = sn.wallMaxHp;
@@ -4307,6 +4387,11 @@ function updateSimulation(dt) {
     hudAccum = 0;
     syncHud();
   }
+  autoSupplyAccum += dt;
+  if (autoSupplyAccum >= 4.0) {
+    autoSupplyAccum = 0;
+    runAutoSupplyTick();
+  }
   if (!matchEnded.value && !isObserver.value && props.sessionMeta) {
     localSaveAccum += dt;
     // Lưu cục bộ tối đa 1 lần mỗi 3s nếu có biến động lớn (hoặc định kỳ 8s), đảm bảo F5 vẫn khôi phục đủ mà không nghẽn Main Thread
@@ -4588,6 +4673,7 @@ function syncHud() {
         grainLow,
         cityLevel: Math.max(1, Number(n.cityLevel || 1)),
         cityUpgradeCost: getInBattleCityUpgradeCost(n),
+        supplyLocked: Boolean(n.supplyLocked),
         isOwnedByViewer: Boolean(viewerFid && n.ownerId === viewerFid),
         fogHidden: !vis.visible,
         intelNote: vis.reason === 'OVERWHELM_INTEL' ? t('cb.intelOver', { s: vis.remainingSec }) : '',
@@ -7084,6 +7170,7 @@ onBeforeUnmount(() => {
           <button class="fs-chip" tabindex="-1" :title="t('stm.zoomOut')" :disabled="zoomLevel <= 1.01" @click="zoomBy(-0.3)">−</button>
           <button class="fs-chip" tabindex="-1" :title="t('stm.zoomReset')" @click="zoomLevel > 1.01 ? resetZoom() : zoomBy(0.5)">🔍{{ Math.round(zoomLevel * 100) }}%</button>
           <button class="fs-chip" tabindex="-1" :title="t('stm.zoomIn')" :disabled="zoomLevel >= 3.99" @click="zoomBy(0.35)">+</button>
+          <button v-if="!isObserver" class="fs-chip" :class="{ gold: autoSupplyEnabled }" tabindex="-1" :title="autoSupplyEnabled ? t('cb.u.autoSupplyOn') : t('cb.u.autoSupplyOff')" @click="autoSupplyEnabled = !autoSupplyEnabled">🌾⚡</button>
           <button v-if="!isObserver" class="fs-chip" :class="{ gold: showTouchDock }" tabindex="-1" :title="t('cb.u.toggleDock')" @click="showTouchDock = !showTouchDock">🎛️</button>
           <button v-if="!isOnline" class="fs-chip" tabindex="-1" @click="paused = !paused"><component :is="paused ? Play : Pause" :size="13" /></button>
           <button class="fs-chip" tabindex="-1" :title="t('cb.u.logTip')" @click="showHistory = !showHistory; showHelp = false; showControls = false"><History :size="13" /></button>
@@ -7197,6 +7284,16 @@ onBeforeUnmount(() => {
               @click.stop.prevent
             >
               {{ t('cb.u.sendWagon') }}
+            </button>
+            <button
+              v-if="hud.inspectedNode.isOwnedByViewer && !isObserver"
+              type="button"
+              class="nic-supply-btn"
+              :class="{ 'nic-locked-btn': hud.inspectedNode.supplyLocked }"
+              @pointerdown.stop.prevent="toggleNodeSupplyLock(hud.inspectedNode.code)"
+              @click.stop.prevent
+            >
+              {{ hud.inspectedNode.supplyLocked ? `🔒 ${t('cb.u.supplyLocked')}` : `🔓 ${t('cb.u.lockSupply')}` }}
             </button>
             <button
               v-if="hud.inspectedNode.isOwnedByViewer && !isObserver && hud.inspectedNode.cityUpgradeCost !== null"
