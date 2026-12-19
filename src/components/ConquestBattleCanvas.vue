@@ -148,6 +148,7 @@ const hudCollapsed = ref(false);
 const activeHudPopover = ref(null); // null | 'weather' | 'grain' | 'prod'
 function toggleHudPopover(key) {
   activeHudPopover.value = activeHudPopover.value === key ? null : key;
+  if (activeHudPopover.value === 'prod') syncHud();
 }
 const pendingDeploy = ref(null);
 const pendingSupply = ref(null);
@@ -247,6 +248,7 @@ let cachedCtx = null;
 const heldKeys = new Map(); // code => pressTs (tránh kẹt phím do bộ gõ UniKey/Telex)
 const activeRoadsSet = new Set();
 const blockedRoadsSet = new Set();
+const HUD_OUTPOST_TIERS = new Set(['CANH_DONG_TRE', 'QUANG_SAT', 'THAO_NGUYEN_NGUA', 'XUONG_MOC', 'KHO_LUONG', 'RUNG_SAN', 'Y_XA', 'DAI_PHONG_HOA', 'DICH_TRAM', 'CANH_DONG']);
 let imeTipShown = false;
 
 let rafId = null;
@@ -4188,19 +4190,20 @@ function updateSimulation(dt) {
   }
 
   hudAccum += dt;
-  if (hudAccum >= 0.5) {
+  const hudInterval = isMobileDevice.value ? 0.75 : 0.55;
+  if (hudAccum >= hudInterval) {
     hudAccum = 0;
     syncHud();
   }
   if (!matchEnded.value && !isObserver.value && props.sessionMeta) {
     localSaveAccum += dt;
-    if (localSaveAccum >= 4.0) {
+    if (localSaveAccum >= 8.0) {
       localSaveAccum = 0;
       saveSessionSnapshot(false);
     }
     if (props.sessionMeta.roomId) {
       serverSaveAccum += dt;
-      if (serverSaveAccum >= 12.0) {
+      if (serverSaveAccum >= 15.0) {
         serverSaveAccum = 0;
         saveSessionSnapshot(true);
       }
@@ -4208,7 +4211,8 @@ function updateSimulation(dt) {
   }
   if (isOnline.value && props.onlineCtx?.isHost) {
     netSyncAccum += dt;
-    if (netSyncAccum >= 0.09) {
+    // Giảm tần suất gửi full snapshot từ 11Hz xuống ~6.7Hz (0.15s) -> giảm ~40% JSON serialize & băng thông Socket.IO
+    if (netSyncAccum >= 0.15) {
       netSyncAccum = 0;
       broadcastOnlineSnapshot();
     }
@@ -4244,30 +4248,34 @@ function syncHud() {
       const outpostCounts = {};
       let unitBreakdownTitle = t('cb.fogged');
       if (isViewerAlly) {
-        const OUTPOST_TIERS = new Set(['CANH_DONG_TRE', 'QUANG_SAT', 'THAO_NGUYEN_NGUA', 'XUONG_MOC', 'KHO_LUONG', 'RUNG_SAN', 'Y_XA', 'DAI_PHONG_HOA', 'DICH_TRAM', 'CANH_DONG']);
+        const needDetailedProd = activeHudPopover.value === 'prod' || showFactionsDrawer.value;
         for (const n of owned) {
           totals.INFANTRY += Math.floor(Number(n.units?.INFANTRY || 0));
           totals.ARCHER += Math.floor(Number(n.units?.ARCHER || 0));
           totals.CAVALRY += Math.floor(Number(n.units?.CAVALRY || 0));
           totals.SIEGE += Math.floor(Number(n.units?.SIEGE || 0));
-          if (OUTPOST_TIERS.has(n.tier)) {
+          if (HUD_OUTPOST_TIERS.has(n.tier)) {
             outpostCounts[n.tier] = (outpostCounts[n.tier] || 0) + 1;
           }
-          const r = Number(n.cachedRegen || 0);
-          if (r > 0) {
-            const ob = computeAdjacentOutpostBonuses(n, state.nodeByCode, state.adjacency);
-            const wI = 0.44 * (1 + (ob.INFANTRY || 0));
-            const wA = 0.30 * (1 + (ob.ARCHER || 0));
-            const wC = 0.17 * (1 + (ob.CAVALRY || 0));
-            const wS = 0.09 * (1 + (ob.SIEGE || 0));
-            const wT = wI + wA + wC + wS;
-            rates.INFANTRY += (r * wI) / wT;
-            rates.ARCHER += (r * wA) / wT;
-            rates.CAVALRY += (r * wC) / wT;
-            rates.SIEGE += (r * wS) / wT;
+          if (needDetailedProd) {
+            const r = Number(n.cachedRegen || 0);
+            if (r > 0) {
+              const ob = computeAdjacentOutpostBonuses(n, state.nodeByCode, state.adjacency);
+              const wI = 0.44 * (1 + (ob.INFANTRY || 0));
+              const wA = 0.30 * (1 + (ob.ARCHER || 0));
+              const wC = 0.17 * (1 + (ob.CAVALRY || 0));
+              const wS = 0.09 * (1 + (ob.SIEGE || 0));
+              const wT = wI + wA + wC + wS;
+              rates.INFANTRY += (r * wI) / wT;
+              rates.ARCHER += (r * wA) / wT;
+              rates.CAVALRY += (r * wC) / wT;
+              rates.SIEGE += (r * wS) / wT;
+            }
           }
         }
-        unitBreakdownTitle = `${t('cb.unitBreak')}\n• ${t('data.warfare.unit.INFANTRY.name')}: ${totals.INFANTRY} (+${rates.INFANTRY.toFixed(2)}/s)\n• ${t('data.warfare.unit.ARCHER.name')}: ${totals.ARCHER} (+${rates.ARCHER.toFixed(2)}/s)\n• ${t('data.warfare.unit.CAVALRY.name')}: ${totals.CAVALRY} (+${rates.CAVALRY.toFixed(2)}/s)\n• ${t('data.warfare.unit.SIEGE.name')}: ${totals.SIEGE} (+${rates.SIEGE.toFixed(2)}/s)`;
+        unitBreakdownTitle = needDetailedProd
+          ? `${t('cb.unitBreak')}\n• ${t('data.warfare.unit.INFANTRY.name')}: ${totals.INFANTRY} (+${rates.INFANTRY.toFixed(2)}/s)\n• ${t('data.warfare.unit.ARCHER.name')}: ${totals.ARCHER} (+${rates.ARCHER.toFixed(2)}/s)\n• ${t('data.warfare.unit.CAVALRY.name')}: ${totals.CAVALRY} (+${rates.CAVALRY.toFixed(2)}/s)\n• ${t('data.warfare.unit.SIEGE.name')}: ${totals.SIEGE} (+${rates.SIEGE.toFixed(2)}/s)`
+          : '';
       }
       const ownedOutposts = Object.entries(outpostCounts).map(([tier, count]) => ({
         tier,
@@ -5279,8 +5287,9 @@ function render() {
     drawAmbushSquad(ctx, am, state.elapsed, selectedAmbushId.value === am.id, hasEnemy, ownerTag);
   }
 
-  // 7. Các Thành Trì 3D thực thụ + Sương Mù Chiến Tranh (cache trinh sát 6Hz + gom tướng 1 lượt -> 0 cấp phát thừa!)
-  const needVisRefresh = lastVisEvalAt < 0 || (state.elapsed - lastVisEvalAt) >= 0.16;
+  // 7. Các Thành Trì 3D thực thụ + Sương Mù Chiến Tranh (cache trinh sát ~3Hz mobile / ~4.5Hz PC -> giảm tải O(N^2)!)
+  const visInterval = isMobileDevice.value ? 0.32 : 0.22;
+  const needVisRefresh = lastVisEvalAt < 0 || (state.elapsed - lastVisEvalAt) >= visInterval;
   if (needVisRefresh) lastVisEvalAt = state.elapsed;
   for (const k in stationedMapCache) delete stationedMapCache[k];
   for (let fi = 0; fi < state.factions.length; fi += 1) {
@@ -5471,10 +5480,11 @@ function render() {
   }
 
   // 9. Đoàn quân hành quân (Lính có chân tay chạy thật + Tướng cưỡi ngựa / 6 animation riêng!)
-  for (let i = 0; i < state.convoys.length; i += 1) {
+  const convoyTotal = state.convoys.length;
+  for (let i = 0; i < convoyTotal; i += 1) {
     const c = state.convoys[i];
     const boosted = !c.isBandit && (state.factionById[c.ownerId]?.speedBoostTimer || 0) > 0;
-    drawMarchingSoldiers(ctx, c, state.elapsed, boosted);
+    drawMarchingSoldiers(ctx, c, state.elapsed, boosted, convoyTotal);
   }
 
   // 10. Mũi tên lửa sắc lẹm & Đạn Đại Bác bốc cháy oanh tạc dọc đường!

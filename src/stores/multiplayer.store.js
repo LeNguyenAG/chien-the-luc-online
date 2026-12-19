@@ -369,10 +369,17 @@ const state = reactive({
     socket.emit('room:subscribe', { roomId });
   },
 
-  cacheSnapshot(roomId, kind, data) {
+  _lastCacheWriteAt: {},
+  cacheSnapshot(roomId, kind, data, force = false) {
     if (!roomId) return;
+    const now = Date.now();
+    // Chống nghẽn main thread: sessionStorage.setItem là ghi đồng bộ -> chỉ ghi tối đa 1 lần mỗi 3 giây (trừ khi force lúc thoát/beacon)!
+    if (!force && this._lastCacheWriteAt[roomId] && now - this._lastCacheWriteAt[roomId] < 3000) {
+      return;
+    }
+    this._lastCacheWriteAt[roomId] = now;
     try {
-      sessionStorage.setItem(`${SNAP_PREFIX}${roomId}`, JSON.stringify({ kind, data, ts: Date.now() }));
+      sessionStorage.setItem(`${SNAP_PREFIX}${roomId}`, JSON.stringify({ kind, data, ts: now }));
     } catch { /* ignore */ }
   },
 
@@ -386,7 +393,7 @@ const state = reactive({
   },
 
   persistSnapshotBeacon(roomId, kind, data) {
-    state.cacheSnapshot(roomId, kind, data);
+    state.cacheSnapshot(roomId, kind, data, true);
   },
 
   async fetchSeason() {

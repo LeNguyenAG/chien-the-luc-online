@@ -17,6 +17,7 @@ const UNIT_SPRITE_DPR = IS_MOBILE_RENDER ? 1.25 : 2;
 const generalSpriteCache = new Map();
 const infantrySpriteCache = new Map();
 const cavalrySpriteCache = new Map();
+const unitSpriteCache = new Map();
 
 function releaseOffscreenCanvas(c) {
   if (!c) return;
@@ -59,6 +60,7 @@ export function clearConquestRendererCaches() {
     generalSpriteCache,
     infantrySpriteCache,
     cavalrySpriteCache,
+    unitSpriteCache,
     citadelSpriteCache,
     cannonSpriteCache,
     crossbowSpriteCache,
@@ -708,7 +710,7 @@ function renderCavalryFrame(ctx, color, facing, isBandit, frameIdx) {
 /**
  * Vẽ ĐỘI QUÂN HÀNH QUÂN TAM QUỐC (Bộ Binh + Kỵ Binh Tiên Phong + Võ Tướng dùng Sprite Cache 2× siêu nét 60fps, cờ hiệu bay theo phe!)
  */
-export function drawMarchingSoldiers(ctx, c, elapsed, boosted) {
+export function drawMarchingSoldiers(ctx, c, elapsed, boosted, totalConvoys = 1) {
   const jx = c.hitShake > 0 ? Math.sin(elapsed * 78 + c.phase) * c.hitShake * 9 : 0;
   const jy = c.hitShake > 0 ? Math.cos(elapsed * 70 + c.phase) * c.hitShake * 7 : 0;
   const cx = c.x + jx;
@@ -801,8 +803,10 @@ export function drawMarchingSoldiers(ctx, c, elapsed, boosted) {
     return;
   }
 
-  const soldierCount = Math.min(4, Math.max(2, Math.ceil(c.troops / 16)));
-  const hasCavalryVanguard = !c.general && (boosted || c.troops >= 24);
+  const crowded = IS_MOBILE_RENDER ? totalConvoys > 6 : totalConvoys > 14;
+  const maxSoldiers = crowded ? 2 : (IS_MOBILE_RENDER ? 3 : 4);
+  const soldierCount = Math.min(maxSoldiers, Math.max(2, Math.ceil(c.troops / 16)));
+  const hasCavalryVanguard = !crowded && !c.general && (boosted || c.troops >= 24);
   const stride = elapsed * (boosted ? 11.2 : 8.6) + c.phase;
 
   // Khí thế xung phong chữ V cho đại quân hoặc đang bật Tốc Hành / Tiên Phong
@@ -834,7 +838,7 @@ export function drawMarchingSoldiers(ctx, c, elapsed, boosted) {
     unitRoster.push(c.dominantUnit || 'INFANTRY');
   }
 
-  // Vẽ từng binh chủng với sprite Canvas 2D cổ điển (hoặc PNG từ public/assets/units/ nếu có)
+  // Vẽ từng binh chủng với offscreen sprite cache (1 lệnh drawImage thay vì ~20 lệnh vector mỗi lính/frame!)
   const unitColor = c.hitFlash > 0 ? '#fff5cc' : c.color;
   for (let s = soldierCount - 1; s >= 0; s -= 1) {
     const row = Math.floor((s + 1) / 2);
@@ -846,7 +850,16 @@ export function drawMarchingSoldiers(ctx, c, elapsed, boosted) {
     const sx = cx + ux * lx + px * ly;
     const sy = cy + uy * lx + py * ly;
     const uType = unitRoster[s] || 'INFANTRY';
-    drawCanvasUnitSprite(ctx, uType, sx, sy, facing, frameIdx, unitColor, uType === 'SIEGE' ? 1.12 : 1.0);
+    const uScale = uType === 'SIEGE' ? 1.12 : 1.0;
+    const uKey = `${uType}|${unitColor}|${facing}|${frameIdx}`;
+    const uSprite = getOrBuildSprite(unitSpriteCache, uKey, 56, 52, 160, (sctx, ox, oy) => {
+      drawCanvasUnitSprite(sctx, uType, ox, oy, facing, frameIdx, unitColor, uScale);
+    });
+    if (uSprite) {
+      ctx.drawImage(uSprite.canvas, sx - uSprite.w / 2, sy - uSprite.h / 2, uSprite.w, uSprite.h);
+    } else {
+      drawCanvasUnitSprite(ctx, uType, sx, sy, facing, frameIdx, unitColor, uScale);
+    }
   }
 
   // Kỵ Binh Tiên Phong đi mũi nhọn nếu là đại quân >= 24 hoặc bật Thần Tốc (khi không có Tướng dẫn đầu)

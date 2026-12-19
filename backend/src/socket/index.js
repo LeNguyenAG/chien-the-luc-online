@@ -451,10 +451,26 @@ export function setupSocket(io) {
       if (type === 'MP_CONQUEST_STATE' && payload.snapshot) {
         const prev = roomSnapshots.get(roomId);
         const now = Date.now();
-        roomSnapshots.set(roomId, { kind: 'CONQUEST', data: payload.snapshot, ts: now });
-        if (!prev || now - prev.ts >= 10000) {
+        // Giới hạn tần suất relay trạng thái trận tối đa ~8Hz/phòng (120ms) tránh nghẽn mạng & lag client di động
+        if (prev && now - (prev.relayTs || 0) < 120) {
+          prev.data = payload.snapshot;
+          return;
+        }
+        const prevSaveTs = prev?.saveTs || 0;
+        const shouldSave = !prev || now - prevSaveTs >= 12000;
+        roomSnapshots.set(roomId, {
+          kind: 'CONQUEST',
+          data: payload.snapshot,
+          ts: now,
+          relayTs: now,
+          saveTs: shouldSave ? now : prevSaveTs,
+        });
+        if (shouldSave) {
           saveActiveMatchSnapshot(socket.user.id, { roomId, snapshot: payload.snapshot });
         }
+      }
+      if (type === 'MP_MATCH_END') {
+        roomSnapshots.delete(roomId);
       }
       if (type === 'MP_SYNC_REQUEST') {
         socket.join(`room:${roomId}`);
