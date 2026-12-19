@@ -2870,13 +2870,57 @@ function respondDrawOffer(accepted) {
   syncHud();
 }
 
+function cleanupFactionRemnants(factionId) {
+  if (!state || !factionId) return;
+  // 1. Dỡ bỏ toàn bộ Doanh trại tạm (không thể tự tồn tại khi mất sạch thành chính thức)
+  const tempCamps = state.nodes.filter((n) => n.ownerId === factionId && n.tier === 'DOANH_TRAI_TAM');
+  for (const camp of tempCamps) {
+    dismantleTempCamp(camp, false);
+  }
+  // 2. Xóa xe vận lương, đạo quân chết/0 lính/đang rút về thành không còn tồn tại
+  for (let i = state.convoys.length - 1; i >= 0; i -= 1) {
+    const c = state.convoys[i];
+    if (!c || c.ownerId !== factionId) continue;
+    const targetMissing = !state.nodeByCode[c.toCode];
+    if (c.isSupplyWagon || c._dead || c.troops <= 0 || c.returning || targetMissing) {
+      const f = state.factionById[factionId];
+      if (f && c.general) killGeneralInBattle(f, c.general, c.x, c.y, t('cb.r.clash'));
+      state.convoys.splice(i, 1);
+    }
+  }
+  // 3. Xóa sạch đạo mai phục, pháo mai phục, chướng ngại vật và đường đang xây của phe mất thành
+  if (Array.isArray(state.ambushes) && state.ambushes.length) {
+    state.ambushes = state.ambushes.filter((a) => a.ownerId !== factionId);
+  }
+  if (Array.isArray(state.ambushCannons) && state.ambushCannons.length) {
+    state.ambushCannons = state.ambushCannons.filter((ac) => ac.ownerId !== factionId);
+  }
+  if (Array.isArray(state.barricades) && state.barricades.length) {
+    state.barricades = state.barricades.filter((b) => b.ownerId !== factionId);
+  }
+  if (Array.isArray(state.roadProjects) && state.roadProjects.length) {
+    state.roadProjects = state.roadProjects.filter((rp) => rp.ownerId !== factionId);
+  }
+}
+
 function checkVictory() {
-  if (matchEnded.value) return;
+  if (matchEnded.value || !state || isOnlineGuest.value) return;
   const aliveFactions = state.factions.filter((f) => {
-    if (f.surrendered) return false;
-    const hasNode = state.nodes.some((n) => n.ownerId === f.id);
-    const hasConvoy = state.convoys.some((c) => c.ownerId === f.id && !c.isSupplyWagon && !c._dead && c.troops > 0);
-    if (!hasNode && !hasConvoy) f.eliminated = true;
+    if (f.surrendered) {
+      f.eliminated = true;
+      cleanupFactionRemnants(f.id);
+      return false;
+    }
+    const hasOfficialNode = state.nodes.some((n) => n.ownerId === f.id && n.tier !== 'DOANH_TRAI_TAM');
+    if (!hasOfficialNode) {
+      cleanupFactionRemnants(f.id);
+    }
+    const hasValidCombatConvoy = state.convoys.some(
+      (c) => c.ownerId === f.id && !c.isSupplyWagon && !c._dead && !c.returning && c.troops > 0 && Boolean(state.nodeByCode[c.toCode]),
+    );
+    if (!hasOfficialNode && !hasValidCombatConvoy) {
+      f.eliminated = true;
+    }
     return !f.eliminated;
   });
 
@@ -3920,6 +3964,11 @@ function updateSimulation(dt) {
             nearEnemy.troops = Math.max(0, nearEnemy.troops - 2);
             nearEnemy.hitShake = 0.7;
             nearEnemy.hitFlash = 0.35;
+            if (nearEnemy.troops <= 0) {
+              const neF = nearEnemy.isBandit ? null : state.factionById[nearEnemy.ownerId];
+              if (neF && nearEnemy.general) killGeneralInBattle(neF, nearEnemy.general, nearEnemy.x, nearEnemy.y, t('cb.r.arrow'));
+              nearEnemy._dead = true;
+            }
           } else {
             c.skirmishCd = 0.35;
           }
@@ -4156,6 +4205,9 @@ function updateSimulation(dt) {
 
       refreshStationedIcons();
       state.convoys.splice(i, 1);
+      if (!res.captured && !c.isBandit) {
+        checkVictory();
+      }
       continue;
     }
 
@@ -4199,6 +4251,7 @@ function updateSimulation(dt) {
           if (c.troops <= 0) {
             if (cOwnerF && c.general) killGeneralInBattle(cOwnerF, c.general, c.x, c.y, t('cb.r.starve'));
             state.convoys.splice(i, 1);
+            checkVictory();
             continue;
           }
         }
@@ -4355,6 +4408,7 @@ function updateSimulation(dt) {
                 const cvF = cv.isBandit ? null : state.factionById[cv.ownerId];
                 if (cvF && cv.general) killGeneralInBattle(cvF, cv.general, cv.x, cv.y, t('cb.r.turret'));
                 state.convoys.splice(k, 1);
+                checkVictory();
               } else {
                 cv.units = normalizeUnitMix(cv.units, cv.troops);
               }
@@ -4382,6 +4436,7 @@ function updateSimulation(dt) {
               const idx = state.convoys.indexOf(hitConvoy);
               if (idx >= 0) state.convoys.splice(idx, 1);
               spawnFloat(hitConvoy.x, hitConvoy.y - 16, t('cb.fl.shotDown'), '#ffe08a');
+              checkVictory();
             } else {
               hitConvoy.units = normalizeUnitMix(hitConvoy.units, hitConvoy.troops);
             }
@@ -4439,6 +4494,7 @@ function updateSimulation(dt) {
   const hudInterval = isMobileDevice.value ? 0.75 : 0.55;
   if (hudAccum >= hudInterval) {
     hudAccum = 0;
+    checkVictory();
     syncHud();
   }
   autoSupplyAccum += dt;

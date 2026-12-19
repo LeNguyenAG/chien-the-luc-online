@@ -13,6 +13,7 @@ import {
 import {
   attachMatchmakingIO,
   finalizeRankedMatch,
+  getActiveMatchForUser,
   getActiveMatchSnapshotByRoom,
   getQueueStatus,
   getUserRankSnapshot,
@@ -26,6 +27,8 @@ import {
 import { getRankTier } from '../../../src/data/rank.data.js';
 
 const roomSnapshots = new Map();
+const disconnectGraceTimers = new Map(); // userId -> timeout handle
+const DISCONNECT_FORFEIT_MS = 90000; // 90s chờ kết nối lại trước khi xử thua bỏ trận Online/Rank
 const pendingInvites = new Map(); // inviteId -> invite object (tự hết hạn sau 60s)
 const INVITE_TTL_MS = 60000;
 
@@ -83,6 +86,12 @@ export function setupSocket(io) {
     const userChannel = `user:${uid}`;
     socket.join(userChannel);
 
+    // Hủy đếm ngược xử thua bỏ trận nếu người chơi kết nối lại kịp thời
+    if (disconnectGraceTimers.has(uid)) {
+      clearTimeout(disconnectGraceTimers.get(uid));
+      disconnectGraceTimers.delete(uid);
+    }
+
     pool.query('UPDATE users SET is_online = 1, last_seen = NOW(3) WHERE id = ?', [uid]).catch(() => {});
     notifyFriendsPresence(io, uid, true);
     socket.emit('auth:ready', { user: socket.user });
@@ -95,6 +104,32 @@ export function setupSocket(io) {
       if (!remaining || remaining.size === 0) {
         pool.query('UPDATE users SET is_online = 0, last_seen = NOW(3) WHERE id = ?', [discUid]).catch(() => {});
         notifyFriendsPresence(io, discUid, false);
+
+        // Nếu đang ở trong trận Online/Rank: bắt đầu đếm ngược 90s; quá hạn không vào lại thì xử đầu hàng để trận kết thúc & tính điểm Rank
+        getActiveMatchForUser(discUid).then((sess) => {
+          if (!sess || !sess.roomId || !roomSnapshots.has(sess.roomId)) return;
+          const myPlayer = (sess.room?.players || []).find((p) => p.userId === discUid);
+          const myFactionId = sess.matched?.myFactionId
+            || (myPlayer ? `F${Number(myPlayer.slotIndex) + 1}` : null);
+          if (!myFactionId) return;
+          if (disconnectGraceTimers.has(discUid)) clearTimeout(disconnectGraceTimers.get(discUid));
+          const timer = setTimeout(() => {
+            disconnectGraceTimers.delete(discUid);
+            const stillOnline = io.sockets.adapter.rooms.get(`user:${discUid}`);
+            if (stillOnline && stillOnline.size > 0) return;
+            if (!roomSnapshots.has(sess.roomId)) return;
+            io.to(`room:${sess.roomId}`).emit('mp:packet', {
+              type: 'MP_CONQUEST_CMD',
+              payload: {
+                roomId: sess.roomId,
+                cmd: 'SURRENDER',
+                factionId: myFactionId,
+                reason: 'DISCONNECT_TIMEOUT',
+              },
+            });
+          }, DISCONNECT_FORFEIT_MS);
+          disconnectGraceTimers.set(discUid, timer);
+        }).catch(() => {});
       }
     });
 
