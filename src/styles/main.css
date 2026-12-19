@@ -661,3 +661,16 @@ h3 { font-family: Inter, "Segoe UI", "Times New Roman", system-ui, sans-serif; l
   button, a, select, input { touch-action: manipulation; }
   .button, .icon-button, .nav-btn { min-height: 42px; min-width: 42px; }
 }
+
+/* Block mobile long-press browser menu (Lookup/Translate/Copy) outside text inputs */
+html, body, #app, #app * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+input, textarea, [contenteditable="true"] {
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}

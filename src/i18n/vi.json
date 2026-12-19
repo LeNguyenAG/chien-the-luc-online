@@ -11,7 +11,8 @@
     "rotateTitle": "Vui lòng xoay ngang điện thoại",
     "rotateDesc": "Thao Lược Đài được thiết kế cho màn hình ngang để điều quân và quan sát toàn bộ chiến trường rõ ràng nhất.",
     "tryFullscreen": "Mở Toàn Màn Hình & Xoay Ngang",
-    "fullscreenBtn": "Toàn màn hình"
+    "fullscreenBtn": "Toàn màn hình",
+    "iosFsHint": "Mẹo iPhone: Bấm Chia sẻ (Share) → \"Thêm vào Màn hình chính\" để chơi toàn màn hình không thanh Safari."
   },
   "common": {
     "lobby": "Sảnh",
@@ -2246,6 +2247,8 @@
       "noRoad": "⚠ Không có tuyến quan đạo phe ta/đồng minh nối tới thành này — hãy mở đường mới hoặc chiếm thành trung gian!",
       "noTroops": "⚠ Thành này không còn quân để xuất trận!",
       "noCitySupply": "⚠ Bạn chưa có thành hoặc kho lúa để vận lương!",
+      "noSupplyTarget": "⚠ Không có thành đồng minh nối đường với {c} để vận lương!",
+      "supplyTapTarget": "🐴 Hãy bấm trực tiếp vào thành đồng minh đang phát sáng để nhận lương!",
       "minGrain": "⚠ Cần ít nhất {n} lúa để xuất xe vận lương!",
       "noAllyRoad": "⚠ Không có quan đạo đồng minh nối tới thành đích!",
       "sentWagon": "🐴 Đã xuất xe chở {n} lúa từ {a} → {b}!",
@@ -2362,6 +2365,8 @@
       "maxSustain": "Ước tính nuôi tối đa:",
       "maxMarch": "Đủ xuất 1 đợt:",
       "sendWagon": "🐴 Vận lương bằng xe ngựa",
+      "supplyPickPrompt": "Chọn thành đích nhận lương từ {c} trên bản đồ",
+      "supplyPickCancel": "Hủy",
       "fogDesc": "🌫️ Đang trong Sương Mù Chiến Tranh — cử quân lại gần, đặt Mai Phục kề cạnh, hoặc chờ Thám Báo khi địch áp đảo ≥1.5× để biết quân số!",
       "recovering": "🩺 Dưỡng thương",
       "enemyLbl": "Địch:",
@@ -2378,6 +2383,8 @@
       "changeKeys": "Đổi nút / Chọn Chuột",
       "reconnecting": "Đang kết nối lại máy chủ...",
       "reconnectingAttempt": "Đang kết nối lại (lần {n})...",
+      "hideWeatherBar": "Ẩn thanh Thời tiết / Lương",
+      "showWeatherBar": "Hiện thanh Thời tiết / Lương",
       "mobTip": "📱 Điện thoại: Chạm thành phe mình → chạm thành đích để xuất quân (hoặc kéo thả). Chụm 2 ngón phóng to, kéo nền trống để di chuyển bản đồ!"
     },
     "d": {

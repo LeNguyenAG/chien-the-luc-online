@@ -1,0 +1,25 @@
+{
+  "name": "Thao Lược Đài — Tactician's Spire",
+  "short_name": "Thao Lược Đài",
+  "description": "Đại sa bàn chiến thuật Tam Quốc trực tuyến",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#14110d",
+  "theme_color": "#14110d",
+  "icons": [
+    {
+      "src": "/assets/Thaoluocdai.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/Thaoluocdai.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

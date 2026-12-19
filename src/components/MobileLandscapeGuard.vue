@@ -7,6 +7,9 @@ const isMobileDevice = ref(false);
 const isPortrait = ref(false);
 const canFullscreen = ref(false);
 const isFullscreen = ref(false);
+const isIosSafari = ref(false);
+const isStandalone = ref(false);
+const showIosFsHint = ref(false);
 const fsPillDismissed = ref(false);
 
 function detectState() {
@@ -22,9 +25,20 @@ function detectState() {
     || document.documentElement?.webkitRequestFullscreen,
   );
   isFullscreen.value = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  const ua = navigator.userAgent || '';
+  isIosSafari.value = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+  isStandalone.value = Boolean(
+    window.matchMedia?.('(display-mode: standalone)')?.matches
+    || window.matchMedia?.('(display-mode: fullscreen)')?.matches
+    || window.navigator?.standalone,
+  );
 }
 
 async function enterFullscreen() {
+  if (isIosSafari.value && !canFullscreen.value && !isStandalone.value) {
+    showIosFsHint.value = !showIosFsHint.value;
+    return;
+  }
   try {
     const el = document.documentElement;
     if (document.fullscreenElement || document.webkitFullscreenElement) {
@@ -37,7 +51,9 @@ async function enterFullscreen() {
     if (screen.orientation?.lock) {
       await screen.orientation.lock('landscape').catch(() => {});
     }
-  } catch { /* ignore unsupported browsers */ }
+  } catch {
+    if (isIosSafari.value && !isStandalone.value) showIosFsHint.value = true;
+  }
 }
 
 onMounted(() => {
@@ -77,23 +93,31 @@ onBeforeUnmount(() => {
     </div>
   </div>
 
-  <!-- Nút nhỏ Toàn màn hình trên Android/trình duyệt hỗ trợ khi đã xoay ngang -->
+  <!-- Nút nhỏ Toàn màn hình thông minh (Android: requestFullscreen / iOS Safari: hướng dẫn Thêm vào Màn hình chính) -->
   <div
-    v-else-if="isMobileDevice && canFullscreen && !isFullscreen && !fsPillDismissed"
-    class="mlg-fs-pill"
+    v-else-if="isMobileDevice && (canFullscreen || (isIosSafari && !isStandalone)) && !isFullscreen && !isStandalone && !fsPillDismissed"
+    class="mlg-fs-wrap"
   >
-    <button type="button" class="mlg-pill-main" @click="enterFullscreen">
-      <Maximize2 :size="15" />
-      <span>{{ t('mobile.fullscreenBtn') }}</span>
-    </button>
-    <button
-      type="button"
-      class="mlg-pill-close"
-      :aria-label="t('common.close')"
-      @click="fsPillDismissed = true"
-    >
-      <X :size="14" />
-    </button>
+    <div v-if="showIosFsHint" class="mlg-ios-hint" role="status">
+      <span>{{ t('mobile.iosFsHint') }}</span>
+      <button type="button" class="mlg-pill-close" :aria-label="t('common.close')" @click="showIosFsHint = false">
+        <X :size="14" />
+      </button>
+    </div>
+    <div class="mlg-fs-pill">
+      <button type="button" class="mlg-pill-main" @click="enterFullscreen">
+        <Maximize2 :size="15" />
+        <span>{{ t('mobile.fullscreenBtn') }}</span>
+      </button>
+      <button
+        type="button"
+        class="mlg-pill-close"
+        :aria-label="t('common.close')"
+        @click="fsPillDismissed = true; showIosFsHint = false"
+      >
+        <X :size="14" />
+      </button>
+    </div>
   </div>
 </template>
 
@@ -168,17 +192,38 @@ onBeforeUnmount(() => {
   padding: 0 18px;
 }
 
-.mlg-fs-pill {
+.mlg-fs-wrap {
   position: fixed;
   right: max(12px, env(safe-area-inset-right));
   bottom: max(12px, env(safe-area-inset-bottom));
   z-index: 150000;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.mlg-ios-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(86dvw, 440px);
+  padding: 6px 10px 6px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  background: rgba(18, 14, 9, 0.94);
+  color: #fef3c7;
+  font-size: 11.5px;
+  line-height: 1.35;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.mlg-fs-pill {
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
   border: 1px solid rgba(250, 204, 21, 0.45);
-  background: rgba(18, 14, 9, 0.88);
-  backdrop-filter: blur(6px);
+  background: rgba(18, 14, 9, 0.9);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   overflow: hidden;
 }

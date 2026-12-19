@@ -11,7 +11,8 @@
     "rotateTitle": "Please Rotate Your Device",
     "rotateDesc": "Tactician's Spire is designed for landscape mode so you can command armies and view the full battlefield clearly.",
     "tryFullscreen": "Enter Fullscreen & Landscape",
-    "fullscreenBtn": "Fullscreen"
+    "fullscreenBtn": "Fullscreen",
+    "iosFsHint": "iPhone tip: Tap Share → \"Add to Home Screen\" for true fullscreen without Safari bars."
   },
   "common": {
     "lobby": "Lobby",
@@ -2246,6 +2247,8 @@
       "noRoad": "⚠ No allied road connects to this city — build a new road or capture a city in between!",
       "noTroops": "⚠ No troops left in this city to march!",
       "noCitySupply": "⚠ You have no city or granary to send grain from!",
+      "noSupplyTarget": "⚠ No connected allied city from {c} to receive grain!",
+      "supplyTapTarget": "🐴 Tap directly on a glowing allied city on the map to deliver grain!",
       "minGrain": "⚠ Need at least {n} grain to send a supply wagon!",
       "noAllyRoad": "⚠ No allied road to the destination city!",
       "sentWagon": "🐴 Sent wagon carrying {n} grain from {a} → {b}!",
@@ -2362,6 +2365,8 @@
       "maxSustain": "Est. max sustained:",
       "maxMarch": "1 march wave:",
       "sendWagon": "🐴 Send Supply Wagon",
+      "supplyPickPrompt": "Tap a glowing allied city on the map to supply from {c}",
+      "supplyPickCancel": "Cancel",
       "fogDesc": "🌫️ Shrouded in Fog of War — move troops closer, place an Ambush nearby, or wait for Scout Intel when foes outnumber you ≥1.5×!",
       "recovering": "🩺 Recovering",
       "enemyLbl": "Enemy:",
@@ -2378,6 +2383,8 @@
       "changeKeys": "Change Keys / Mouse",
       "reconnecting": "Reconnecting to server...",
       "reconnectingAttempt": "Reconnecting (attempt {n})...",
+      "hideWeatherBar": "Hide Weather / Grain bar",
+      "showWeatherBar": "Show Weather / Grain bar",
       "mobTip": "📱 Mobile: Tap your city → tap target to march (or drag-drop). Pinch to zoom, drag empty ground to pan!"
     },
     "d": {

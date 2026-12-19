@@ -106,6 +106,7 @@ import {
   tickGeneralHealing,
 } from '../data/conquestEngine.js';
 import {
+  clearConquestRendererCaches,
   drawAmbushPlacementTargets,
   drawAmbushSquad,
   drawAncientCannon,
@@ -221,9 +222,11 @@ const mobileRatioIdx = ref(1);
 const showTouchDock = ref(typeof window !== 'undefined' && (window.innerWidth <= 960 || 'ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0));
 const showFactionsDrawer = ref(false);
 const hideFloatingChrome = ref(false);
+const weatherBarHidden = ref(false);
 const inspectedCityCode = ref(null);
 const inspectedCannonId = ref(null); // Chạm vào ụ Pháo Mai Phục dọc đường để soi tốc độ bắn (phát/s), tầm & sát thương!
 const ambushPlaceMode = ref(false); // Khi bật: chạm lên đường hoặc thành kề để cử quân đi Mai Phục!
+const supplyTargetMode = ref(null); // Khi bật: chạm trực tiếp lên thành đồng minh phát sáng trên bản đồ để vận lương!
 const selectedAmbushId = ref(null);
 const cmdFeedback = ref('');
 let cmdFeedbackTimer = null;
@@ -367,17 +370,28 @@ function refreshStationedIcons() {
   }
 }
 
+function releaseCanvas(c) {
+  if (!c) return;
+  try {
+    c.width = 0;
+    c.height = 0;
+  } catch {
+    // ignore
+  }
+}
+
 function computeOptimalCanvasMetrics() {
   const mobile = isMobileDevice.value;
-  const dpr = Math.min(window.devicePixelRatio || 1, mobile ? 1.85 : 2.0);
+  // Giới hạn DPR tối đa 1.5 trên Mobile để tránh tràn VRAM GPU trên màn hình Retina 3x gây đen màn hình!
+  const dpr = Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2.0);
   const cssW = canvasRef.value?.clientWidth || window.innerWidth || 1440;
   const cssH = canvasRef.value?.clientHeight || window.innerHeight || 900;
   // Đồng bộ tỉ lệ chuẩn 5400:3040 theo đúng khung hiển thị thực tế (object-fit: contain) trên cả màn dọc điện thoại lẫn màn rộng PC!
   const fittedCssW = Math.min(cssW, cssH * (W / H));
-  const maxW = mobile ? 1920 : 2560;
-  const minW = mobile ? 1080 : 1440;
+  const maxW = mobile ? 1440 : 2560;
+  const minW = mobile ? 900 : 1440;
   const targetW = Math.min(maxW, Math.max(minW, Math.round(fittedCssW * dpr)));
-  const nextScale = Math.min(mobile ? 0.36 : 0.48, Math.max(mobile ? 0.22 : 0.28, Math.round((targetW / W) * 100) / 100));
+  const nextScale = Math.min(mobile ? 0.27 : 0.48, Math.max(mobile ? 0.18 : 0.28, Math.round((targetW / W) * 100) / 100));
   return {
     nextScale,
     nextW: Math.round(W * nextScale),
@@ -385,11 +399,11 @@ function computeOptimalCanvasMetrics() {
   };
 }
 
-function syncCanvasDpr(rebuildBg = false) {
+function syncCanvasDpr(rebuildBg = false, forceRebuild = false) {
   const canvas = canvasRef.value;
   if (!canvas) return false;
   const { nextScale, nextW, nextH } = computeOptimalCanvasMetrics();
-  if (cachedCtx && canvas.width === nextW && canvas.height === nextH && Math.abs(pixelScale - nextScale) < 0.001) {
+  if (!forceRebuild && cachedCtx && canvas.width === nextW && canvas.height === nextH && Math.abs(pixelScale - nextScale) < 0.001) {
     return false;
   }
   pixelScale = nextScale;
@@ -397,16 +411,20 @@ function syncCanvasDpr(rebuildBg = false) {
   bufH = nextH;
   canvas.width = bufW;
   canvas.height = bufH;
-  cachedCtx = canvas.getContext('2d', { alpha: false, desynchronized: true }) || canvas.getContext('2d', { alpha: false });
+  // Trên Mobile KHÔNG dùng desynchronized: true (gây lỗi đen màn hình trên iOS Safari / Android Chrome khi resize hoặc có HUD phủ lên!)
+  const ctxOpts = isMobileDevice.value ? { alpha: false } : { alpha: false, desynchronized: true };
+  cachedCtx = canvas.getContext('2d', ctxOpts) || canvas.getContext('2d', { alpha: false });
   if (cachedCtx) {
     cachedCtx.imageSmoothingEnabled = true;
-    cachedCtx.imageSmoothingQuality = isMobileDevice.value ? 'medium' : 'high';
+    cachedCtx.imageSmoothingQuality = isMobileDevice.value ? 'low' : 'high';
   }
+  releaseCanvas(staticSceneCanvas);
   staticSceneCanvas = null;
   staticSceneKey = '';
   renderDirty = true;
 
   if (rebuildBg && state) {
+    releaseCanvas(bgCanvas);
     bgCanvas = renderLivingBiomeBackground({
       width: W,
       height: H,
@@ -421,6 +439,41 @@ function syncCanvasDpr(rebuildBg = false) {
     paintOfficialAtlasOntoBg(state.geoProjection, state.terrainFeatures);
   }
   return true;
+}
+
+function recoverCanvasSurface() {
+  if (isUnmounted) return;
+  clearConquestRendererCaches();
+  syncCanvasDpr(true, true);
+  renderDirty = true;
+  if (state && cachedCtx) {
+    try {
+      render();
+      renderDirty = false;
+    } catch {
+      // Sẽ vẽ lại ở frame kế tiếp
+    }
+  }
+}
+
+function handleCanvasContextLost(e) {
+  e?.preventDefault?.();
+  cachedCtx = null;
+  releaseCanvas(staticSceneCanvas);
+  staticSceneCanvas = null;
+  staticSceneKey = '';
+  clearConquestRendererCaches();
+}
+
+function handleCanvasContextRestored() {
+  recoverCanvasSurface();
+}
+
+function handlePageShow(e) {
+  if (e?.persisted) {
+    recoverCanvasSurface();
+    scheduleNextFrame();
+  }
 }
 
 function scheduleDprSync() {
@@ -690,6 +743,7 @@ function paintOfficialAtlasOntoBg(geoProjection, terrainFeatures) {
           if (b > r + 7 && b >= 76 && g >= r + 2) mask[i] = 1;
         }
         terrainFeatures.waterMask = { cols, rows, W, H, data: mask };
+        releaseCanvas(sampleC);
       } catch {
         // Fallback sang đa giác biển isAtlasGeoPointInSea nếu trình duyệt hạn chế getImageData
       }
@@ -748,9 +802,9 @@ function addScreenShake() {
 
 function spawnParticles(x, y, color, count = 12, speedScale = 1, debris = false) {
   if (avgFrameMs > 26) return;
-  const maxP = isMobileDevice.value ? 36 : 70;
+  const maxP = isMobileDevice.value ? 20 : 70;
   if (state.particles.length > maxP) return;
-  const effCount = isMobileDevice.value ? Math.max(2, Math.ceil(count * 0.45)) : Math.max(3, Math.ceil(count * 0.68));
+  const effCount = isMobileDevice.value ? Math.max(1, Math.ceil(count * 0.3)) : Math.max(3, Math.ceil(count * 0.68));
   const allow = Math.min(effCount, maxP + 4 - state.particles.length);
   for (let i = 0; i < allow; i += 1) {
     const a = Math.random() * Math.PI * 2;
@@ -773,9 +827,9 @@ function spawnParticles(x, y, color, count = 12, speedScale = 1, debris = false)
 
 function spawnSmoke(x, y, count = 4, dark = false) {
   if (avgFrameMs > 25) return;
-  const maxP = isMobileDevice.value ? 36 : 70;
+  const maxP = isMobileDevice.value ? 20 : 70;
   if (state.particles.length > maxP) return;
-  const effCount = Math.min(isMobileDevice.value ? 2 : 3, count);
+  const effCount = Math.min(isMobileDevice.value ? 1 : 3, count);
   for (let i = 0; i < effCount; i += 1) {
     state.particles.push({
       x: x + (Math.random() - 0.5) * 28, y: y + (Math.random() - 0.5) * 20,
@@ -798,11 +852,13 @@ function playSyncSfx(type) {
 }
 
 function spawnExplosion(x, y, maxR = 64, color = '#ff7b24', leaveScorch = true, fromNet = false) {
-  if (state.explosions.length > 12) state.explosions.shift();
+  const maxEx = isMobileDevice.value ? 7 : 12;
+  if (state.explosions.length > maxEx) state.explosions.shift();
   state.explosions.push({ x, y, r: 10, maxR, color, life: 0.36, maxLife: 0.36 });
   spawnRing(x, y, '#ffd87a', maxR * 1.28);
   if (leaveScorch) {
-    if (state.scorchMarks.length > 18) state.scorchMarks.shift();
+    const maxScorch = isMobileDevice.value ? 10 : 18;
+    if (state.scorchMarks.length > maxScorch) state.scorchMarks.shift();
     state.scorchMarks.push({ x, y, r: maxR * 0.55, life: 16, maxLife: 16, seed: Math.random() * 6.28 });
   }
   if (!fromNet) queueNetFx({ k: 'ex', x: Math.round(x), y: Math.round(y), r: Math.round(maxR), c: color });
@@ -831,12 +887,14 @@ function spawnMuzzleFlash(x, y, angle, fromNet = false) {
 }
 
 function spawnRing(x, y, color, maxR = 72) {
-  if (state.rings.length > 24) state.rings.shift();
+  const maxRings = isMobileDevice.value ? 14 : 24;
+  if (state.rings.length > maxRings) state.rings.shift();
   state.rings.push({ x, y, r: 14, maxR, color, life: 0.42, maxLife: 0.42 });
 }
 
 function spawnVolley(x1, y1, x2, y2, color = '#ffcf70', count = 3) {
-  if (state.projectiles.length > 36) return;
+  const maxProj = isMobileDevice.value ? 20 : 36;
+  if (state.projectiles.length > maxProj) return;
   for (let i = 0; i < count; i += 1) {
     const jx = (Math.random() - 0.5) * 22;
     const jy = (Math.random() - 0.5) * 22;
@@ -1042,8 +1100,56 @@ function closeDeployModal() {
   }
 }
 
+function cancelSupplyTargetMode() {
+  supplyTargetMode.value = null;
+}
+
+function startSupplyTargetMode(fromCode = null) {
+  if (!state || matchEnded.value || isObserver.value) return false;
+  const fid = primaryMobileFid.value || 'F1';
+  const cur = state.cursors?.[fid];
+  let src = fromCode ? state.nodeByCode[fromCode] : null;
+  if (!src || src.ownerId !== fid) {
+    const focusCode = cur?.sourceCode || cur?.focusCode;
+    if (focusCode && state.nodeByCode[focusCode]?.ownerId === fid) src = state.nodeByCode[focusCode];
+  }
+  if (!src) {
+    src = state.nodes.find((n) => n.ownerId === fid && n.tier === 'KHO_LUONG') || state.nodes.find((n) => n.ownerId === fid);
+  }
+  if (!src) {
+    showCmdToast(t('cb.t.noCitySupply'));
+    return false;
+  }
+
+  const targetCodes = new Set();
+  for (const n of state.nodes) {
+    if (n.code === src.code || !n.ownerId || !isAllyOwner(n.ownerId, fid)) continue;
+    const route = findAlliedRoadPath(src.code, n.code, fid, state.nodeByCode, state.adjacency, isAllyOwner);
+    if (route && route.length >= 2) targetCodes.add(n.code);
+  }
+  if (targetCodes.size === 0) {
+    showCmdToast(t('cb.t.noSupplyTarget', { c: src.short }));
+    return false;
+  }
+
+  ambushPlaceMode.value = false;
+  inspectedCityCode.value = null;
+  inspectedCannonId.value = null;
+  selectedAmbushId.value = null;
+  supplyTargetMode.value = {
+    factionId: fid,
+    fromCode: src.code,
+    fromName: src.name,
+    fromShort: src.short,
+    targetCodes,
+  };
+  syncHud();
+  return true;
+}
+
 function openSupplyModal(fromCode = null, initialTargetCode = '') {
   if (!state || matchEnded.value || isObserver.value) return false;
+  supplyTargetMode.value = null;
   const fid = primaryMobileFid.value || 'F1';
   const cur = state.cursors?.[fid];
   let src = fromCode ? state.nodeByCode[fromCode] : null;
@@ -4979,6 +5085,7 @@ function ensureStaticSceneCache() {
   if (staticSceneCanvas && staticSceneKey === key) return;
 
   if (!staticSceneCanvas || staticSceneCanvas.width !== bufW || staticSceneCanvas.height !== bufH) {
+    releaseCanvas(staticSceneCanvas);
     staticSceneCanvas = document.createElement('canvas');
     staticSceneCanvas.width = bufW;
     staticSceneCanvas.height = bufH;
@@ -5238,6 +5345,62 @@ function render() {
     });
   }
 
+  // 7b. Highlight thành xuất phát & các thành đồng minh hợp lệ khi đang ở chế độ Chọn Thành Đích Vận Lương!
+  if (supplyTargetMode.value) {
+    const sm = supplyTargetMode.value;
+    const srcNode = state.nodeByCode[sm.fromCode];
+    const pulse = 0.5 + 0.5 * Math.sin((state.elapsed || 0) * 6.5);
+    ctx.save();
+    if (srcNode && srcNode.ownerId === sm.factionId) {
+      const sr = (CITY_TIER_RULES[srcNode.tier]?.radius || 62) + 26;
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 7;
+      ctx.setLineDash([16, 10]);
+      ctx.beginPath();
+      ctx.arc(srcNode.x, srcNode.y, sr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    for (const tc of sm.targetCodes) {
+      const tn = state.nodeByCode[tc];
+      if (!tn || !tn.ownerId || !isAllyOwner(tn.ownerId, sm.factionId)) continue;
+      const baseR = CITY_TIER_RULES[tn.tier]?.radius || 62;
+      const ringR = baseR + 24 + pulse * 14;
+      ctx.beginPath();
+      ctx.arc(tn.x, tn.y, ringR + 10, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(74, 222, 128, ${0.14 + pulse * 0.14})`;
+      ctx.fill();
+
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.arc(tn.x, tn.y, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(tn.x, tn.y, baseR + 14, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Huy hiệu 🌾 nổi trên đỉnh thành đích
+      const by = tn.y - baseR - 46;
+      ctx.fillStyle = 'rgba(14, 24, 16, 0.92)';
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(tn.x - 42, by - 22, 84, 40, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = '800 24px "Segoe UI", Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText('🐴🌾', tn.x, by - 1);
+    }
+    ctx.restore();
+  }
+
   // 8. Vòng con trỏ P1 / P2 trượt mượt mà + Hộp hiển thị % QUÂN SỐ XUẤT QUÂN SIÊU TO RÕ, KHÔNG BỊ ĐÈ!
   const drawCursorRing = (cur, color, label) => {
     const n = state.nodeByCode[cur.focusCode];
@@ -5468,7 +5631,9 @@ function render() {
   if (!isMobileDevice.value && avgFrameMs < 22 && state.convoys.length <= 6) {
     drawAmbientLife(ctx, state.ambient, state.elapsed);
   }
-  drawDynamicWeatherOverlay(ctx, W, H, state.weather, state.elapsed, isMobileDevice.value || avgFrameMs > 23);
+  if (!isMobileDevice.value || avgFrameMs <= 26) {
+    drawDynamicWeatherOverlay(ctx, W, H, state.weather, state.elapsed, isMobileDevice.value || avgFrameMs > 23);
+  }
 
   // 12. Thông báo nổi trên bản đồ (chữ lớn rõ ràng trên 5400×3040!)
   for (let i = 0; i < state.floats.length; i += 1) {
@@ -5508,8 +5673,9 @@ function loop(ts) {
   }
   if (!lastFrame) lastFrame = ts;
   const rawMs = ts - lastFrame;
-  // Tự giới hạn nhịp ~60fps trên màn hình 120Hz/144Hz (ProMotion iPhone/màn gaming) để mượt đều và tiết kiệm GPU/pin!
-  if (rawMs < 15.2) {
+  // Giới hạn nhịp khung hình (~48fps trên Mobile, ~60fps trên PC) giúp giảm nhiệt & tránh quá tải GPU trên màn 120Hz/Retina!
+  const minFrameMs = isMobileDevice.value ? 20.0 : 15.2;
+  if (rawMs < minFrameMs) {
     scheduleNextFrame();
     return;
   }
@@ -5537,6 +5703,12 @@ function handleVisibilitySleep() {
   clearHeldKeys();
   if (document.visibilityState === 'visible') {
     lastFrame = performance.now();
+    // Khôi phục bề mặt canvas nếu OS vừa thu hồi GPU khi ẩn tab/chuyển ứng dụng
+    if (isMobileDevice.value || !cachedCtx) {
+      recoverCanvasSurface();
+    } else {
+      renderDirty = true;
+    }
     scheduleNextFrame();
     requestOnlineResync();
   } else {
@@ -5608,6 +5780,10 @@ function findMouseAimPlayer() {
 
 function getCanvasDrawBox() {
   const rect = canvasRef.value.getBoundingClientRect();
+  if (isCompactViewport.value) {
+    // Mobile landscape dùng object-fit: fill tràn viền 100dvw x 100dvh -> không có 2 viền đen trái/phải và tọa độ chạm chuẩn 100%
+    return { rect, drawW: rect.width, drawH: rect.height, offX: 0, offY: 0 };
+  }
   const canvasRatio = W / H;
   const boxRatio = rect.width / Math.max(1, rect.height);
   let drawW = rect.width;
@@ -5836,6 +6012,7 @@ function toggleAmbushMode() {
   if (!fid) return;
   ambushPlaceMode.value = !ambushPlaceMode.value;
   if (ambushPlaceMode.value) {
+    supplyTargetMode.value = null;
     showCmdToast(t('cb.t.ambHint'));
   }
 }
@@ -6001,6 +6178,23 @@ function onPointerDown(e) {
     }
     const cur = fid ? state.cursors[fid] : null;
     if (cur) {
+      // 0. Đang bật chế độ CHỌN THÀNH ĐÍCH VẬN LƯƠNG -> bấm trực tiếp vào thành đồng minh phát sáng trên bản đồ!
+      if (supplyTargetMode.value) {
+        const sm = supplyTargetMode.value;
+        if (hit && sm.targetCodes.has(hit.code) && hit.ownerId && isAllyOwner(hit.ownerId, sm.factionId)) {
+          const srcCode = sm.fromCode;
+          supplyTargetMode.value = null;
+          openSupplyModal(srcCode, hit.code);
+          return;
+        }
+        if (hit && hit.code === sm.fromCode) {
+          supplyTargetMode.value = null;
+          return;
+        }
+        showCmdToast(t('cb.t.supplyTapTarget'));
+        return;
+      }
+
       // 1. Đang bật chế độ ĐẶT MAI PHỤC -> ưu tiên chạm đúng các DẤU ✕ (hoặc bất kỳ điểm nào dọc quan đạo quanh thành)!
       if (ambushPlaceMode.value) {
         const spots = getActiveAmbushSpots();
@@ -6373,9 +6567,13 @@ onMounted(() => {
   }
   window.addEventListener('beforeunload', flushSnapshotBeforeUnload);
   window.addEventListener('pagehide', flushSnapshotBeforeUnload);
+  window.addEventListener('pageshow', handlePageShow);
   window.addEventListener('online', requestOnlineResync);
   window.addEventListener('resize', scheduleDprSync, { passive: true });
   window.addEventListener('orientationchange', scheduleDprSync, { passive: true });
+  canvasRef.value?.addEventListener('contextlost', handleCanvasContextLost);
+  canvasRef.value?.addEventListener('contextrestored', handleCanvasContextRestored);
+  canvasRef.value?.addEventListener('webglcontextlost', handleCanvasContextLost);
   window.addEventListener('keydown', onKeyDown, { capture: true, passive: false });
   window.addEventListener('keyup', onKeyUp, { capture: true });
   window.addEventListener('mouseup', blockBrowserSideButtons, { capture: true, passive: false });
@@ -6402,9 +6600,13 @@ onBeforeUnmount(() => {
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   window.removeEventListener('beforeunload', flushSnapshotBeforeUnload);
   window.removeEventListener('pagehide', flushSnapshotBeforeUnload);
+  window.removeEventListener('pageshow', handlePageShow);
   window.removeEventListener('online', requestOnlineResync);
   window.removeEventListener('resize', scheduleDprSync);
   window.removeEventListener('orientationchange', scheduleDprSync);
+  canvasRef.value?.removeEventListener('contextlost', handleCanvasContextLost);
+  canvasRef.value?.removeEventListener('contextrestored', handleCanvasContextRestored);
+  canvasRef.value?.removeEventListener('webglcontextlost', handleCanvasContextLost);
   window.removeEventListener('keydown', onKeyDown, { capture: true });
   window.removeEventListener('keyup', onKeyUp, { capture: true });
   window.removeEventListener('mouseup', blockBrowserSideButtons, { capture: true });
@@ -6413,16 +6615,20 @@ onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', onFullscreenChange);
   document.removeEventListener('visibilitychange', handleVisibilitySleep);
   clearHeldKeys();
+  releaseCanvas(bgCanvas);
+  releaseCanvas(staticSceneCanvas);
+  releaseCanvas(canvasRef.value);
   bgCanvas = null;
   staticSceneCanvas = null;
   staticSceneKey = '';
   cachedCtx = null;
+  clearConquestRendererCaches();
 });
 </script>
 
 <template>
   <Teleport to="body">
-  <section ref="shellRef" class="conquest-fullscreen" :class="{ 'pseudo-fs': isPseudoFullscreen, 'immersive-full': isFullMap, 'mobile-compact': isCompactViewport }" role="dialog" aria-modal="true">
+  <section ref="shellRef" class="conquest-fullscreen" :class="{ 'pseudo-fs': isPseudoFullscreen, 'immersive-full': isFullMap, 'mobile-compact': isCompactViewport }" role="dialog" aria-modal="true" @contextmenu.prevent>
     <!-- LỚP PHỦ TRONG SUỐT ĐỂ BẤM RA NGOÀI TỰ ĐÓNG POPOVER HUD -->
     <div v-if="activeHudPopover" class="hud-pop-backdrop" @click="activeHudPopover = null" />
 
@@ -6605,23 +6811,38 @@ onBeforeUnmount(() => {
 
       <!-- HUY HIỆU THỜI TIẾT GÓC TRÊN TRÁI (CHỈ HIỆN KHI FULL MAP HOẶC ĐÃ THU GỌN THANH HUD) -->
       <div v-if="(isFullMap || hudCollapsed) && (hud.calendar || hud.weather) && !hideFloatingChrome" class="weather-anchor">
+        <div v-if="!weatherBarHidden" class="weather-row">
+          <button
+            type="button"
+            class="weather-badge clickable"
+            :style="{ '--wc': hud.weather?.color || '#ffe699' }"
+            :title="`${hud.calendar?.season?.summary || ''} · ${hud.weather?.summary || ''} (${t('cb.u.clickDetail')})`"
+            @click="toggleHudPopover('weather')"
+          >
+            <span v-if="hud.calendar" class="cal-tag" :style="{ color: hud.calendar.season.color }">📅 {{ hud.calendar.shortLabel }}</span>
+            <span v-if="hud.weather" class="w-sep">·</span>
+            <span v-if="hud.weather">{{ hud.weather.icon }} <b>{{ hud.weather.name }}</b></span>
+            <small v-if="hud.weather">{{ hud.weatherRemaining }}s</small>
+            <small v-if="hud.isMaritimeMap" class="sea-tag">{{ t('cb.u.seaTag') }}</small>
+            <span v-if="isFullMap && myMobileFactionHud && !isObserver" class="w-grain" :style="{ color: myMobileFactionHud.grainColor }" :title="myMobileFactionHud.grainTitle">
+              · 🌾<b>{{ myMobileFactionHud.grain }}</b><small v-if="myMobileFactionHud.grainNet">({{ myMobileFactionHud.grainNet }})</small>
+            </span>
+            <Info :size="12" class="w-info-ico" />
+          </button>
+          <button
+            type="button"
+            class="weather-toggle-btn"
+            :title="t('cb.u.hideWeatherBar')"
+            @click="weatherBarHidden = true; activeHudPopover = null"
+          >▲</button>
+        </div>
         <button
+          v-else
           type="button"
-          class="weather-badge clickable"
-          :style="{ '--wc': hud.weather?.color || '#ffe699' }"
-          :title="`${hud.calendar?.season?.summary || ''} · ${hud.weather?.summary || ''} (${t('cb.u.clickDetail')})`"
-          @click="toggleHudPopover('weather')"
-        >
-          <span v-if="hud.calendar" class="cal-tag" :style="{ color: hud.calendar.season.color }">📅 {{ hud.calendar.shortLabel }}</span>
-          <span v-if="hud.weather" class="w-sep">·</span>
-          <span v-if="hud.weather">{{ hud.weather.icon }} <b>{{ hud.weather.name }}</b></span>
-          <small v-if="hud.weather">{{ hud.weatherRemaining }}s</small>
-          <small v-if="hud.isMaritimeMap" class="sea-tag">{{ t('cb.u.seaTag') }}</small>
-          <span v-if="isFullMap && myMobileFactionHud && !isObserver" class="w-grain" :style="{ color: myMobileFactionHud.grainColor }" :title="myMobileFactionHud.grainTitle">
-            · 🌾<b>{{ myMobileFactionHud.grain }}</b><small v-if="myMobileFactionHud.grainNet">({{ myMobileFactionHud.grainNet }})</small>
-          </span>
-          <Info :size="13" class="w-info-ico" />
-        </button>
+          class="weather-toggle-btn restore"
+          :title="t('cb.u.showWeatherBar')"
+          @click="weatherBarHidden = false"
+        >{{ hud.weather?.icon || '☀️' }} ▼</button>
 
         <div v-if="activeHudPopover === 'weather' && hud.weather" class="weather-popover" @pointerdown.stop>
           <header>
@@ -6736,6 +6957,11 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <div v-if="supplyTargetMode && !matchEnded" class="supply-pick-banner" @pointerdown.stop>
+        <span>🐴 {{ t('cb.u.supplyPickPrompt', { c: supplyTargetMode.fromShort }) }}</span>
+        <button type="button" class="spb-cancel" @pointerdown.stop.prevent="cancelSupplyTargetMode" @click.stop.prevent>{{ t('cb.u.supplyPickCancel') }}</button>
+      </div>
+
       <div v-if="bannerText" class="stage-banner">{{ bannerText }}</div>
 
       <!-- THẺ SOI THÀNH & ĐỊA HÌNH · LƯƠNG THỰC · TƯỚNG (CHỈ HIỆN KHI ẤN 3 LẦN LIÊN TIẾP VÀO THÀNH, CÓ NÚT ✕ TẮT!) -->
@@ -6779,7 +7005,7 @@ onBeforeUnmount(() => {
               v-if="hud.inspectedNode.isOwnedByViewer && !isObserver"
               type="button"
               class="nic-supply-btn"
-              @pointerdown.stop.prevent="openSupplyModal(hud.inspectedNode.code)"
+              @pointerdown.stop.prevent="startSupplyTargetMode(hud.inspectedNode.code)"
               @click.stop.prevent
             >
               {{ t('cb.u.sendWagon') }}
@@ -6840,7 +7066,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="cmd-dock">
         <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('massRally')" @click.stop.prevent :title="t('cb.d.rallyT')">{{ t('cb.d.rally') }}</button>
-        <button type="button" @pointerdown.stop.prevent="openSupplyModal()" @click.stop.prevent :title="t('cb.d.grainT')">{{ t('cb.d.grain') }}</button>
+        <button type="button" :class="{ active: !!supplyTargetMode }" @pointerdown.stop.prevent="supplyTargetMode ? cancelSupplyTargetMode() : startSupplyTargetMode()" @click.stop.prevent :title="t('cb.d.grainT')">{{ t('cb.d.grain') }}</button>
         <button type="button" :class="{ active: ambushPlaceMode }" @pointerdown.stop.prevent="toggleAmbushMode" @click.stop.prevent :title="t('cb.d.ambT')">{{ t('cb.d.amb') }}</button>
         <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('deployGeneral')" @click.stop.prevent :title="t('cb.d.genT')">{{ t('cb.d.gen') }}</button>
         <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('buildRoad')" @click.stop.prevent :title="t('cb.d.roadT')">{{ t('cb.d.road') }}</button>
@@ -7171,26 +7397,109 @@ kbd{display:inline-block;padding:1px 6px;margin:0 1px;border:1px solid #7d6842;b
   padding: 2px;
 }
 
+.conquest-fullscreen.mobile-compact {
+  position: fixed;
+  inset: 0;
+  width: 100dvw;
+  height: 100dvh;
+  overflow: hidden;
+}
+.conquest-fullscreen.mobile-compact .conquest-canvas {
+  object-fit: fill;
+}
 .conquest-fullscreen.mobile-compact .weather-anchor {
   top: calc(3px + env(safe-area-inset-top));
-  left: calc(4px + env(safe-area-inset-left));
+  left: max(6px, env(safe-area-inset-left));
 }
 .conquest-fullscreen.mobile-compact .weather-badge {
-  padding: 2px 7px;
-  font-size: 0.67rem;
-  gap: 4px;
-  height: 30px;
-  background: rgba(14, 11, 8, 0.7);
-  backdrop-filter: blur(4px);
-  max-width: calc(46dvw - 8px);
+  padding: 1px 6px;
+  font-size: 0.62rem;
+  gap: 3px;
+  height: 24px;
+  background: rgba(14, 11, 8, 0.86);
+  backdrop-filter: none;
+  max-width: calc(44dvw - 28px);
+}
+.weather-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.weather-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid rgba(216, 174, 98, 0.45);
+  background: rgba(16, 12, 8, 0.76);
+  color: #f3d794;
+  font-size: 0.62rem;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  flex-shrink: 0;
+}
+.weather-toggle-btn.restore {
+  padding: 0 8px;
+}
+.supply-pick-banner {
+  position: absolute;
+  top: calc(44px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 48;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(74, 222, 128, 0.7);
+  background: rgba(12, 22, 14, 0.92);
+  color: #dcfce7;
+  font-size: 0.78rem;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+  max-width: 92vw;
+}
+.supply-pick-banner span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.spb-cancel {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(248, 113, 113, 0.65);
+  background: rgba(153, 27, 27, 0.78);
+  color: #fee2e2;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+.conquest-fullscreen.mobile-compact .supply-pick-banner {
+  top: calc(30px + env(safe-area-inset-top));
+  padding: 4px 10px;
+  font-size: 0.68rem;
+  gap: 8px;
+}
+.conquest-fullscreen.mobile-compact .spb-cancel {
+  padding: 2px 8px;
+  font-size: 0.64rem;
 }
 .conquest-fullscreen.mobile-compact .fs-corner-bar {
   top: calc(3px + env(safe-area-inset-top));
-  right: calc(4px + env(safe-area-inset-right));
+  right: max(6px, env(safe-area-inset-right));
   padding: 2px;
   gap: 3px;
-  background: rgba(14, 11, 8, 0.68);
-  backdrop-filter: blur(4px);
+  background: rgba(14, 11, 8, 0.84);
+  backdrop-filter: none;
   max-width: calc(52dvw - 8px);
 }
 .conquest-fullscreen.mobile-compact .fs-chip {
@@ -7206,17 +7515,17 @@ kbd{display:inline-block;padding:1px 6px;margin:0 1px;border:1px solid #7d6842;b
   padding: 0 4px;
 }
 .conquest-fullscreen.mobile-compact .touch-dock-float {
-  left: calc(4px + env(safe-area-inset-left));
-  right: calc(4px + env(safe-area-inset-right));
-  bottom: calc(3px + env(safe-area-inset-bottom));
+  left: max(6px, env(safe-area-inset-left));
+  right: max(6px, env(safe-area-inset-right));
+  bottom: max(3px, env(safe-area-inset-bottom));
   flex-wrap: nowrap;
   justify-content: flex-start;
   overflow-x: auto;
   scrollbar-width: none;
   padding: 3px 5px;
   gap: 4px;
-  background: rgba(14, 11, 8, 0.72);
-  backdrop-filter: blur(4px);
+  background: rgba(14, 11, 8, 0.86);
+  backdrop-filter: none;
 }
 .conquest-fullscreen.mobile-compact .touch-dock-float::-webkit-scrollbar {
   display: none;

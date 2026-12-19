@@ -469,12 +469,110 @@ watch(
   cursor: not-allowed;
 }
 
-@media (max-width: 620px) {
+@media (max-width: 620px) and (min-height: 551px) {
   .sm-econ-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .sm-preview {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-height: 550px) {
+  .supply-backdrop {
+    padding: 6px;
+    backdrop-filter: none;
+    background: rgba(8, 6, 4, 0.84);
+  }
+  .supply-modal {
+    width: min(96vw, 680px);
+    max-height: 92dvh;
+    border-radius: 10px;
+  }
+  .sm-head {
+    padding: 6px 12px;
+    gap: 6px;
+  }
+  .sm-eyebrow {
+    font-size: 9px;
+  }
+  .sm-title {
+    margin: 1px 0 0;
+    font-size: 13.5px;
+  }
+  .sm-econ-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+    padding: 6px 12px 0;
+  }
+  .sm-econ-box {
+    padding: 4px 6px;
+    border-radius: 6px;
+    gap: 1px;
+  }
+  .sm-econ-box span {
+    font-size: 9px;
+  }
+  .sm-econ-box b {
+    font-size: 11px;
+  }
+  .sm-econ-box small,
+  .sm-garrison-tag {
+    font-size: 9px;
+  }
+  .sm-body {
+    padding: 6px 12px;
+    gap: 6px;
+  }
+  .sm-field {
+    gap: 3px;
+  }
+  .sm-field label {
+    font-size: 10.5px;
+  }
+  .sm-select {
+    height: 28px;
+    font-size: 11.5px;
+    padding: 0 8px;
+  }
+  .sm-quick-btns button {
+    padding: 2px 7px;
+    font-size: 10px;
+  }
+  .sm-num {
+    height: 26px;
+    font-size: 12px;
+  }
+  .sm-preview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .sm-pv-item {
+    padding: 4px 7px;
+    border-radius: 6px;
+  }
+  .sm-pv-item span {
+    font-size: 9.5px;
+  }
+  .sm-pv-item b {
+    font-size: 11px;
+  }
+  .sm-warn {
+    padding: 4px 8px;
+    font-size: 10px;
+    line-height: 1.25;
+  }
+  .sm-foot {
+    padding: 6px 12px;
+    gap: 6px;
+  }
+  .sm-foot-note {
+    font-size: 10px;
+  }
+  .sm-foot-actions button {
+    padding: 5px 10px;
+    font-size: 11px;
+    min-height: 30px;
   }
 }
 </style>

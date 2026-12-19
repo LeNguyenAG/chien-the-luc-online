@@ -8,16 +8,31 @@ import {
   drawCanvasUnitSprite,
 } from '../components/icons/canvasIcons.js';
 
-// ===== BỘ SPRITE CACHE 2× SIÊU NÉT CHO BỘ BINH, KỴ BINH, VÕ TƯỚNG & XE PHÁO TAM QUỐC (0.04ms/đơn vị, giữ khóa 60fps!) =====
-const UNIT_SPRITE_DPR = 2;
+// ===== BỘ SPRITE CACHE SIÊU NÉT CHO BỘ BINH, KỴ BINH, VÕ TƯỚNG & XE PHÁO TAM QUỐC =====
+// Giới hạn DPR và số lượng offscreen canvas trên Mobile để tránh vượt trần bộ nhớ GPU iOS Safari / Android Chrome gây đen màn hình!
+const IS_MOBILE_RENDER =
+  typeof window !== 'undefined' &&
+  (window.innerWidth <= 960 || 'ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0);
+const UNIT_SPRITE_DPR = IS_MOBILE_RENDER ? 1.25 : 2;
 const generalSpriteCache = new Map();
 const infantrySpriteCache = new Map();
 const cavalrySpriteCache = new Map();
+
+function releaseOffscreenCanvas(c) {
+  if (!c) return;
+  try {
+    c.width = 0;
+    c.height = 0;
+  } catch {
+    // ignore
+  }
+}
 
 function getOrBuildSprite(cache, key, w, h, maxEntries, drawFn) {
   if (typeof document === 'undefined') return null;
   let entry = cache.get(key);
   if (!entry) {
+    const cap = IS_MOBILE_RENDER ? Math.max(16, Math.round(maxEntries * 0.35)) : maxEntries;
     const c = document.createElement('canvas');
     c.width = Math.round(w * UNIT_SPRITE_DPR);
     c.height = Math.round(h * UNIT_SPRITE_DPR);
@@ -27,14 +42,32 @@ function getOrBuildSprite(cache, key, w, h, maxEntries, drawFn) {
       sctx.imageSmoothingEnabled = true;
       drawFn(sctx, w / 2, h / 2);
     }
-    if (cache.size >= maxEntries) {
-      const oldest = cache.keys().next().value;
-      cache.delete(oldest);
+    if (cache.size >= cap) {
+      const oldestKey = cache.keys().next().value;
+      const oldestEntry = cache.get(oldestKey);
+      releaseOffscreenCanvas(oldestEntry?.canvas);
+      cache.delete(oldestKey);
     }
     entry = { canvas: c, w, h };
     cache.set(key, entry);
   }
   return entry;
+}
+
+export function clearConquestRendererCaches() {
+  for (const cache of [
+    generalSpriteCache,
+    infantrySpriteCache,
+    cavalrySpriteCache,
+    citadelSpriteCache,
+    cannonSpriteCache,
+    crossbowSpriteCache,
+  ]) {
+    for (const entry of cache.values()) {
+      releaseOffscreenCanvas(entry?.canvas);
+    }
+    cache.clear();
+  }
 }
 
 /**
@@ -1396,9 +1429,12 @@ function drawCachedCitadel(ctx, tier, x, y, r, baseColor, isBroken, emblem = '')
     c.height = ch;
     const sctx = c.getContext('2d');
     if (sctx) renderCitadelArchitecture(sctx, ox, oy, tier, r, pal, isBroken, emblem);
-    if (citadelSpriteCache.size >= 96) {
-      const oldest = citadelSpriteCache.keys().next().value;
-      citadelSpriteCache.delete(oldest);
+    const citadelCap = IS_MOBILE_RENDER ? 32 : 96;
+    if (citadelSpriteCache.size >= citadelCap) {
+      const oldestKey = citadelSpriteCache.keys().next().value;
+      const oldestEntry = citadelSpriteCache.get(oldestKey);
+      releaseOffscreenCanvas(oldestEntry?.canvas);
+      citadelSpriteCache.delete(oldestKey);
     }
     entry = { canvas: c, ox, oy };
     citadelSpriteCache.set(key, entry);

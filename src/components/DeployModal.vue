@@ -742,7 +742,7 @@ watch(
   background: rgba(18, 14, 10, 0.94);
 }
 
-@media (max-width: 780px) {
+@media (max-width: 780px) and (min-height: 551px) {
   .deploy-body {
     grid-template-columns: 1fr;
     padding: 12px 14px;
@@ -753,6 +753,156 @@ watch(
   }
   .gen-list {
     max-height: none;
+  }
+}
+
+@media (max-height: 550px) {
+  .deploy-backdrop {
+    padding: 6px;
+    backdrop-filter: none;
+    background: rgba(8, 6, 4, 0.84);
+  }
+  .deploy-modal {
+    width: min(96vw, 760px);
+    max-height: 92dvh;
+    border-radius: 10px;
+  }
+  .deploy-head {
+    padding: 6px 12px;
+    gap: 6px;
+    align-items: center;
+  }
+  .deploy-eyebrow {
+    font-size: 9px;
+  }
+  .route-title {
+    margin: 1px 0 0;
+    font-size: 13.5px;
+    gap: 5px;
+  }
+  .route-sub {
+    font-size: 10px;
+  }
+  .deploy-body {
+    grid-template-columns: 1.25fr 1fr;
+    padding: 6px 12px;
+    gap: 8px;
+    overflow-y: auto;
+  }
+  .deploy-col-left,
+  .deploy-col-right {
+    gap: 5px;
+  }
+  .quick-row {
+    padding: 4px 7px;
+    gap: 6px;
+    font-size: 10.5px;
+    border-radius: 7px;
+  }
+  .quick-btns {
+    gap: 4px;
+  }
+  .quick-btns button {
+    min-width: 38px;
+    height: 24px;
+    padding: 0 5px;
+    font-size: 10.5px;
+    border-radius: 5px;
+  }
+  .units-list {
+    gap: 4px;
+  }
+  .unit-row {
+    grid-template-columns: 98px minmax(0, 1fr) 50px;
+    gap: 6px;
+    padding: 3px 7px;
+    border-radius: 6px;
+  }
+  .u-label {
+    gap: 5px;
+  }
+  .u-label b {
+    font-size: 11px;
+    line-height: 1.15;
+  }
+  .u-label small {
+    font-size: 9.5px;
+  }
+  .u-num {
+    height: 24px;
+    padding: 0 4px;
+    font-size: 11px;
+    border-radius: 5px;
+  }
+  .gen-section {
+    gap: 4px;
+  }
+  .gen-section-head {
+    font-size: 10.5px;
+  }
+  .gen-section-head small {
+    font-size: 9.5px;
+  }
+  .gen-empty {
+    padding: 6px;
+    font-size: 10.5px;
+  }
+  .gen-list {
+    gap: 3px;
+    max-height: 76px;
+  }
+  .gen-chip {
+    padding: 3px 6px;
+    gap: 5px;
+    border-radius: 6px;
+  }
+  .g-info b {
+    font-size: 11px;
+    line-height: 1.15;
+  }
+  .g-info small {
+    font-size: 9.5px;
+  }
+  .g-state {
+    font-size: 9.5px;
+  }
+  .estimate-grid {
+    gap: 5px;
+  }
+  .est-card {
+    padding: 5px 7px;
+    border-radius: 7px;
+    gap: 1px;
+  }
+  .est-card span {
+    font-size: 9.5px;
+  }
+  .est-card b {
+    font-size: 11px;
+  }
+  .est-card small {
+    font-size: 9.5px;
+  }
+  .deploy-warn {
+    padding: 4px 7px;
+    font-size: 10px;
+    gap: 5px;
+    border-radius: 6px;
+  }
+  .deploy-foot {
+    padding: 6px 12px;
+    gap: 6px;
+  }
+  .foot-summary {
+    font-size: 10.5px;
+  }
+  .foot-actions {
+    gap: 6px;
+  }
+  .foot-actions button {
+    padding: 5px 10px;
+    font-size: 11px;
+    min-height: 30px;
   }
 }
 
