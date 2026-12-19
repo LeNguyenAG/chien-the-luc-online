@@ -18,6 +18,7 @@ import {
   getUserRankSnapshot,
   joinQueue,
   leaveQueue,
+  pickRandomMatchTheater,
   registerActiveMatchSession,
   runMatchmakingTick,
   saveActiveMatchSnapshot,
@@ -425,6 +426,20 @@ export function setupSocket(io) {
         await pool.query("UPDATE rooms SET status = 'PLAYING' WHERE id = ?", [roomId]);
         const room = await getRoomById(roomId);
         if (room) {
+          const playerCnt = Math.min(6, Math.max(2, Number(room.players?.length || room.maxPlayers || 2)));
+          const humanIds = (room.players || []).map((p) => p.userId);
+          const { regionId, factionRegions } = pickRandomMatchTheater(playerCnt, humanIds);
+          room.regionId = regionId;
+          room.factionRegions = factionRegions;
+          for (let i = 0; i < (room.players || []).length; i += 1) {
+            const p = room.players[i];
+            const assignedCode = factionRegions[i] || factionRegions[0];
+            p.regionCode = assignedCode;
+            await pool.query(
+              'UPDATE room_players SET region_code = ? WHERE room_id = ? AND user_id = ?',
+              [assignedCode, roomId, p.userId],
+            ).catch(() => {});
+          }
           registerActiveMatchSession({
             matchId: `mm-${roomId}`,
             roomId,
@@ -434,7 +449,7 @@ export function setupSocket(io) {
             isRanked: String(room.code || '').startsWith('RK'),
             teamSize: room.maxPlayers || room.playerCount || 2,
             room,
-            humanUserIds: (room.players || []).map((p) => p.userId),
+            humanUserIds: humanIds,
           });
         }
         io.to(`room:${roomId}`).emit('room:started', { room });

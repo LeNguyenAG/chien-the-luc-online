@@ -30,6 +30,7 @@ import DeployModal from './DeployModal.vue';
 import LanguageSwitcher from './LanguageSwitcher.vue';
 import SupplyModal from './SupplyModal.vue';
 import { t } from '../i18n/index.js';
+import { localizeRegion } from '../i18n/geo.js';
 import { OutpostIcon, UnitIcon } from './icons/index.js';
 import {
   CONTROL_ACTIONS,
@@ -499,8 +500,24 @@ function scheduleDprSync() {
   }, 150);
 }
 
+const battlefieldRegionLabel = computed(() => {
+  const rid = props.config?.battlefieldRegionId || props.config?.factions?.[0]?.regionCode || '';
+  if (!rid) return '';
+  return localizeRegion(rid, rid);
+});
+
 function initGame() {
-  syncCanvasDpr(false);
+  // Xóa sạch toàn bộ cache nền tĩnh & sprite trước khi dựng bản đồ mới (tránh dính nền của trận trước!)
+  releaseCanvas(staticSceneCanvas);
+  releaseCanvas(bgCanvas);
+  staticSceneCanvas = null;
+  bgCanvas = null;
+  staticSceneKey = '';
+  staticSceneBaseKey = '';
+  previewPathCache.clear();
+  previewPathCacheOwnerSig = '';
+  clearConquestRendererCaches();
+  syncCanvasDpr(false, true);
   lastVisEvalAt = -1;
 
   const regionsByCode = Object.fromEntries((props.config.regions || []).map((r) => [r.code, r]));
@@ -7079,6 +7096,8 @@ onBeforeUnmount(() => {
             :title="`${hud.calendar?.season?.summary || ''} · ${hud.weather?.summary || ''} (${t('cb.u.clickDetail')})`"
             @click="toggleHudPopover('weather')"
           >
+            <span v-if="battlefieldRegionLabel" class="map-reg-tag">🗺️ {{ battlefieldRegionLabel }}</span>
+            <span v-if="battlefieldRegionLabel && hud.calendar" class="w-sep">·</span>
             <span v-if="hud.calendar" class="cal-tag" :style="{ color: hud.calendar.season.color }">📅 {{ hud.calendar.shortLabel }}</span>
             <span v-if="hud.weather" class="w-sep">·</span>
             <span v-if="hud.weather">{{ hud.weather.icon }} <b>{{ hud.weather.name }}</b></span>

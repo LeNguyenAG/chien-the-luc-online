@@ -382,9 +382,12 @@ const battleConfig = computed(() => {
       generals: deepClone(p.record?.generals || []),
     };
   });
+  const matchedRoom = props.activeRoom && mp.lastMatched?.roomId === props.activeRoom.id ? mp.lastMatched : null;
+  const battlefieldRegionId = matchedRoom?.regionId || props.activeRoom?.regionId || props.resumeSession?.room?.regionId || selectedCodes.value[0] || 'TU_LE';
   return {
     controlMode: controlMode.value,
     observerMode: controlMode.value === 'AI_VS_AI',
+    battlefieldRegionId,
     regions: bootstrap.value.regions,
     factions,
   };
@@ -1099,9 +1102,12 @@ onMounted(async () => {
     const matched = mp.lastMatched?.roomId === props.activeRoom.id ? mp.lastMatched : null;
     const totalCount = Math.min(6, Math.max(2, Number(matched?.targetPlayers || props.activeRoom.players?.length || props.activeRoom.maxPlayers || 2)));
     factionCount.value = totalCount;
-    const codes = (matched?.participants || props.activeRoom.players || [])
-      .map((p) => p.regionCode)
-      .filter(Boolean);
+    const serverRegions = Array.isArray(matched?.factionRegions) && matched.factionRegions.length
+      ? [...matched.factionRegions]
+      : (Array.isArray(props.activeRoom.factionRegions) && props.activeRoom.factionRegions.length
+        ? [...props.activeRoom.factionRegions]
+        : (matched?.participants || props.activeRoom.players || []).map((p) => p.regionCode).filter(Boolean));
+    const codes = [...serverRegions];
     const defaults = ['TU_LE', 'KINH_CHAU', 'DUONG_CHAU', 'KY_CHAU', 'ICH_CHAU', 'LUONG_CHAU'];
     for (let i = 0; i < 6; i += 1) {
       if (!codes[i]) codes[i] = defaults.find((d) => !codes.includes(d)) || defaults[i];

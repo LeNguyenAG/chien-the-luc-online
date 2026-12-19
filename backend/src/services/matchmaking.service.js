@@ -8,6 +8,87 @@ import {
 import { broadcastRooms, getRoomById, getRoomRawById } from './room.service.js';
 
 const DEFAULT_REGIONS = ['TU_LE', 'KINH_CHAU', 'DUONG_CHAU', 'KY_CHAU', 'ICH_CHAU', 'LUONG_CHAU'];
+
+// Toàn bộ 22 vùng đất Tam Quốc kèm danh sách vùng giáp ranh để tự động xoay vòng map cân bằng cho mọi số lượng người chơi (2-6)
+const REGION_ADJACENCY = Object.freeze({
+  TAY_VUC: ['LUONG_CHAU', 'KHUONG'],
+  KHUONG: ['TAY_VUC', 'LUONG_CHAU', 'ICH_CHAU'],
+  LUONG_CHAU: ['TAY_VUC', 'KHUONG', 'ICH_CHAU', 'TU_LE', 'TINH_CHAU', 'HUNG_NO'],
+  ICH_CHAU: ['KHUONG', 'LUONG_CHAU', 'TU_LE', 'KINH_CHAU', 'NAM_MAN'],
+  NAM_MAN: ['ICH_CHAU', 'GIAO_CHAU', 'LAM_AP'],
+  LAM_AP: ['NAM_MAN', 'GIAO_CHAU'],
+  GIAO_CHAU: ['NAM_MAN', 'LAM_AP', 'KINH_CHAU', 'SON_VIET', 'DUONG_CHAU'],
+  SON_VIET: ['GIAO_CHAU', 'DUONG_CHAU'],
+  DUONG_CHAU: ['GIAO_CHAU', 'SON_VIET', 'KINH_CHAU', 'DU_CHAU', 'TU_CHAU'],
+  KINH_CHAU: ['ICH_CHAU', 'TU_LE', 'DU_CHAU', 'DUONG_CHAU', 'GIAO_CHAU'],
+  DU_CHAU: ['TU_LE', 'KINH_CHAU', 'DUONG_CHAU', 'TU_CHAU', 'DUYEN_CHAU'],
+  TU_LE: ['LUONG_CHAU', 'ICH_CHAU', 'KINH_CHAU', 'DU_CHAU', 'DUYEN_CHAU', 'KY_CHAU', 'TINH_CHAU'],
+  TINH_CHAU: ['LUONG_CHAU', 'TU_LE', 'KY_CHAU', 'U_CHAU', 'HUNG_NO'],
+  HUNG_NO: ['LUONG_CHAU', 'TINH_CHAU', 'TIEN_TI'],
+  TIEN_TI: ['HUNG_NO', 'U_CHAU', 'O_HOAN'],
+  KY_CHAU: ['TINH_CHAU', 'TU_LE', 'DUYEN_CHAU', 'THANH_CHAU', 'U_CHAU'],
+  U_CHAU: ['TINH_CHAU', 'KY_CHAU', 'TIEN_TI', 'O_HOAN', 'CAO_CAU_LY'],
+  O_HOAN: ['TIEN_TI', 'U_CHAU', 'CAO_CAU_LY'],
+  CAO_CAU_LY: ['U_CHAU', 'O_HOAN'],
+  DUYEN_CHAU: ['TU_LE', 'DU_CHAU', 'TU_CHAU', 'THANH_CHAU', 'KY_CHAU'],
+  TU_CHAU: ['DU_CHAU', 'DUYEN_CHAU', 'THANH_CHAU', 'DUONG_CHAU'],
+  THANH_CHAU: ['KY_CHAU', 'DUYEN_CHAU', 'TU_CHAU'],
+});
+const ALL_22_REGIONS = Object.keys(REGION_ADJACENCY);
+const lastRegionByUser = new Map(); // userId -> regionId trận gần nhất (chống lặp map liên tiếp)
+let lastGlobalRegionId = null;
+
+/**
+ * Bốc ngẫu nhiên 1 vùng đất chính (`regionId`) từ 22 vùng và mở rộng cụm liền kề đủ cho `targetPlayers` phe (2..6),
+ * ưu tiên vùng có nhiều nhánh nối khi phòng đông (>= 4 người) và chống lặp ngay lập tức với trận trước đó.
+ */
+export function pickRandomMatchTheater(targetPlayers = 2, userIds = []) {
+  const count = Math.min(6, Math.max(2, Number(targetPlayers) || 2));
+  const blocked = new Set();
+  if (lastGlobalRegionId) blocked.add(lastGlobalRegionId);
+  for (const uid of userIds || []) {
+    const prev = lastRegionByUser.get(uid);
+    if (prev) blocked.add(prev);
+  }
+
+  // Ưu tiên các vùng có đủ độ mở biên giới (>= 3 vùng kề) khi phòng đông người
+  const preferredPool = count >= 4
+    ? ALL_22_REGIONS.filter((r) => (REGION_ADJACENCY[r]?.length || 0) >= 3)
+    : ALL_22_REGIONS;
+  let candidates = preferredPool.filter((r) => !blocked.has(r));
+  if (candidates.length === 0) candidates = ALL_22_REGIONS.filter((r) => r !== lastGlobalRegionId);
+  if (candidates.length === 0) candidates = ALL_22_REGIONS;
+
+  const regionId = candidates[Math.floor(Math.random() * candidates.length)];
+  const cluster = [regionId];
+  const visited = new Set([regionId]);
+  const bfsQueue = [regionId];
+  let qHead = 0;
+  while (cluster.length < count && qHead < bfsQueue.length) {
+    const cur = bfsQueue[qHead++];
+    const nbs = [...(REGION_ADJACENCY[cur] || [])].sort(() => Math.random() - 0.5);
+    for (const nb of nbs) {
+      if (visited.has(nb)) continue;
+      visited.add(nb);
+      cluster.push(nb);
+      bfsQueue.push(nb);
+      if (cluster.length >= count) break;
+    }
+  }
+  // Fallback an toàn nếu cần thêm vùng
+  for (const r of ALL_22_REGIONS) {
+    if (cluster.length >= count) break;
+    if (!visited.has(r)) { visited.add(r); cluster.push(r); }
+  }
+
+  lastGlobalRegionId = regionId;
+  for (const uid of userIds || []) {
+    if (uid) lastRegionByUser.set(uid, regionId);
+  }
+  if (lastRegionByUser.size > 1000) lastRegionByUser.clear();
+
+  return { regionId, factionRegions: cluster.slice(0, count) };
+}
 const RANK_EXPAND_INTERVAL_MS = 5000; // Mở rộng biên độ rank mỗi 5 giây chờ
 const TICK_INTERVAL_MS = 1500;
 const BOT_FILL_MIN_MS = 8000;
@@ -331,6 +412,7 @@ async function createMatchedRoom(humans, bots, mode, targetPlayers) {
     ...humans.map((h) => ({ ...h, isBot: false })),
     ...bots,
   ];
+  const { regionId, factionRegions } = pickRandomMatchTheater(targetPlayers, humans.map((h) => h.userId));
 
   const participants = all.map((p, idx) => ({
     userId: p.userId,
@@ -340,7 +422,7 @@ async function createMatchedRoom(humans, bots, mode, targetPlayers) {
     isHost: idx === 0,
     slotIndex: idx,
     factionId: `F${idx + 1}`,
-    regionCode: DEFAULT_REGIONS[idx % DEFAULT_REGIONS.length],
+    regionCode: factionRegions[idx] || DEFAULT_REGIONS[idx % DEFAULT_REGIONS.length],
     teamId: mode === 'team' && targetPlayers >= 4 ? (idx % 2 === 0 ? 'TEAM_1' : 'TEAM_2') : 'FFA',
     rankTier: p.rankTier,
     rankName: p.rankName,
@@ -357,11 +439,17 @@ async function createMatchedRoom(humans, bots, mode, targetPlayers) {
   }
 
   const room = await getRoomById(roomId);
+  if (room) {
+    room.regionId = regionId;
+    room.factionRegions = factionRegions;
+  }
   const matchPayload = {
     matchKey: `mm-${roomId}`,
     roomId,
     roomCode: code,
     roomName,
+    regionId,
+    factionRegions,
     mode,
     teamSize: mode === 'solo' ? 1 : targetPlayers,
     targetPlayers,
@@ -377,6 +465,8 @@ async function createMatchedRoom(humans, bots, mode, targetPlayers) {
     roomId,
     roomCode: code,
     roomName,
+    regionId,
+    factionRegions,
     mode,
     teamSize: matchPayload.teamSize,
     targetPlayers,
