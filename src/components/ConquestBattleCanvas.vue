@@ -1155,9 +1155,9 @@ function getInBattleCityUpgradeCost(node) {
   return Math.round((180 * Math.pow(1.55, lv - 1)) / 10) * 10;
 }
 
-function upgradeCityInBattle(nodeCode) {
+function upgradeCityInBattle(nodeCode, forceFactionId = null) {
   if (!state || matchEnded.value || isObserver.value) return false;
-  const fid = primaryMobileFid.value || 'F1';
+  const fid = forceFactionId || primaryMobileFid.value || 'F1';
   const node = state.nodeByCode?.[nodeCode];
   if (!node || node.ownerId !== fid) return false;
   const curLv = Math.max(1, Number(node.cityLevel || 1));
@@ -1165,8 +1165,13 @@ function upgradeCityInBattle(nodeCode) {
   if (cost === null) return false;
   const curGrain = Math.floor(Number(node.localGrain || 0));
   if (curGrain < cost) {
-    showCmdToast(t('cb.u.cityUpgradeNoGrain', { cur: curGrain, cost }));
+    if (!forceFactionId) showCmdToast(t('cb.u.cityUpgradeNoGrain', { cur: curGrain, cost }));
     return false;
+  }
+  if (isOnlineGuest.value && fid === props.onlineCtx?.myFactionId && !forceFactionId) {
+    mp.sendPacket('MP_CONQUEST_CMD', { roomId: props.onlineCtx.roomId, cmd: 'UPGRADE_CITY', factionId: fid, nodeCode });
+    playArenaSfx('capture', muted.value);
+    return true;
   }
   const f = state.factionById?.[fid];
   const resMult = Number(f?.citadelMods?.smallCityResonanceMult || 1);
@@ -1305,11 +1310,18 @@ function closeSupplyModal() {
   }
 }
 
-function toggleNodeSupplyLock(nodeCode) {
+function toggleNodeSupplyLock(nodeCode, forceFactionId = null) {
   if (!state || matchEnded.value || isObserver.value) return false;
-  const fid = primaryMobileFid.value || 'F1';
+  const fid = forceFactionId || primaryMobileFid.value || 'F1';
   const node = state.nodeByCode?.[nodeCode];
   if (!node || node.ownerId !== fid) return false;
+  if (isOnlineGuest.value && fid === props.onlineCtx?.myFactionId && !forceFactionId) {
+    node.supplyLocked = !node.supplyLocked; // Cập nhật lạc quan nhẹ trên UI, Host sẽ chốt đồng bộ ngay
+    mp.sendPacket('MP_CONQUEST_CMD', { roomId: props.onlineCtx.roomId, cmd: 'TOGGLE_SUPPLY_LOCK', factionId: fid, nodeCode });
+    renderDirty = true;
+    syncHud();
+    return true;
+  }
   node.supplyLocked = !node.supplyLocked;
   sessionSaveDirty = true;
   renderDirty = true;
@@ -1397,6 +1409,25 @@ function dispatchSupplyWagon(factionId, fromCode, toCode, amount, opts = {}) {
   if (!routeCodes || routeCodes.length < 2) {
     if (!silent) showCmdToast(t('cb.t.noAllyRoad'));
     return false;
+  }
+
+  // Nếu là Guest trong trận Online/Rank: gửi lệnh lên Server/Host xử lý tập trung (tránh tạo trùng 2 xe & tránh bị snapshot ghi đè!)
+  if (isOnlineGuest.value && factionId === props.onlineCtx?.myFactionId) {
+    mp.sendPacket('MP_CONQUEST_CMD', {
+      roomId: props.onlineCtx.roomId,
+      cmd: 'SUPPLY_WAGON',
+      factionId,
+      fromCode,
+      toCode,
+      amount: sendAmt,
+      silent,
+    });
+    if (!silent) {
+      showCmdToast(t('cb.t.sentWagon', { n: sendAmt, a: fromNode.short, b: toNode.short }));
+      spawnFloat(fromNode.x, fromNode.y - 44, `🐴 −${sendAmt}🌾`, '#fde047');
+      playArenaSfx('march', muted.value);
+    }
+    return true;
   }
 
   fromNode.localGrain = Math.max(0, avail - sendAmt);
@@ -3313,6 +3344,12 @@ function updateSimulation(dt) {
       state.floats[i].y -= 26 * dt;
       state.floats[i].life -= dt;
       if (state.floats[i].life <= 0) state.floats.splice(i, 1);
+    }
+    // Guest trong trận Rank/Online cũng chạy bộ đếm Tự vận lương mỗi 4s (gửi lệnh lên Host qua Socket.IO)
+    autoSupplyAccum += dt;
+    if (autoSupplyAccum >= 4.0) {
+      autoSupplyAccum = 0;
+      runAutoSupplyTick();
     }
     return;
   }
@@ -6799,7 +6836,10 @@ onMounted(() => {
         if (cur && payload.focusCode) cur.focusCode = payload.focusCode;
         if (cur && payload.sourceCode !== undefined) cur.sourceCode = payload.sourceCode;
         if (payload.cmd === 'MARCH') dispatchMarch(fid, payload.fromCode, payload.toCode, payload.ratio || 0.5, payload.customOrder || null);
-        if (payload.cmd === 'RECALL') recallConvoy(fid, payload.convoyId);
+        else if (payload.cmd === 'SUPPLY_WAGON') dispatchSupplyWagon(fid, payload.fromCode, payload.toCode, Number(payload.amount || 0), { silent: Boolean(payload.silent) });
+        else if (payload.cmd === 'TOGGLE_SUPPLY_LOCK') toggleNodeSupplyLock(payload.nodeCode, fid);
+        else if (payload.cmd === 'UPGRADE_CITY') upgradeCityInBattle(payload.nodeCode, fid);
+        else if (payload.cmd === 'RECALL') recallConvoy(fid, payload.convoyId);
         else if (payload.cmd === 'deployGeneral') deployGeneralToNode(fid, payload.focusCode);
         else if (payload.cmd === 'massRally') massRally(fid, payload.focusCode);
         else if (payload.cmd === 'useItem') useTacticalItem(fid, Number(payload.itemIdx || 0));

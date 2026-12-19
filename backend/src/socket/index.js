@@ -477,6 +477,19 @@ export function setupSocket(io) {
       if (!type || !payload?.roomId) return;
       const roomId = payload.roomId;
 
+      // Kiểm tra hợp lệ cơ bản cho lệnh vận lương / khóa kho / nâng cấp thành trong trận Rank/Online (chống lỗi thiếu trường)
+      if (type === 'MP_CONQUEST_CMD') {
+        const cmd = String(payload.cmd || '');
+        if (cmd === 'SUPPLY_WAGON') {
+          const amt = Number(payload.amount || 0);
+          if (!payload.factionId || !payload.fromCode || !payload.toCode || payload.fromCode === payload.toCode || !Number.isFinite(amt) || amt <= 0) {
+            return;
+          }
+        } else if ((cmd === 'TOGGLE_SUPPLY_LOCK' || cmd === 'UPGRADE_CITY') && (!payload.factionId || !payload.nodeCode)) {
+          return;
+        }
+      }
+
       if (type === 'MP_CONQUEST_STATE' && payload.snapshot) {
         const prev = roomSnapshots.get(roomId);
         const now = Date.now();
