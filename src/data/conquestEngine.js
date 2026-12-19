@@ -3309,8 +3309,9 @@ export function findAlliedRoadPath(fromCode, toCode, factionId, nodeByCode = {},
   const visited = new Set();
   const inQueue = new Set([fromCode]);
   const queue = [fromCode];
+  let guard = 0;
 
-  while (queue.length) {
+  while (queue.length && ++guard < 5000) {
     // Chọn node có dist nhỏ nhất theo O(V) thay vì queue.sort() O(V log V) mỗi vòng lặp
     let bestIdx = 0;
     let bestD = dist.get(queue[0]) ?? Infinity;
@@ -3326,11 +3327,13 @@ export function findAlliedRoadPath(fromCode, toCode, factionId, nodeByCode = {},
     visited.add(u);
     if (u === toCode) break;
     const nu = nodeByCode[u];
+    if (!nu) continue;
     for (const v of adjacency.get(u) || []) {
       if (visited.has(v) || !canPassThrough(v)) continue;
       const nv = nodeByCode[v];
       if (!nv) continue;
-      const alt = bestD + Math.hypot(nv.x - nu.x, nv.y - nu.y);
+      const edgeWeight = Math.max(1, Math.hypot(nv.x - nu.x, nv.y - nu.y) || 1);
+      const alt = bestD + edgeWeight;
       if (alt < (dist.get(v) ?? Infinity)) {
         dist.set(v, alt);
         prev.set(v, u);
@@ -3344,13 +3347,44 @@ export function findAlliedRoadPath(fromCode, toCode, factionId, nodeByCode = {},
 
   if (!prev.has(toCode)) return null;
   const path = [];
+  const seenPath = new Set();
   let cur = toCode;
-  while (cur) {
+  let pathGuard = 0;
+  while (cur && ++pathGuard < 2000 && !seenPath.has(cur)) {
+    seenPath.add(cur);
     path.unshift(cur);
     if (cur === fromCode) break;
     cur = prev.get(cur);
   }
   return path[0] === fromCode ? path : null;
+}
+
+/**
+ * BFS 1 lượt duy nhất O(V+E) tìm toàn bộ thành đồng minh nối đường hợp lệ từ `fromCode` (dùng cho chế độ Vận lương).
+ * Có chốt chặn an toàn tuyệt đối (guard < 5000) để không bao giờ treo trình duyệt.
+ */
+export function findReachableAlliedNodes(fromCode, factionId, nodeByCode = {}, adjacency = new Map(), isAllyFn = null) {
+  const result = [];
+  if (!fromCode || !nodeByCode[fromCode]) return result;
+  const visited = new Set([fromCode]);
+  const queue = [fromCode];
+  let head = 0;
+  let guard = 0;
+
+  while (head < queue.length && ++guard < 5000) {
+    const u = queue[head++];
+    for (const v of adjacency.get(u) || []) {
+      if (visited.has(v)) continue;
+      const nv = nodeByCode[v];
+      if (!nv || !nv.ownerId) continue;
+      const isAlly = nv.ownerId === factionId || (typeof isAllyFn === 'function' && Boolean(isAllyFn(nv.ownerId, factionId)));
+      if (!isAlly) continue;
+      visited.add(v);
+      result.push(v);
+      queue.push(v);
+    }
+  }
+  return result;
 }
 
 export function buildTacticalTerrainFeatures(

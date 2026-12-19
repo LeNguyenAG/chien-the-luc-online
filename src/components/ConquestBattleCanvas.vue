@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import {
   BookOpen,
   Crown,
@@ -88,6 +88,7 @@ import {
   evaluateNodeVisibility,
   evaluateRegionLegacyBuffs,
   findAlliedRoadPath,
+  findReachableAlliedNodes,
   findNearestPointOnPolyline,
   getDominantUnitType,
   getTerrainTacticalInfo,
@@ -230,7 +231,7 @@ const weatherBarHidden = ref(false);
 const inspectedCityCode = ref(null);
 const inspectedCannonId = ref(null); // Chạm vào ụ Pháo Mai Phục dọc đường để soi tốc độ bắn (phát/s), tầm & sát thương!
 const ambushPlaceMode = ref(false); // Khi bật: chạm lên đường hoặc thành kề để cử quân đi Mai Phục!
-const supplyTargetMode = ref(null); // Khi bật: chạm trực tiếp lên thành đồng minh phát sáng trên bản đồ để vận lương!
+const supplyTargetMode = shallowRef(null); // shallowRef tránh Vue Proxy bọc Set/Array -> không gây lag reactivity!
 const selectedAmbushId = ref(null);
 const cmdFeedback = ref('');
 let cmdFeedbackTimer = null;
@@ -1184,16 +1185,13 @@ function startSupplyTargetMode(fromCode = null) {
     return false;
   }
 
-  const targetCodes = new Set();
-  for (const n of state.nodes) {
-    if (n.code === src.code || !n.ownerId || !isAllyOwner(n.ownerId, fid)) continue;
-    const route = findAlliedRoadPath(src.code, n.code, fid, state.nodeByCode, state.adjacency, isAllyOwner);
-    if (route && route.length >= 2) targetCodes.add(n.code);
-  }
-  if (targetCodes.size === 0) {
+  // Dùng BFS 1 lượt duy nhất O(V+E) thay vì gọi lặp Dijkstra cho 30+ thành!
+  const reachableList = findReachableAlliedNodes(src.code, fid, state.nodeByCode, state.adjacency, isAllyOwner);
+  if (reachableList.length === 0) {
     showCmdToast(t('cb.t.noSupplyTarget', { c: src.short }));
     return false;
   }
+  const targetCodes = new Set(reachableList);
 
   ambushPlaceMode.value = false;
   inspectedCityCode.value = null;
@@ -1205,7 +1203,9 @@ function startSupplyTargetMode(fromCode = null) {
     fromName: src.name,
     fromShort: src.short,
     targetCodes,
+    targetList: reachableList,
   };
+  renderDirty = true;
   syncHud();
   return true;
 }
@@ -5513,8 +5513,9 @@ function render() {
       ctx.stroke();
       ctx.setLineDash([]);
     }
-    for (const tc of sm.targetCodes) {
-      const tn = state.nodeByCode[tc];
+    const tList = sm.targetList || [];
+    for (let ti = 0; ti < tList.length; ti += 1) {
+      const tn = state.nodeByCode[tList[ti]];
       if (!tn || !tn.ownerId || !isAllyOwner(tn.ownerId, sm.factionId)) continue;
       const baseR = CITY_TIER_RULES[tn.tier]?.radius || 62;
       const ringR = baseR + 24 + pulse * 14;
@@ -5535,15 +5536,13 @@ function render() {
       ctx.arc(tn.x, tn.y, baseR + 14, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Huy hiệu 🌾 nổi trên đỉnh thành đích
+      // Huy hiệu 🌾 nổi trên đỉnh thành đích (dùng fillRect/strokeRect chuẩn 100% trình duyệt, KHÔNG dùng ctx.roundRect gây crash iOS Safari cũ!)
       const by = tn.y - baseR - 46;
       ctx.fillStyle = 'rgba(14, 24, 16, 0.92)';
       ctx.strokeStyle = '#4ade80';
       ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(tn.x - 42, by - 22, 84, 40, 12);
-      ctx.fill();
-      ctx.stroke();
+      ctx.fillRect(tn.x - 42, by - 22, 84, 40);
+      ctx.strokeRect(tn.x - 42, by - 22, 84, 40);
       ctx.font = '800 24px "Segoe UI", Inter, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -5837,13 +5836,17 @@ function loop(ts) {
   avgFrameMs = avgFrameMs * 0.9 + Math.min(60, rawMs) * 0.1;
 
   const offlinePaused = !isOnline.value && isModalBlocking();
-  if (!offlinePaused) {
-    updateSimulation(dt);
-    render();
-    renderDirty = false;
-  } else if (renderDirty) {
-    render();
-    renderDirty = false;
+  try {
+    if (!offlinePaused) {
+      updateSimulation(dt);
+      render();
+      renderDirty = false;
+    } else if (renderDirty) {
+      render();
+      renderDirty = false;
+    }
+  } catch (err) {
+    console.error('[BATTLE LOOP]', err);
   }
   if (matchEnded.value) {
     if (renderDirty) {
