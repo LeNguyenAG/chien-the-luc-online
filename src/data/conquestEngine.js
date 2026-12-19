@@ -636,7 +636,8 @@ export function computeNodeGrainPerSec(node, season = null) {
         ? 1.08
         : 1.0;
   const garrisonMult = computeGarrisonProductionMult(node);
-  return Math.round(baseByTier * (terrain.grainYieldMult || 1) * seasonMult * garrisonMult * 100) / 100;
+  const yieldMult = Number(node.yieldMult || 1);
+  return Math.round(baseByTier * (terrain.grainYieldMult || 1) * seasonMult * garrisonMult * yieldMult * 100) / 100;
 }
 
 export function computeFactionGrainBalance(faction, allNodes = [], activeConvoys = [], season = null) {
@@ -1726,10 +1727,60 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
     y: Math.max(280, Math.min(H - 260, Math.round(y))),
   });
 
+  // 5b. Bố trí 1–2 Kho Lúa Hậu Phương (Safe Granaries) sâu sau đô thành mỗi phe để trụ vững & phản công khi bị ép tuyến đầu!
+  const rearGranaryLinks = [];
+  for (let fi = 0; fi < selectedFactions.length; fi += 1) {
+    const f = selectedFactions[fi];
+    const cap = nodes.find((n) => n.ownerId === f.id && n.tier === 'DO_THANH') || nodes.find((n) => n.ownerId === f.id);
+    if (!cap) continue;
+    let rx = cap.x - midAllX;
+    let ry = cap.y - midAllY;
+    const rLen = Math.hypot(rx, ry);
+    if (rLen < 1) { rx = fi % 2 === 0 ? -1 : 1; ry = 0; }
+    else { rx /= rLen; ry /= rLen; }
+    const rpx = -ry;
+    const rpy = rx;
+
+    const rear1Code = `REAR_GRANARY_${f.id}`;
+    const rear1Pt = clampPt(cap.x + rx * 420, cap.y + ry * 340);
+    neutralTemplates.push({
+      code: rear1Code,
+      get name() { return tr('ce.p.rearDep', 'Rear Safe Granary'); },
+      get short() { return tr('ce.p.rearDeps', 'Rear Granary'); },
+      tier: 'KHO_LUONG',
+      terrain: 'DONG_BANG',
+      ...rear1Pt,
+      ownerId: f.id,
+      isSafeRear: true,
+      yieldMult: 1.15,
+    });
+    rearGranaryLinks.push([rear1Code, cap.code]);
+
+    if (factionCount <= 2) {
+      const rear2Code = `REAR_GRANARY2_${f.id}`;
+      const rear2Pt = clampPt(cap.x + rx * 260 + rpx * 410, cap.y + ry * 240 + rpy * 360);
+      neutralTemplates.push({
+        code: rear2Code,
+        get name() { return tr('ce.p.rearDep', 'Rear Safe Granary'); },
+        get short() { return tr('ce.p.rearDeps', 'Rear Granary'); },
+        tier: 'KHO_LUONG',
+        terrain: 'DONG_BANG',
+        ...rear2Pt,
+        ownerId: f.id,
+        isSafeRear: true,
+        yieldMult: 1.1,
+      });
+      rearGranaryLinks.push([rear2Code, cap.code]);
+    }
+  }
+
+  // 5c. Các Mỏ tài nguyên & Vùng lúa trọng yếu ở trung tâm / đường biên (sản lượng cao +35% đến +45% so với rìa!)
   const corridorPois = [
-    { code: 'DEPOT_MID', get name() { return tr('ce.p.dep', 'Frontline Granary'); }, get short() { return tr('ce.p.deps', 'Granary'); }, tier: 'KHO_LUONG', terrain: 'DONG_BANG', ...clampPt(midAllX, midAllY), ownerId: null },
-    { code: 'FARM_MID', get name() { return tr('ce.t.lua', 'Golden Rice Field'); }, get short() { return tr('ce.p.farms', 'Rice Field'); }, tier: 'CANH_DONG', terrain: 'DONG_BANG', ...clampPt(midAllX - ux * (spread * 0.48) + px * (spread * 0.72), midAllY - uy * (spread * 0.48) + py * (spread * 0.72)), ownerId: null },
-    { code: 'RANCH_MID', get name() { return tr('ce.t.cn', 'Livestock Ranch'); }, get short() { return tr('ce.p.ranchs', 'Ranch'); }, tier: 'TRAI_CHAN_NUOI', terrain: 'DOI', ...clampPt(midAllX + ux * (spread * 0.48) - px * (spread * 0.72), midAllY + uy * (spread * 0.48) - py * (spread * 0.72)), ownerId: null },
+    { code: 'DEPOT_MID', get name() { return tr('ce.p.dep', 'Frontline Granary'); }, get short() { return tr('ce.p.deps', 'Granary'); }, tier: 'KHO_LUONG', terrain: 'DONG_BANG', ...clampPt(midAllX, midAllY), ownerId: null, yieldMult: 1.45, isCentralContested: true },
+    { code: 'GRAND_GRANARY_N', get name() { return tr('ce.p.grandDep', 'Imperial Central Granary'); }, get short() { return tr('ce.p.grandDeps', 'Central Granary'); }, tier: 'KHO_LUONG', terrain: 'DONG_BANG', ...clampPt(midAllX + px * (spread * 0.56), midAllY + py * (spread * 0.56)), ownerId: null, yieldMult: 1.45, isCentralContested: true },
+    { code: 'FERTILE_FIELD_S', get name() { return tr('ce.p.fertile', 'Fertile Heartland'); }, get short() { return tr('ce.p.fertiles', 'Fertile Field'); }, tier: 'CANH_DONG', terrain: 'DONG_BANG', ...clampPt(midAllX - px * (spread * 0.56), midAllY - py * (spread * 0.56)), ownerId: null, yieldMult: 1.4, isCentralContested: true },
+    { code: 'FARM_MID', get name() { return tr('ce.t.lua', 'Golden Rice Field'); }, get short() { return tr('ce.p.farms', 'Rice Field'); }, tier: 'CANH_DONG', terrain: 'DONG_BANG', ...clampPt(midAllX - ux * (spread * 0.48) + px * (spread * 0.72), midAllY - uy * (spread * 0.48) + py * (spread * 0.72)), ownerId: null, yieldMult: 1.35, isCentralContested: true },
+    { code: 'RANCH_MID', get name() { return tr('ce.t.cn', 'Livestock Ranch'); }, get short() { return tr('ce.p.ranchs', 'Ranch'); }, tier: 'TRAI_CHAN_NUOI', terrain: 'DOI', ...clampPt(midAllX + ux * (spread * 0.48) - px * (spread * 0.72), midAllY + uy * (spread * 0.48) - py * (spread * 0.72)), ownerId: null, yieldMult: 1.25 },
     { code: 'FOREST_HUNT', get name() { return tr('ce.t.rs', 'Hunting Forest'); }, get short() { return tr('ce.p.hunts', 'Hunting Forest'); }, tier: 'RUNG_SAN', terrain: 'RUNG', ...clampPt(midAllX - px * (spread * 1.15), midAllY - py * (spread * 1.15)), ownerId: null },
     { code: 'RELAY_FLANK_A', get name() { return tr('ce.p.rel', 'North Relay'); }, get short() { return tr('ce.p.rels', 'North Relay'); }, tier: 'DICH_TRAM', terrain: 'DONG_BANG', ...clampPt(midAllX + px * (spread * 1.15), midAllY + py * (spread * 1.15)), ownerId: null },
     { code: 'BANDIT_1', get name() { return tr('ce.p.b1', 'Black Mt. Bandits'); }, get short() { return tr('ce.p.b1s', 'Black Mt.'); }, tier: 'TRAI_SON_TAC', terrain: 'RUNG', ...clampPt(midAllX - ux * (spread * 0.35) + px * (spread * 1.55), midAllY - uy * (spread * 0.35) + py * (spread * 1.55)), ownerId: CONQUEST_CONSTANTS.BANDIT_FACTION_ID },
@@ -1761,10 +1812,10 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
   }
 
   corridorPois.push(
-    { code: 'OUTPOST_BAMBOO', get name() { return tr('ce.t.tre', 'Bamboo Grove'); }, get short() { return tr('ce.t.tre', 'Bamboo Grove'); }, tier: 'CANH_DONG_TRE', terrain: 'RUNG', ...clampPt(midAllX + px * (spread * 1.15), midAllY + py * (spread * 1.15)), ownerId: null },
-    { code: 'OUTPOST_IRON', get name() { return tr('ce.p.iron', 'Iron Ore Mine'); }, get short() { return tr('ce.t.sat', 'Iron Mine'); }, tier: 'QUANG_SAT', terrain: 'NUI', ...clampPt(midAllX - px * (spread * 1.15), midAllY - py * (spread * 1.15)), ownerId: null },
-    { code: 'OUTPOST_HORSE', get name() { return tr('ce.t.ngua', 'Horse Pasture'); }, get short() { return tr('ce.t.ngua', 'Horse Pasture'); }, tier: 'THAO_NGUYEN_NGUA', terrain: 'DONG_BANG', ...clampPt(midAllX - ux * (spread * 0.85) + px * (spread * 0.78), midAllY - uy * (spread * 0.85) + py * (spread * 0.78)), ownerId: null },
-    { code: 'OUTPOST_WOOD', get name() { return tr('ce.p.wood', 'Siege Workshop'); }, get short() { return tr('ce.t.moc', 'Timber Workshop'); }, tier: 'XUONG_MOC', terrain: 'RUNG', ...clampPt(midAllX + ux * (spread * 0.85) - px * (spread * 0.78), midAllY + uy * (spread * 0.85) - py * (spread * 0.78)), ownerId: null },
+    { code: 'OUTPOST_BAMBOO', get name() { return tr('ce.t.tre', 'Bamboo Grove'); }, get short() { return tr('ce.t.tre', 'Bamboo Grove'); }, tier: 'CANH_DONG_TRE', terrain: 'RUNG', ...clampPt(midAllX + px * (spread * 1.15), midAllY + py * (spread * 1.15)), ownerId: null, yieldMult: 1.25 },
+    { code: 'OUTPOST_IRON', get name() { return tr('ce.p.iron', 'Iron Ore Mine'); }, get short() { return tr('ce.t.sat', 'Iron Mine'); }, tier: 'QUANG_SAT', terrain: 'NUI', ...clampPt(midAllX - px * (spread * 1.15), midAllY - py * (spread * 1.15)), ownerId: null, yieldMult: 1.35, isCentralContested: true },
+    { code: 'OUTPOST_HORSE', get name() { return tr('ce.t.ngua', 'Horse Pasture'); }, get short() { return tr('ce.t.ngua', 'Horse Pasture'); }, tier: 'THAO_NGUYEN_NGUA', terrain: 'DONG_BANG', ...clampPt(midAllX - ux * (spread * 0.85) + px * (spread * 0.78), midAllY - uy * (spread * 0.85) + py * (spread * 0.78)), ownerId: null, yieldMult: 1.35, isCentralContested: true },
+    { code: 'OUTPOST_WOOD', get name() { return tr('ce.p.wood', 'Siege Workshop'); }, get short() { return tr('ce.t.moc', 'Timber Workshop'); }, tier: 'XUONG_MOC', terrain: 'RUNG', ...clampPt(midAllX + ux * (spread * 0.85) - px * (spread * 0.78), midAllY + uy * (spread * 0.85) - py * (spread * 0.78)), ownerId: null, yieldMult: 1.25 },
   );
 
   for (const cp of corridorPois) neutralTemplates.push(cp);
@@ -1790,6 +1841,9 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
       wallMaxHp: tierInfo.wallMaxHp || 44,
       wallRegenDelay: 0,
       grainStore: tierInfo.grainLoot || (nt.tier === 'KHO_LUONG' ? 40 : 18),
+      yieldMult: nt.yieldMult || 1,
+      isSafeRear: Boolean(nt.isSafeRear),
+      isCentralContested: Boolean(nt.isCentralContested),
       wounded: 0,
       woundedFrac: 0,
       cachedRegen: nt.ownerId === CONQUEST_CONSTANTS.BANDIT_FACTION_ID ? tierInfo.banditRegenPerSec : 0,
@@ -1940,6 +1994,13 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
       if (ra !== rb) {
         parent.set(ra, rb);
         addEdge(p.a.code, p.b.code);
+      }
+    }
+
+    // Đảm bảo mọi Kho Lúa Hậu Phương luôn có đường vận lương nối thẳng về Đô Thành chính của phe đó
+    for (const [rearCode, capCode] of rearGranaryLinks) {
+      if (adjacency.has(rearCode) && adjacency.has(capCode) && !adjacency.get(rearCode).has(capCode)) {
+        addEdge(rearCode, capCode);
       }
     }
 

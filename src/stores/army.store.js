@@ -1,6 +1,7 @@
 import { reactive } from 'vue';
 import api, { apiError } from '../api/axios.js';
 import { t } from '../i18n/index.js';
+import { createDefaultCitadelUpgrades } from '../data/campaign.data.js';
 import { useCampaignStore } from './campaign.store.js';
 
 const campaign = useCampaignStore();
@@ -16,6 +17,7 @@ const state = reactive({
   clearedStages: [],
   generals: [],
   units: [],
+  citadelUpgrades: createDefaultCitadelUpgrades(),
   unlocked: {
     clearedChapters: 0,
     generals: [],
@@ -33,6 +35,13 @@ const state = reactive({
     state.clearedStages = Array.isArray(profile.campaign?.clearedStages) ? profile.campaign.clearedStages : [];
     state.generals = Array.isArray(profile.generals) ? profile.generals : [];
     state.units = Array.isArray(profile.units) ? profile.units : [];
+    if (profile.campaign?.citadelUpgrades) {
+      state.citadelUpgrades = {
+        ...createDefaultCitadelUpgrades(),
+        ...profile.campaign.citadelUpgrades,
+      };
+      campaign.upgrades.citadel = { ...state.citadelUpgrades };
+    }
     if (profile.unlocked) state.unlocked = profile.unlocked;
     state.loaded = true;
 
@@ -83,6 +92,7 @@ const state = reactive({
         clearedStages: campaign.clearedStages,
         stageStars: campaign.stageStars,
         troopUpgrades: campaign.upgrades.troops,
+        citadelUpgrades: state.citadelUpgrades,
       });
       state.applyProfile(data);
     } catch { /* ignore */ }
@@ -168,6 +178,22 @@ const state = reactive({
       return data;
     } catch (err) {
       state.error = apiError(err, t('store.army.unitSkillErr'));
+      throw err;
+    } finally {
+      state.busy = false;
+    }
+  },
+
+  async upgradeCitadel(branchKey) {
+    state.busy = true;
+    state.clearFeedback();
+    try {
+      const { data } = await api.post(`/player/citadel/${encodeURIComponent(branchKey)}/upgrade`);
+      state.applyProfile(data.profile);
+      state.notice = t('citadel.upgraded', { lv: data.level, cost: Number(data.cost || 0).toLocaleString() });
+      return data;
+    } catch (err) {
+      state.error = apiError(err, t('citadel.upgradeErr'));
       throw err;
     } finally {
       state.busy = false;

@@ -6,6 +6,36 @@
     "storyEyebrow": "Thái Thú · Đại Sa Bàn Tam Quốc",
     "quote": "“Thiên hạ đại thế, phân cửu tất hợp, hợp cửu tất phân.”"
   },
+  "citadel": {
+    "tabTitle": "Thành Trì",
+    "introDesc": "Công nghệ Thành Trì áp dụng vĩnh viễn cho Đô thành chính ở mọi bản đồ và cộng hưởng 35% cho thành nhỏ khi nâng cấp trong trận.",
+    "upgraded": "Đã nâng cấp Thành Trì lên Lv.{lv} (-{cost} vàng).",
+    "upgradeErr": "Không thể nâng cấp Thành Trì.",
+    "granary": {
+      "name": "Mở Rộng Kho Lương",
+      "desc": "+8% sức chứa lúa tối đa và -2.5% hao hụt vận lương mỗi cấp."
+    },
+    "barracks": {
+      "name": "Doanh Trại Tinh Nhuệ",
+      "desc": "+4% tốc độ chiêu mộ Đô thành (+1.5% thành nhỏ) mỗi cấp."
+    },
+    "walls": {
+      "name": "Tường Thành Kiên Cố",
+      "desc": "+6% độ bền tường thành và -2% sát thương công thành mỗi cấp."
+    },
+    "caravan": {
+      "name": "Thương Đội Hậu Cần",
+      "desc": "+3.5% tốc độ xe ngựa vận lương và +4% sản lượng lúa Đô thành mỗi cấp."
+    },
+    "watchtower": {
+      "name": "Địa Đạo & Cảnh Giới",
+      "desc": "+5% tầm nhìn trinh sát và +3% hồi phục thương binh khi thủ thành mỗi cấp."
+    },
+    "arsenal": {
+      "name": "Công Xưởng Thủ Thành",
+      "desc": "+4% sát thương tháp pháo thủ thành và +3% cộng hưởng nâng cấp thành nhỏ mỗi cấp."
+    }
+  },
   "mobile": {
     "eyebrow": "Tối ưu hiển thị",
     "rotateTitle": "Vui lòng xoay ngang điện thoại",
@@ -1954,6 +1984,12 @@
     "vassalOf": "{r} · TRỰC THUỘC {o}",
     "p": {
       "dep": "Kho Lương Tiền Tuyến",
+      "rearDep": "Kho Lúa Hậu Phương",
+      "rearDeps": "Kho Hậu Phương",
+      "grandDep": "Đại Kho Trung Tâm",
+      "grandDeps": "Đại Kho",
+      "fertile": "Cánh Đồng Màu Mỡ",
+      "fertiles": "Đồng Màu Mỡ",
       "deps": "Kho Lương",
       "farms": "Cánh Đồng Lúa",
       "ranchs": "Trại Chăn Nuôi",
@@ -2365,6 +2401,14 @@
       "maxSustain": "Ước tính nuôi tối đa:",
       "maxMarch": "Đủ xuất 1 đợt:",
       "sendWagon": "🐴 Vận lương bằng xe ngựa",
+      "grainStock": "Kho lúa",
+      "grainNet": "Ròng:",
+      "grainSustain": "Nuôi quân:",
+      "grainSelfSustain": "Tự cung đủ",
+    "cityUpgradeBtn": "⬆ Nâng cấp thành Lv.{lv} (🌾 {cost})",
+    "cityMaxLv": "Thành đã đạt cấp tối đa (Lv.5)",
+    "cityUpgradedToast": "🏰 {name} đã nâng lên Cấp {lv}! (+Lúa, +Hồi quân, +Tường)",
+    "cityUpgradeNoGrain": "⚠ Không đủ lúa trong kho ({cur}/{cost}) để nâng cấp thành!",
       "supplyPickPrompt": "Chọn thành đích nhận lương từ {c} trên bản đồ",
       "supplyPickCancel": "Hủy",
       "fogDesc": "🌫️ Đang trong Sương Mù Chiến Tranh — cử quân lại gần, đặt Mai Phục kề cạnh, hoặc chờ Thám Báo khi địch áp đảo ≥1.5× để biết quân số!",

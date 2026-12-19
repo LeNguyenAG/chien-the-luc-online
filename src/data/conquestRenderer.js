@@ -2324,6 +2324,43 @@ export function drawFortressCitadel(ctx, node, faction, { elapsed, hoveredCode, 
   ctx.fillStyle = '#fff7de';
   ctx.fillText(node.labelText, x + (faction || isBandit ? 5 : 0), tagY);
 
+  // Huy hiệu bông lúa + thanh tiến độ kho lương gọn nhẹ (chỉ cập nhật chuỗi khi số nguyên đổi, 0 shadowBlur!)
+  if (!fogHidden && (faction || node.tier === 'KHO_LUONG')) {
+    const gVal = Math.max(0, Math.floor(Number(node.localGrain ?? 0)));
+    const gMax = Math.max(1, Math.round(Number(node.localGrainMax || (node.tier === 'KHO_LUONG' ? 2400 : 1400))));
+    const gRatio = Math.max(0, Math.min(1, gVal / gMax));
+    if (node._grainLabelInt !== gVal) {
+      node._grainLabelInt = gVal;
+      node._grainLabelTxt = `🌾 ${gVal}`;
+    }
+    const isLow = gRatio < 0.25;
+    const isMid = !isLow && gRatio < 0.55;
+    const gColor = isLow ? '#ef4444' : isMid ? '#eab308' : '#4ade80';
+    const gTextCol = isLow ? '#fca5a5' : isMid ? '#fef08a' : '#dcfce7';
+    const gw = 148;
+    const gh = 30;
+    const gx = x - gw / 2;
+    const gy = tagY + 30;
+
+    ctx.fillStyle = isLow ? 'rgba(42, 12, 10, 0.92)' : 'rgba(12, 10, 7, 0.9)';
+    ctx.strokeStyle = gColor;
+    ctx.lineWidth = 2.4;
+    ctx.fillRect(gx, gy, gw, gh);
+    ctx.strokeRect(gx, gy, gw, gh);
+
+    // Thanh tiến độ mảnh ở mép dưới huy hiệu
+    const barPad = 4;
+    const barW = gw - barPad * 2;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.fillRect(gx + barPad, gy + gh - 7, barW, 4);
+    ctx.fillStyle = gColor;
+    ctx.fillRect(gx + barPad, gy + gh - 7, Math.max(2, Math.round(barW * gRatio)), 4);
+
+    ctx.font = '800 20px system-ui, sans-serif';
+    ctx.fillStyle = gTextCol;
+    ctx.fillText(node._grainLabelTxt, x, gy + 12);
+  }
+
   if (node.wounded > 0) {
     ctx.font = '800 27px system-ui, sans-serif';
     ctx.fillStyle = '#8ef5b3';

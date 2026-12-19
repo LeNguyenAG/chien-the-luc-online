@@ -23,6 +23,8 @@ import { isWarAudioUnlocked, subscribeWarAudioState, unlockWarAudio } from '../d
 import { acquireFocusMode, deepClone } from '../utils/activityManager.js';
 import { clearActiveMatchState, saveActiveMatchState } from '../utils/activeMatchStorage.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
+import { useArmyStore } from '../stores/army.store.js';
+import { computeCitadelModifiers } from '../data/campaign.data.js';
 import ConquestControlModal from './ConquestControlModal.vue';
 import DeployModal from './DeployModal.vue';
 import LanguageSwitcher from './LanguageSwitcher.vue';
@@ -130,6 +132,7 @@ const props = defineProps({
 
 const emit = defineEmits(['match-end', 'match-recorded', 'exit', 'update-controls']);
 const mp = useMultiplayerStore();
+const armyStore = useArmyStore();
 let unsubMp = null;
 let netSyncAccum = 0;
 let localSaveAccum = 0;
@@ -540,6 +543,8 @@ function initGame() {
       ? Math.max(320, Math.round((n.grainStore || 55) * 8 + n.troops * 2))
       : Math.max(80, Math.round((n.grainStore || 40) * 5 + n.troops * 1.6));
     n.localGrainMax = n.tier === 'KHO_LUONG' ? 2400 : 1400;
+    n.cityLevel = 1;
+    n.cityRegenMult = 1;
     measureAndCacheNodeLabel(n);
   }
 
@@ -547,6 +552,21 @@ function initGame() {
     const myCities = nodes.filter((n) => n.ownerId === f.id);
     const capital = myCities.find((n) => n.tier === 'DO_THANH') || myCities[0];
     const frontline = myCities.find((n) => n.code !== capital?.code) || capital;
+    // Cache chỉ số Công nghệ Thành trì 1 lần duy nhất lúc bắt đầu trận -> 0 lag mỗi frame!
+    f.citadelMods = !f.isAi ? computeCitadelModifiers(armyStore.citadelUpgrades) : null;
+    if (f.citadelMods) {
+      const cm = f.citadelMods;
+      for (const c of myCities) {
+        const isCap = c.code === capital?.code;
+        const capScale = isCap ? cm.grainCapMult : (1 + (cm.grainCapMult - 1) * 0.35);
+        const wallScale = isCap ? cm.wallHpMult : (1 + (cm.wallHpMult - 1) * 0.35);
+        c.localGrainMax = Math.round(c.localGrainMax * capScale);
+        c.wallMaxHp = Math.round((c.wallMaxHp || 55) * wallScale);
+        c.wallHp = c.wallMaxHp;
+        c.cityRegenMult = isCap ? cm.capitalRegenMult : cm.smallCityRegenMult;
+        if (isCap) c.yieldMult = Number(c.yieldMult || 1) * cm.capitalGrainYieldMult;
+      }
+    }
     for (const g of f.generals || []) { g.stationedCode = null; g.marchingConvoyId = null; }
     const ready = (f.generals || []).filter((g) => g.status === 'SAN_SANG');
     if (capital && ready[0]) ready[0].stationedCode = capital.code;
@@ -1100,6 +1120,41 @@ function closeDeployModal() {
   if (!isOnline.value && !pendingSupply.value) {
     paused.value = wasPausedBeforeDeploy;
   }
+}
+
+function getInBattleCityUpgradeCost(node) {
+  const lv = Math.max(1, Number(node?.cityLevel || 1));
+  if (lv >= 5) return null;
+  return Math.round((180 * Math.pow(1.55, lv - 1)) / 10) * 10;
+}
+
+function upgradeCityInBattle(nodeCode) {
+  if (!state || matchEnded.value || isObserver.value) return false;
+  const fid = primaryMobileFid.value || 'F1';
+  const node = state.nodeByCode?.[nodeCode];
+  if (!node || node.ownerId !== fid) return false;
+  const curLv = Math.max(1, Number(node.cityLevel || 1));
+  const cost = getInBattleCityUpgradeCost(node);
+  if (cost === null) return false;
+  const curGrain = Math.floor(Number(node.localGrain || 0));
+  if (curGrain < cost) {
+    showCmdToast(t('cb.u.cityUpgradeNoGrain', { cur: curGrain, cost }));
+    return false;
+  }
+  const f = state.factionById?.[fid];
+  const resMult = Number(f?.citadelMods?.smallCityResonanceMult || 1);
+  node.localGrain = curGrain - cost;
+  node.cityLevel = curLv + 1;
+  node.yieldMult = Number((Number(node.yieldMult || 1) * (1 + 0.18 * resMult)).toFixed(3));
+  node.localGrainMax = Math.round((node.localGrainMax || 1400) * 1.15);
+  node.wallMaxHp = Math.round((node.wallMaxHp || 55) * (1 + 0.2 * resMult));
+  node.wallHp = Math.min(node.wallMaxHp, Math.round((node.wallHp || 55) + node.wallMaxHp * 0.25));
+  node.flash = 0.55;
+  refreshCachedRegen();
+  playSyncSfx('capture');
+  showCmdToast(t('cb.u.cityUpgradedToast', { name: node.short || node.name, lv: node.cityLevel }));
+  syncHud();
+  return true;
 }
 
 function cancelSupplyTargetMode() {
@@ -2730,7 +2785,10 @@ function refreshCachedRegen() {
     if (node.ownerId === CONQUEST_CONSTANTS.BANDIT_FACTION_ID) {
       node.cachedRegen = computeNodeRegenPerSec(node, null, state.nodes, state.adjacency);
     } else if (node.ownerId && modsByFaction[node.ownerId]) {
-      node.cachedRegen = computeNodeRegenPerSec(node, state.factionById[node.ownerId], state.nodes, state.adjacency, modsByFaction[node.ownerId]);
+      const baseRegen = computeNodeRegenPerSec(node, state.factionById[node.ownerId], state.nodes, state.adjacency, modsByFaction[node.ownerId]);
+      const lvMult = 1 + (Math.max(1, Number(node.cityLevel || 1)) - 1) * 0.12;
+      const citMult = Number(node.cityRegenMult || 1);
+      node.cachedRegen = Math.round(baseRegen * lvMult * citMult * 100) / 100;
     } else {
       node.cachedRegen = 0;
     }
@@ -4426,6 +4484,12 @@ function syncHud() {
       const terrainInfo = getTerrainTacticalInfo(n.terrain);
       const nodeGrainRate = computeNodeGrainPerSec(n, cal.season);
       const grainEconomy = computeNodeGrainEconomy(n, cal.season);
+      const localUpkeepPerSec = (Number(n.troops || 0) * Number(GRAIN_LOGISTICS_RULES.TROOP_UPKEEP_PER_SEC || 0.012));
+      const grainNetPerSec = Number((grainEconomy.ratePerSec - localUpkeepPerSec).toFixed(2));
+      const grainSustainSec = grainNetPerSec < -0.01
+        ? Math.max(0, Math.floor((grainEconomy.localGrain || 0) / Math.abs(grainNetPerSec)))
+        : null;
+      const grainLow = (grainEconomy.localGrain || 0) / Math.max(1, grainEconomy.localGrainMax || 1400) < 0.25;
       const turret = tier.turret || null;
       const hasPho1 = Boolean(ownerF?.generals?.some((g) => g.role === 'PHO_TUONG_1' && g.stationedCode === n.code && g.status === 'SAN_SANG'));
       const firepower = turret
@@ -4463,6 +4527,11 @@ function syncHud() {
         grainRate: nodeGrainRate.toFixed(1),
         grainStore: Math.round(n.grainStore || tier.grainLoot || 18),
         grainEconomy,
+        grainNetPerSec,
+        grainSustainSec,
+        grainLow,
+        cityLevel: Math.max(1, Number(n.cityLevel || 1)),
+        cityUpgradeCost: getInBattleCityUpgradeCost(n),
         isOwnedByViewer: Boolean(viewerFid && n.ownerId === viewerFid),
         fogHidden: !vis.visible,
         intelNote: vis.reason === 'OVERWHELM_INTEL' ? t('cb.intelOver', { s: vis.remainingSec }) : '',
@@ -7000,14 +7069,28 @@ onBeforeUnmount(() => {
         <div class="nic-terrain">
           <div class="nic-t-row">
             <b>{{ hud.inspectedNode.terrainIcon }} {{ hud.inspectedNode.terrainName }}</b>
-            <span class="nic-grain">🌾 +{{ hud.inspectedNode.grainRate }}/s · Kho: {{ hud.inspectedNode.grainEconomy?.localGrain ?? hud.inspectedNode.grainStore }}</span>
+            <span class="nic-grain" :class="{ low: hud.inspectedNode.grainLow }">
+              🌾 {{ t('cb.u.grainStock') }}: <b>{{ hud.inspectedNode.grainEconomy?.localGrain ?? hud.inspectedNode.grainStore }} / {{ hud.inspectedNode.grainEconomy?.localGrainMax ?? 1400 }}</b>
+            </span>
           </div>
           <div v-if="hud.inspectedNode.grainEconomy" class="nic-econ-box">
             <div class="nic-econ-line">
-              <span>{{ t('cb.u.output') }} <b>+{{ hud.inspectedNode.grainEconomy.ratePerSec }}/s</b> ({{ hud.inspectedNode.grainEconomy.ratePerMin }}/m · {{ hud.inspectedNode.grainEconomy.ratePerHour.toLocaleString() }}/h)</span>
+              <span>{{ t('cb.u.output') }} <b>+{{ hud.inspectedNode.grainEconomy.ratePerSec }}/s</b></span>
+              <span>
+                {{ t('cb.u.grainNet') }}
+                <b :style="{ color: hud.inspectedNode.grainNetPerSec >= 0 ? '#86efac' : '#fca5a5' }">
+                  {{ hud.inspectedNode.grainNetPerSec >= 0 ? '+' : '' }}{{ hud.inspectedNode.grainNetPerSec }}/s
+                </b>
+              </span>
               <span v-if="hud.inspectedNode.grainEconomy.isOutpost" class="nic-garr-bonus">{{ t('cb.u.garrBonus', { n: hud.inspectedNode.grainEconomy.garrisonBonusPct }) }}</span>
             </div>
             <div class="nic-econ-line">
+              <span>
+                {{ t('cb.u.grainSustain') }}
+                <b :style="{ color: hud.inspectedNode.grainSustainSec === null ? '#86efac' : '#fde047' }">
+                  {{ hud.inspectedNode.grainSustainSec === null ? t('cb.u.grainSelfSustain') : formatTime(hud.inspectedNode.grainSustainSec) }}
+                </b>
+              </span>
               <span>{{ t('cb.u.maxSustain') }} <b>{{ hud.inspectedNode.grainEconomy.maxSustainedTroops }} {{ t('cv.troops') }}</b></span>
               <span>{{ t('cb.u.maxMarch') }} <b>~{{ hud.inspectedNode.grainEconomy.maxMarchTroops }} {{ t('cv.troops') }}</b></span>
             </div>
@@ -7019,6 +7102,15 @@ onBeforeUnmount(() => {
               @click.stop.prevent
             >
               {{ t('cb.u.sendWagon') }}
+            </button>
+            <button
+              v-if="hud.inspectedNode.isOwnedByViewer && !isObserver && hud.inspectedNode.cityUpgradeCost !== null"
+              type="button"
+              class="nic-supply-btn nic-upg-btn"
+              @pointerdown.stop.prevent="upgradeCityInBattle(hud.inspectedNode.code)"
+              @click.stop.prevent
+            >
+              {{ t('cb.u.cityUpgradeBtn', { lv: hud.inspectedNode.cityLevel + 1, cost: hud.inspectedNode.cityUpgradeCost }) }}
             </button>
           </div>
           <p class="nic-pros">🟢 {{ hud.inspectedNode.terrainPros }}</p>

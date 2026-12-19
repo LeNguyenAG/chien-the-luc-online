@@ -4,7 +4,9 @@ import {
   CAMPAIGN_ECONOMY,
   CAMPAIGN_STAGES,
   CAMPAIGN_STAGE_BY_ID,
+  CITADEL_UPGRADES,
   computeCampaignPlayerBonuses,
+  createDefaultCitadelUpgrades,
   getGeneralUpgradeCost,
   getTroopUpgradeCost,
 } from '../data/campaign.data.js';
@@ -48,6 +50,7 @@ function createDefaultUpgrades() {
     generals: Object.fromEntries(
       CAMPAIGN_ECONOMY.generalUpgrade.roles.map((role) => [role, 1]),
     ),
+    citadel: createDefaultCitadelUpgrades(),
   };
 }
 
@@ -83,6 +86,12 @@ function normalizeSave(raw) {
       CAMPAIGN_ECONOMY.generalUpgrade.roles.map((role) => [
         role,
         clampLevel(raw.upgrades?.generals?.[role]),
+      ]),
+    ),
+    citadel: Object.fromEntries(
+      Object.keys(CITADEL_UPGRADES).map((k) => [
+        k,
+        Math.max(1, Math.min(CITADEL_UPGRADES[k].maxLevel || 20, Math.floor(Number(raw.upgrades?.citadel?.[k]) || 1))),
       ]),
     ),
   };

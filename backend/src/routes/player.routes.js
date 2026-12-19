@@ -5,6 +5,9 @@ import {
   CAMPAIGN_CHAPTERS,
   CAMPAIGN_ECONOMY,
   CAMPAIGN_STAGE_BY_ID,
+  CITADEL_UPGRADES,
+  createDefaultCitadelUpgrades,
+  getCitadelUpgradeCost,
   getGeneralUpgradeCost,
   getTroopUpgradeCost,
 } from '../../../src/data/campaign.data.js';
@@ -119,7 +122,18 @@ async function loadFullProfile(userId, displayName = '') {
   const camp = campRows[0];
   const clearedStages = parseJson(camp.cleared_stages, []);
   const stageStars = parseJson(camp.stage_stars, {});
-  const troopUpgrades = parseJson(camp.troop_upgrades, { attack: 1, defense: 1, regen: 1 });
+  const rawTroopUpgrades = parseJson(camp.troop_upgrades, { attack: 1, defense: 1, regen: 1 });
+  const troopUpgrades = {
+    attack: Number(rawTroopUpgrades?.attack || 1),
+    defense: Number(rawTroopUpgrades?.defense || 1),
+    regen: Number(rawTroopUpgrades?.regen || 1),
+  };
+  const defCitadel = createDefaultCitadelUpgrades();
+  const rawCitadel = rawTroopUpgrades?.citadel && typeof rawTroopUpgrades.citadel === 'object' ? rawTroopUpgrades.citadel : {};
+  const citadelUpgrades = {};
+  for (const key of Object.keys(defCitadel)) {
+    citadelUpgrades[key] = Math.max(1, Math.min(CITADEL_UPGRADES[key]?.maxLevel || 20, Number(rawCitadel[key]) || 1));
+  }
   const unlocked = await syncUnlocksFromStages(userId, clearedStages);
 
   const [genRows] = await pool.query(
@@ -138,6 +152,7 @@ async function loadFullProfile(userId, displayName = '') {
       clearedStages,
       stageStars,
       troopUpgrades,
+      citadelUpgrades,
       updatedAt: camp.updated_at,
     },
     generals: genRows.map((g) => ({
@@ -189,13 +204,23 @@ router.put('/campaign', requireAuth, async (req, res) => {
       ? Array.from(new Set(body.clearedStages.filter((id) => Boolean(CAMPAIGN_STAGE_BY_ID[id]))))
       : [];
     const stageStars = body.stageStars && typeof body.stageStars === 'object' ? body.stageStars : {};
+    const prevProfile = await loadFullProfile(req.user.id, req.user.displayName);
+    const incomingCitadel = body.citadelUpgrades && typeof body.citadelUpgrades === 'object'
+      ? body.citadelUpgrades
+      : prevProfile.campaign.citadelUpgrades;
+    const defCit = createDefaultCitadelUpgrades();
+    const safeCitadel = {};
+    for (const k of Object.keys(defCit)) {
+      safeCitadel[k] = Math.max(1, Math.min(CITADEL_UPGRADES[k]?.maxLevel || 20, Number(incomingCitadel?.[k]) || 1));
+    }
     const troopUpgrades = body.troopUpgrades && typeof body.troopUpgrades === 'object'
       ? {
           attack: Math.max(1, Math.min(CAMPAIGN_ECONOMY.maxLevel, Number(body.troopUpgrades.attack) || 1)),
           defense: Math.max(1, Math.min(CAMPAIGN_ECONOMY.maxLevel, Number(body.troopUpgrades.defense) || 1)),
           regen: Math.max(1, Math.min(CAMPAIGN_ECONOMY.maxLevel, Number(body.troopUpgrades.regen) || 1)),
+          citadel: safeCitadel,
         }
-      : { attack: 1, defense: 1, regen: 1 };
+      : { attack: 1, defense: 1, regen: 1, citadel: safeCitadel };
     const gold = Math.max(0, Math.floor(Number(body.gold) || 0));
     const unlockedChapters = Math.max(1, Math.min(CAMPAIGN_CHAPTERS.length, Number(body.unlockedChapters) || 1));
 
@@ -261,7 +286,11 @@ router.post('/troops/:statKey/upgrade', requireAuth, async (req, res) => {
     if (cost === null) return res.status(400).json({ message: 'Đã đạt cấp tối đa.' });
     if (profile.campaign.gold < cost) return res.status(400).json({ message: 'Không đủ vàng để nâng cấp.' });
 
-    const nextUpgrades = { ...profile.campaign.troopUpgrades, [statKey]: curLv + 1 };
+    const nextUpgrades = {
+      ...profile.campaign.troopUpgrades,
+      [statKey]: curLv + 1,
+      citadel: profile.campaign.citadelUpgrades,
+    };
     await pool.query(
       'UPDATE player_campaign SET gold = gold - ?, troop_upgrades = ? WHERE user_id = ?',
       [cost, JSON.stringify(nextUpgrades), req.user.id],
@@ -272,6 +301,34 @@ router.post('/troops/:statKey/upgrade', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[PLAYER TROOP UPGRADE]', err);
     return res.status(500).json({ message: 'Không thể nâng cấp quân đội.' });
+  }
+});
+
+// POST /api/player/citadel/:branchKey/upgrade — Nâng cấp 1 trong 6 nhánh Công nghệ Thành Trì
+router.post('/citadel/:branchKey/upgrade', requireAuth, async (req, res) => {
+  try {
+    const branchKey = String(req.params.branchKey || '');
+    if (!CITADEL_UPGRADES[branchKey]) {
+      return res.status(400).json({ message: 'Nhánh nâng cấp thành trì không hợp lệ.' });
+    }
+    const profile = await loadFullProfile(req.user.id, req.user.displayName);
+    const curLv = Number(profile.campaign.citadelUpgrades?.[branchKey] || 1);
+    const cost = getCitadelUpgradeCost(branchKey, curLv);
+    if (cost === null) return res.status(400).json({ message: 'Đã đạt cấp tối đa.' });
+    if (profile.campaign.gold < cost) return res.status(400).json({ message: 'Không đủ vàng để nâng cấp.' });
+
+    const nextCitadel = { ...profile.campaign.citadelUpgrades, [branchKey]: curLv + 1 };
+    const nextPayload = { ...profile.campaign.troopUpgrades, citadel: nextCitadel };
+    await pool.query(
+      'UPDATE player_campaign SET gold = gold - ?, troop_upgrades = ? WHERE user_id = ?',
+      [cost, JSON.stringify(nextPayload), req.user.id],
+    );
+
+    const updated = await loadFullProfile(req.user.id, req.user.displayName);
+    return res.json({ branchKey, cost, level: curLv + 1, profile: updated });
+  } catch (err) {
+    console.error('[PLAYER CITADEL UPGRADE]', err);
+    return res.status(500).json({ message: 'Không thể nâng cấp thành trì.' });
   }
 });
 

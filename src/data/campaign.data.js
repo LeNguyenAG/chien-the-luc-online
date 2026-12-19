@@ -18,44 +18,49 @@ export const CAMPAIGN_START_TERRITORY = 'NAM_MAN';
 export const CAMPAIGN_ECONOMY = Object.freeze({
   replayGoldRatio: 0.35, // Thưởng vàng khi đánh lại ải đã qua (tránh farm quá dễ)
   starBonusRatio: Object.freeze({ 1: 0, 2: 0.1, 3: 0.2 }), // Thưởng thêm theo số sao
-  maxLevel: 10,
+  maxLevel: 25,
+  citadelMaxLevel: 20,
   troopUpgrades: Object.freeze({
     attack: Object.freeze({
       key: 'attack',
       get name() { return tr('data.campaign.econ.attackName', "Weapon Forging"); },
-      get description() { return tr('data.campaign.econ.attackDesc', "+4% attack in field battles and sieges per level."); },
-      baseCost: 80,
-      growth: 1.35,
-      bonusPerLevel: 0.04,
+      get description() { return tr('data.campaign.econ.attackDesc', "+3.5% attack in field battles and sieges per level."); },
+      baseCost: 85,
+      growthEarly: 1.36,
+      growthLate: 1.48,
+      bonusPerLevel: 0.035,
       unit: 'pct',
     }),
     defense: Object.freeze({
       key: 'defense',
       get name() { return tr('data.campaign.econ.defenseName', "Armor & Shields"); },
-      get description() { return tr('data.campaign.econ.defenseDesc', "+4% fortress defense and lower casualties per level."); },
-      baseCost: 80,
-      growth: 1.35,
-      bonusPerLevel: 0.04,
+      get description() { return tr('data.campaign.econ.defenseDesc', "+3.5% fortress defense and lower casualties per level."); },
+      baseCost: 85,
+      growthEarly: 1.36,
+      growthLate: 1.48,
+      bonusPerLevel: 0.035,
       unit: 'pct',
     }),
     regen: Object.freeze({
       key: 'regen',
       get name() { return tr('data.campaign.econ.regenName', "Provisions & Levy"); },
-      get description() { return tr('data.campaign.econ.regenDesc', "+5% troop regen per second and +3 reserve troops per level."); },
-      baseCost: 80,
-      growth: 1.35,
-      bonusPerLevel: 0.05,
-      reservePerLevel: 3,
+      get description() { return tr('data.campaign.econ.regenDesc', "+4% troop regen per second and +2 reserve troops per level."); },
+      baseCost: 85,
+      growthEarly: 1.36,
+      growthLate: 1.48,
+      bonusPerLevel: 0.04,
+      reservePerLevel: 2,
       unit: 'pct',
     }),
   }),
   generalUpgrade: Object.freeze({
     get name() { return tr('data.campaign.econ.genName', "General Drilling"); },
-    get description() { return tr('data.campaign.econ.genDesc', "+5% garrison general buff & +10% post-battle recovery speed per level."); },
-    baseCost: 100,
-    growth: 1.34,
-    buffPerLevel: 0.05,
-    recoveryPerLevel: 0.1,
+    get description() { return tr('data.campaign.econ.genDesc', "+4% garrison general buff & +8% post-battle recovery speed per level."); },
+    baseCost: 110,
+    growthEarly: 1.36,
+    growthLate: 1.48,
+    buffPerLevel: 0.04,
+    recoveryPerLevel: 0.08,
     roles: Object.freeze([
       'CHU_CONG',
       'DAI_TUONG',
@@ -68,25 +73,136 @@ export const CAMPAIGN_ECONOMY = Object.freeze({
 });
 
 /**
- * Chi phí nâng cấp 1 chỉ số Lính từ `currentLevel` lên `currentLevel + 1`.
- * Bảng giá (Lv1->10): 80, 110, 150, 200, 270, 360, 480, 650, 880 (Tổng 3.180/chỉ số).
+ * 6 nhánh Công nghệ Nâng cấp Thành trì vĩnh viễn (áp dụng cho Đô thành chính mọi bản đồ + cộng hưởng 35% cho thành nhỏ).
  */
-export function getTroopUpgradeCost(currentLevel = 1) {
-  const lv = Math.max(1, Math.floor(Number(currentLevel) || 1));
-  if (lv >= CAMPAIGN_ECONOMY.maxLevel) return null;
-  const { baseCost, growth } = CAMPAIGN_ECONOMY.troopUpgrades.attack;
-  return Math.round((baseCost * Math.pow(growth, lv - 1)) / 10) * 10;
+export const CITADEL_UPGRADES = Object.freeze({
+  granary: Object.freeze({
+    key: 'granary',
+    icon: '🌾',
+    color: '#eab308',
+    baseCost: 100,
+    maxLevel: 20,
+    get name() { return tr('citadel.granary.name', 'Imperial Granary'); },
+    get description() { return tr('citadel.granary.desc', '+8% max grain capacity & -2.5% supply transit loss per level.'); },
+    perLevel: { grainCapPct: 0.08, transitLossReducePct: 0.025 },
+  }),
+  barracks: Object.freeze({
+    key: 'barracks',
+    icon: '⚔️',
+    color: '#ef4444',
+    baseCost: 110,
+    maxLevel: 20,
+    get name() { return tr('citadel.barracks.name', 'Elite Barracks'); },
+    get description() { return tr('citadel.barracks.desc', '+4% capital troop recruitment speed (+1.5% small cities) per level.'); },
+    perLevel: { regenPct: 0.04 },
+  }),
+  walls: Object.freeze({
+    key: 'walls',
+    icon: '🧱',
+    color: '#f97316',
+    baseCost: 105,
+    maxLevel: 20,
+    get name() { return tr('citadel.walls.name', 'Fortified Ramparts'); },
+    get description() { return tr('citadel.walls.desc', '+6% wall durability & -2% siege damage taken per level.'); },
+    perLevel: { wallHpPct: 0.06, siegeResistPct: 0.02 },
+  }),
+  caravan: Object.freeze({
+    key: 'caravan',
+    icon: '🐴',
+    color: '#10b981',
+    baseCost: 100,
+    maxLevel: 20,
+    get name() { return tr('citadel.caravan.name', 'Logistics Caravan'); },
+    get description() { return tr('citadel.caravan.desc', '+3.5% supply wagon speed & +4% capital grain yield per level.'); },
+    perLevel: { wagonSpeedPct: 0.035, grainYieldPct: 0.04 },
+  }),
+  watchtower: Object.freeze({
+    key: 'watchtower',
+    icon: '🗼',
+    color: '#38bdf8',
+    baseCost: 95,
+    maxLevel: 20,
+    get name() { return tr('citadel.watchtower.name', 'Watchtower & Tunnels'); },
+    get description() { return tr('citadel.watchtower.desc', '+5% scout vision range & +3% wounded recovery while defending per level.'); },
+    perLevel: { visionPct: 0.05, defendHealPct: 0.03 },
+  }),
+  arsenal: Object.freeze({
+    key: 'arsenal',
+    icon: '💣',
+    color: '#a855f7',
+    baseCost: 115,
+    maxLevel: 20,
+    get name() { return tr('citadel.arsenal.name', 'Citadel Arsenal'); },
+    get description() { return tr('citadel.arsenal.desc', '+4% tower/cannon defense fire & +3% in-battle city upgrade resonance per level.'); },
+    perLevel: { turretDmgPct: 0.04, resonancePct: 0.03 },
+  }),
+});
+
+export function createDefaultCitadelUpgrades() {
+  return { granary: 1, barracks: 1, walls: 1, caravan: 1, watchtower: 1, arsenal: 1 };
+}
+
+function calcExponentialCost(baseCost, lv, maxLevel, growthEarly = 1.36, growthLate = 1.48) {
+  if (lv >= maxLevel) return null;
+  const earlySteps = Math.min(8, Math.max(0, lv - 1));
+  const lateSteps = Math.max(0, lv - 9);
+  const raw = baseCost * Math.pow(growthEarly, earlySteps) * Math.pow(growthLate, lateSteps);
+  return Math.round(raw / 10) * 10;
 }
 
 /**
- * Chi phí nâng cấp 1 Võ Tướng từ `currentLevel` lên `currentLevel + 1`.
- * Bảng giá (Lv1->10): 100, 130, 180, 240, 320, 430, 580, 780, 1040 (Tổng 3.800/tướng).
+ * Chi phí nâng cấp 1 chỉ số Lính / Binh chủng từ `currentLevel` lên `currentLevel + 1` (Max Lv 25).
+ * Giai đoạn đầu (Lv1->9) tăng vừa phải (1.36^n), từ Lv10 trở đi tăng mạnh theo cấp số nhân (1.48^n).
+ */
+export function getTroopUpgradeCost(currentLevel = 1) {
+  const lv = Math.max(1, Math.floor(Number(currentLevel) || 1));
+  const { baseCost, growthEarly, growthLate } = CAMPAIGN_ECONOMY.troopUpgrades.attack;
+  return calcExponentialCost(baseCost, lv, CAMPAIGN_ECONOMY.maxLevel, growthEarly, growthLate);
+}
+
+/**
+ * Chi phí nâng cấp 1 Võ Tướng từ `currentLevel` lên `currentLevel + 1` (Max Lv 25).
  */
 export function getGeneralUpgradeCost(currentLevel = 1) {
   const lv = Math.max(1, Math.floor(Number(currentLevel) || 1));
-  if (lv >= CAMPAIGN_ECONOMY.maxLevel) return null;
-  const { baseCost, growth } = CAMPAIGN_ECONOMY.generalUpgrade;
-  return Math.round((baseCost * Math.pow(growth, lv - 1)) / 10) * 10;
+  const { baseCost, growthEarly, growthLate } = CAMPAIGN_ECONOMY.generalUpgrade;
+  return calcExponentialCost(baseCost, lv, CAMPAIGN_ECONOMY.maxLevel, growthEarly, growthLate);
+}
+
+/**
+ * Chi phí nâng cấp 1 nhánh Thành Trì từ `currentLevel` lên `currentLevel + 1` (Max Lv 20).
+ */
+export function getCitadelUpgradeCost(branchKey, currentLevel = 1) {
+  const meta = CITADEL_UPGRADES[branchKey];
+  if (!meta) return null;
+  const lv = Math.max(1, Math.floor(Number(currentLevel) || 1));
+  return calcExponentialCost(meta.baseCost, lv, meta.maxLevel || CAMPAIGN_ECONOMY.citadelMaxLevel, 1.38, 1.5);
+}
+
+/**
+ * Tính sẵn toàn bộ hệ số cộng thêm từ Công nghệ Thành Trì (cache 1 lần đầu trận -> 0 lag mỗi frame!).
+ */
+export function computeCitadelModifiers(citadel = {}) {
+  const gLv = Math.max(1, Number(citadel?.granary || 1)) - 1;
+  const bLv = Math.max(1, Number(citadel?.barracks || 1)) - 1;
+  const wLv = Math.max(1, Number(citadel?.walls || 1)) - 1;
+  const cLv = Math.max(1, Number(citadel?.caravan || 1)) - 1;
+  const vLv = Math.max(1, Number(citadel?.watchtower || 1)) - 1;
+  const aLv = Math.max(1, Number(citadel?.arsenal || 1)) - 1;
+  return {
+    grainCapMult: 1 + gLv * 0.08,
+    transitLossMult: Math.max(0.45, 1 - gLv * 0.025),
+    capitalRegenMult: 1 + bLv * 0.04,
+    smallCityRegenMult: 1 + bLv * 0.015,
+    wallHpMult: 1 + wLv * 0.06,
+    siegeDamageTakenMult: Math.max(0.55, 1 - wLv * 0.02),
+    wagonSpeedMult: 1 + cLv * 0.035,
+    capitalGrainYieldMult: 1 + cLv * 0.04,
+    visionMult: 1 + vLv * 0.05,
+    defendHealMult: 1 + vLv * 0.03,
+    turretDmgMult: 1 + aLv * 0.04,
+    smallCityResonanceMult: 1 + aLv * 0.03,
+  };
 }
 
 /**

@@ -25,6 +25,8 @@ import { t } from '../i18n/index.js';
 import { localizeGeneralRole } from '../i18n/geo.js';
 import {
   CAMPAIGN_ECONOMY,
+  CITADEL_UPGRADES,
+  getCitadelUpgradeCost,
   getGeneralUpgradeCost,
   getTroopUpgradeCost,
 } from '../data/campaign.data.js';
@@ -57,6 +59,27 @@ const pickerCategory = ref('ALL');
 
 const maxLv = CAMPAIGN_ECONOMY.maxLevel;
 const maxSlots = SKILL_SLOT_RULES.maxSlots;
+
+const citadelCards = computed(() =>
+  Object.values(CITADEL_UPGRADES).map((meta) => {
+    const level = Math.max(1, Number(army.citadelUpgrades?.[meta.key] || 1));
+    const maxLevel = meta.maxLevel || CAMPAIGN_ECONOMY.citadelMaxLevel;
+    const cost = getCitadelUpgradeCost(meta.key, level);
+    const isMax = cost === null || level >= maxLevel;
+    const progressPct = Math.round(((level - 1) / Math.max(1, maxLevel - 1)) * 100);
+    return {
+      ...meta,
+      level,
+      maxLevel,
+      cost,
+      isMax,
+      progressPct,
+      canAfford: !isMax && army.gold >= cost,
+    };
+  }),
+);
+
+const canAffordCitadel = computed(() => citadelCards.value.some((c) => c.canAfford));
 
 const unitCards = computed(() =>
   army.units.map((u) => {
@@ -199,6 +222,10 @@ onMounted(() => {
       </button>
       <button type="button" :class="{ active: activeTab === 'UNITS' }" @click="activeTab = 'UNITS'">
         <Swords :size="16" /> {{ t('army.tabUnits', { cur: army.units.filter((u) => u.isUnlocked).length, total: army.units.length }) }}
+      </button>
+      <button type="button" :class="{ active: activeTab === 'CITADEL' }" @click="activeTab = 'CITADEL'">
+        <Castle :size="16" /> {{ t('citadel.tabTitle') }}
+        <span v-if="canAffordCitadel" class="afford-dot" />
       </button>
       <button type="button" :class="{ active: activeTab === 'CAMPAIGN_UPGRADE' }" @click="activeTab = 'CAMPAIGN_UPGRADE'">
         <ArrowUpCircle :size="16" /> {{ t('army.tabCampaignUpgrade') }}
@@ -444,6 +471,51 @@ onMounted(() => {
               </button>
             </footer>
           </template>
+        </article>
+      </div>
+    </div>
+
+    <!-- TAB NÂNG CẤP THÀNH TRÌ (áp dụng vĩnh viễn cho Đô thành chính mọi bản đồ + cộng hưởng thành nhỏ) -->
+    <div v-else-if="activeTab === 'CITADEL'" class="citadel-tab">
+      <div class="citadel-intro">
+        <Castle :size="18" />
+        <p>{{ t('citadel.introDesc') }}</p>
+      </div>
+      <div class="citadel-grid">
+        <article
+          v-for="c in citadelCards"
+          :key="c.key"
+          class="citadel-card"
+          :style="{ '--cc': c.color }"
+        >
+          <header class="cit-head">
+            <span class="cit-ico">{{ c.icon }}</span>
+            <div class="cit-meta">
+              <h3>{{ c.name }}</h3>
+              <p>{{ c.description }}</p>
+            </div>
+            <span class="lv-pill">Lv.{{ c.level }}/{{ c.maxLevel }}</span>
+          </header>
+          <div class="cit-bar-wrap">
+            <div class="cit-bar-fill" :style="{ width: `${c.progressPct}%` }" />
+          </div>
+          <footer class="cit-foot">
+            <button
+              type="button"
+              class="button button-full"
+              :class="c.canAfford ? 'button-primary' : 'button-secondary'"
+              :disabled="army.busy || !c.canAfford"
+              @click="army.upgradeCitadel(c.key)"
+            >
+              <template v-if="c.isMax">
+                <Check :size="15" /> {{ t('army.maxLv') }}
+              </template>
+              <template v-else>
+                <ArrowUpCircle :size="15" />
+                {{ t('army.upgradeLv', { lv: c.level + 1, cost: c.cost.toLocaleString('vi-VN') }) }}
+              </template>
+            </button>
+          </footer>
         </article>
       </div>
     </div>
@@ -1235,5 +1307,119 @@ onMounted(() => {
   box-shadow: 0 0 6px #4ade80;
   display: inline-block;
   margin-left: 4px;
+}
+
+.citadel-tab {
+  display: grid;
+  gap: 12px;
+}
+
+.citadel-intro {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(216, 174, 98, 0.35);
+  background: rgba(216, 174, 98, 0.08);
+  color: #f3e6cc;
+  font-size: 13px;
+}
+
+.citadel-intro p {
+  margin: 0;
+}
+
+.citadel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.citadel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--cc, #d8ae62) 45%, rgba(255, 255, 255, 0.1));
+  background: linear-gradient(155deg, rgba(30, 24, 17, 0.96), rgba(17, 13, 9, 0.98));
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+}
+
+.cit-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cit-ico {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--cc, #d8ae62) 18%, rgba(0, 0, 0, 0.35));
+  border: 1px solid color-mix(in srgb, var(--cc, #d8ae62) 50%, transparent);
+}
+
+.cit-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.cit-meta h3 {
+  margin: 0;
+  font-size: 15px;
+  color: #fff3d4;
+}
+
+.cit-meta p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #c8b89b;
+}
+
+.cit-bar-wrap {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.cit-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--cc, #d8ae62);
+  transition: width 0.25s ease;
+}
+
+.cit-foot {
+  margin-top: auto;
+}
+
+@media (max-height: 550px) {
+  .citadel-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .citadel-card {
+    padding: 9px 10px;
+    gap: 6px;
+  }
+  .cit-ico {
+    width: 32px;
+    height: 32px;
+    font-size: 16px;
+  }
+  .cit-meta h3 {
+    font-size: 13px;
+  }
+  .cit-meta p {
+    font-size: 10.5px;
+  }
 }
 </style>
