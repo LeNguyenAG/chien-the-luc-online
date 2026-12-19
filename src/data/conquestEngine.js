@@ -3307,11 +3307,21 @@ export function findAlliedRoadPath(fromCode, toCode, factionId, nodeByCode = {},
   const dist = new Map([[fromCode, 0]]);
   const prev = new Map();
   const visited = new Set();
+  const inQueue = new Set([fromCode]);
   const queue = [fromCode];
 
   while (queue.length) {
-    queue.sort((a, b) => (dist.get(a) ?? Infinity) - (dist.get(b) ?? Infinity));
-    const u = queue.shift();
+    // Chọn node có dist nhỏ nhất theo O(V) thay vì queue.sort() O(V log V) mỗi vòng lặp
+    let bestIdx = 0;
+    let bestD = dist.get(queue[0]) ?? Infinity;
+    for (let qi = 1; qi < queue.length; qi += 1) {
+      const qd = dist.get(queue[qi]) ?? Infinity;
+      if (qd < bestD) { bestD = qd; bestIdx = qi; }
+    }
+    const u = queue[bestIdx];
+    queue[bestIdx] = queue[queue.length - 1];
+    queue.pop();
+    inQueue.delete(u);
     if (visited.has(u)) continue;
     visited.add(u);
     if (u === toCode) break;
@@ -3320,11 +3330,14 @@ export function findAlliedRoadPath(fromCode, toCode, factionId, nodeByCode = {},
       if (visited.has(v) || !canPassThrough(v)) continue;
       const nv = nodeByCode[v];
       if (!nv) continue;
-      const alt = (dist.get(u) ?? Infinity) + Math.hypot(nv.x - nu.x, nv.y - nu.y);
+      const alt = bestD + Math.hypot(nv.x - nu.x, nv.y - nu.y);
       if (alt < (dist.get(v) ?? Infinity)) {
         dist.set(v, alt);
         prev.set(v, u);
-        queue.push(v);
+        if (!inQueue.has(v)) {
+          inQueue.add(v);
+          queue.push(v);
+        }
       }
     }
   }

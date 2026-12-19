@@ -261,6 +261,12 @@ let resizeDprTimer = null;
 let renderDirty = true;
 let hudAccum = 0;
 let regenCacheAccum = 0;
+let grainBalAccum = 0;
+let sessionSaveDirty = false;
+let lastStaticSceneBakeMs = 0;
+let staticSceneBaseKey = '';
+const previewPathCache = new Map();
+let previewPathCacheOwnerSig = '';
 let releaseFocus = null;
 let state = null;
 let bgCanvas = null;
@@ -1356,7 +1362,7 @@ function dispatchSupplyWagon(factionId, fromCode, toCode, amount) {
   spawnFloat(fromNode.x, fromNode.y - 44, `🐴 −${sendAmt}🌾`, '#fde047');
   playSyncSfx('march');
   syncHud();
-  saveSessionSnapshot(false);
+  sessionSaveDirty = true;
   return true;
 }
 
@@ -1575,7 +1581,7 @@ function dispatchMarch(factionId, fromCode, toCode, ratio = 0.5, customOrder = n
     if (routeCodes.length > 2) {
       showCmdToast(t('cb.t.thruAlly', { n: routeCodes.length - 2, d: toNode.short }));
     }
-    saveSessionSnapshot(false);
+    sessionSaveDirty = true;
   }
   return true;
 }
@@ -2741,7 +2747,7 @@ function checkVictory() {
   const aliveFactions = state.factions.filter((f) => {
     if (f.surrendered) return false;
     const hasNode = state.nodes.some((n) => n.ownerId === f.id);
-    const hasConvoy = state.convoys.some((c) => c.ownerId === f.id);
+    const hasConvoy = state.convoys.some((c) => c.ownerId === f.id && !c.isSupplyWagon && !c._dead && c.troops > 0);
     if (!hasNode && !hasConvoy) f.eliminated = true;
     return !f.eliminated;
   });
@@ -2774,23 +2780,33 @@ function checkVictory() {
 
 function refreshCachedRegen() {
   if (!state) return;
-  // Tính mods 1 lần duy nhất cho từng thế lực (O(N) thay vì O(N²)!)
+  // Tính mods, sản lượng lúa, bonus trại kề và cờ bến thủy quân 1 lần mỗi 0.4s (O(N) thay vì lặp 60Hz!)
+  const cal = computeBattleCalendar(state.elapsed || 0);
   const modsByFaction = {};
   for (let i = 0; i < state.factions.length; i += 1) {
     const f = state.factions[i];
+    f._hasNavalDock = false;
     if (!f.eliminated) modsByFaction[f.id] = computeFactionModifiers(f, state.nodes);
   }
   for (let i = 0; i < state.nodes.length; i += 1) {
     const node = state.nodes[i];
     if (node.ownerId === CONQUEST_CONSTANTS.BANDIT_FACTION_ID) {
       node.cachedRegen = computeNodeRegenPerSec(node, null, state.nodes, state.adjacency);
+      node.cachedGrainPerSec = 0;
+      node.cachedOutpostBonus = null;
     } else if (node.ownerId && modsByFaction[node.ownerId]) {
-      const baseRegen = computeNodeRegenPerSec(node, state.factionById[node.ownerId], state.nodes, state.adjacency, modsByFaction[node.ownerId]);
+      const f = state.factionById[node.ownerId];
+      if (node.tier === 'BEN_THUY_QUAN' && f) f._hasNavalDock = true;
+      const baseRegen = computeNodeRegenPerSec(node, f, state.nodes, state.adjacency, modsByFaction[node.ownerId]);
       const lvMult = 1 + (Math.max(1, Number(node.cityLevel || 1)) - 1) * 0.12;
       const citMult = Number(node.cityRegenMult || 1);
       node.cachedRegen = Math.round(baseRegen * lvMult * citMult * 100) / 100;
+      node.cachedGrainPerSec = computeNodeGrainPerSec(node, cal.season);
+      node.cachedOutpostBonus = computeAdjacentOutpostBonuses(node, state.nodeByCode, state.adjacency);
     } else {
       node.cachedRegen = 0;
+      node.cachedGrainPerSec = 0;
+      node.cachedOutpostBonus = null;
     }
   }
 }
@@ -3239,17 +3255,23 @@ function updateSimulation(dt) {
     if (nextW.code !== 'QUANG_DANG') playSyncSfx('drum');
   }
 
-  // 2b. KINH TẾ LƯƠNG THỰC DÀI HẠN (Sản xuất từ Thành/Cánh Đồng/Trại Chăn/Bãi Cá/Rừng Săn trừ tiêu hao nuôi quân!)
+  // 2b. KINH TẾ LƯƠNG THỰC DÀI HẠN (cập nhật cân bằng ròng mỗi 0.25s = 4Hz, cộng dồn mỗi frame -> không quét O(F×N) 60Hz!)
+  grainBalAccum += dt;
+  const shouldRefreshGrainBal = grainBalAccum >= 0.25;
+  if (shouldRefreshGrainBal) grainBalAccum = 0;
   for (let i = 0; i < state.factions.length; i += 1) {
     const f = state.factions[i];
     if (f.eliminated) continue;
-    const bal = computeFactionGrainBalance(f, state.nodes, state.convoys, cal.season);
-    f.grainNet = bal.netPerSec;
-    f.grain = Math.max(0, Math.min(GRAIN_LOGISTICS_RULES.MAX_GRAIN, Number(f.grain ?? GRAIN_LOGISTICS_RULES.INITIAL_GRAIN) + bal.netPerSec * dt));
+    if (shouldRefreshGrainBal || f.grainNet === undefined) {
+      const bal = computeFactionGrainBalance(f, state.nodes, state.convoys, cal.season);
+      f.grainNet = bal.netPerSec;
+    }
+    const netRate = Number(f.grainNet || 0);
+    f.grain = Math.max(0, Math.min(GRAIN_LOGISTICS_RULES.MAX_GRAIN, Number(f.grain ?? GRAIN_LOGISTICS_RULES.INITIAL_GRAIN) + netRate * dt));
     if (f.grainWarnCd > 0) f.grainWarnCd -= dt;
     if (f.grain < GRAIN_LOGISTICS_RULES.STARVE_THRESHOLD && f.grainWarnCd <= 0) {
       f.grainWarnCd = 24;
-      pushFeed(t('cb.f.lowGrain', { f: f.baseName, g: Math.round(f.grain), net: (bal.netPerSec >= 0 ? '+' : '') + bal.netPerSec }));
+      pushFeed(t('cb.f.lowGrain', { f: f.baseName, g: Math.round(f.grain), net: (netRate >= 0 ? '+' : '') + netRate }));
     }
   }
   for (let i = 0; i < state.nodes.length; i += 1) {
@@ -3265,8 +3287,10 @@ function updateSimulation(dt) {
     const am = state.ambushes[i];
     am.timer -= dt;
     if (am.timer <= 0 || am.troops <= 0) {
-      if (am.troops > 0) triggerAmbushMarchTo(am.ownerId, am.id, am.aCode);
-      else state.ambushes.splice(i, 1);
+      // Nếu thành gốc (vd: Doanh trại tạm) đã biến mất khiến triggerAmbushMarchTo trả false -> xóa luôn tránh kẹt vĩnh viễn!
+      if (am.troops <= 0 || !triggerAmbushMarchTo(am.ownerId, am.id, am.aCode)) {
+        state.ambushes.splice(i, 1);
+      }
       continue;
     }
     if (am.status === 'MOVING') {
@@ -3484,8 +3508,9 @@ function updateSimulation(dt) {
     tickCityWallRegen(node, ownerFaction, dt);
     const regen = (node.cachedRegen || 0) * (isBandit ? 1 : biomeRegenMult);
     if (!isBandit && ownerFaction) {
-      const econ = computeNodeGrainEconomy(node, cal.season);
-      node.localGrain = Math.min(econ.localGrainMax, Number(node.localGrain ?? 200) + econ.ratePerSec * dt);
+      const gCap = Number(node.localGrainMax || (node.tier === 'KHO_LUONG' ? 2400 : 1400));
+      const gRate = node.cachedGrainPerSec !== undefined ? node.cachedGrainPerSec : computeNodeGrainPerSec(node, cal.season);
+      node.localGrain = Math.min(gCap, Number(node.localGrain ?? 200) + gRate * dt);
     }
     if (regen > 0) {
       node.troopFrac += regen * dt;
@@ -3493,7 +3518,7 @@ function updateSimulation(dt) {
         const whole = Math.floor(node.troopFrac);
         node.troopFrac -= whole;
         if (!node.units) node.units = createUnitMix(node.troops);
-        const outpostBonus = computeAdjacentOutpostBonuses(node, state.nodeByCode, state.adjacency);
+        const outpostBonus = node.cachedOutpostBonus || computeAdjacentOutpostBonuses(node, state.nodeByCode, state.adjacency);
         const wInf = 0.44 * (1 + (outpostBonus.INFANTRY || 0));
         const wArc = 0.30 * (1 + (outpostBonus.ARCHER || 0));
         const wCav = 0.17 * (1 + (outpostBonus.CAVALRY || 0));
@@ -3602,8 +3627,16 @@ function updateSimulation(dt) {
     }
   }
 
+  // Gom sẵn danh sách Dịch Trạm / Doanh Trại Tạm (1–3 điểm) 1 lần thay vì duyệt toàn bộ 35+ thành cho từng đoàn quân!
+  const relayNodes = [];
+  for (let ri = 0; ri < state.nodes.length; ri += 1) {
+    const rn = state.nodes[ri];
+    if (rn.tier === 'DICH_TRAM' || rn.tier === 'DOANH_TRAI_TAM') relayNodes.push(rn);
+  }
+
   for (let i = state.convoys.length - 1; i >= 0; i -= 1) {
     const c = state.convoys[i];
+    if (c.raidCd > 0) c.raidCd = Math.max(0, c.raidCd - dt);
     if (c.hitShake > 0) c.hitShake = Math.max(0, c.hitShake - dt * 5);
     if (c.hitFlash > 0) c.hitFlash = Math.max(0, c.hitFlash - dt * 5);
     const target = state.nodeByCode[c.toCode];
@@ -3693,10 +3726,10 @@ function updateSimulation(dt) {
       continue;
     }
 
-    if (!c.isBandit) {
-      for (let k = 0; k < state.nodes.length; k += 1) {
-        const node = state.nodes[k];
-        if ((node.tier === 'DICH_TRAM' || node.tier === 'DOANH_TRAI_TAM') && isAllyOwner(node.ownerId, c.ownerId) && node.code !== c.fromCode && node.code !== c.toCode && !c.healedAtRelays.has(node.code)) {
+    if (!c.isBandit && relayNodes.length > 0) {
+      for (let k = 0; k < relayNodes.length; k += 1) {
+        const node = relayNodes[k];
+        if (isAllyOwner(node.ownerId, c.ownerId) && node.code !== c.fromCode && node.code !== c.toCode && !c.healedAtRelays.has(node.code)) {
           if (Math.hypot(c.x - node.x, c.y - node.y) < 62) {
             c.healedAtRelays.add(node.code);
             const pct = CITY_TIER_RULES[node.tier]?.transitHealPct || 0.1;
@@ -3959,7 +3992,7 @@ function updateSimulation(dt) {
         refreshStationedIcons();
         refreshCachedRegen();
         if (prevOwner !== res.nextOwnerId) {
-          saveSessionSnapshot(false);
+          sessionSaveDirty = true;
           checkVictory();
         }
       } else {
@@ -3989,16 +4022,22 @@ function updateSimulation(dt) {
       continue;
     }
 
-    const boostMult = !c.isBandit && (state.factionById[c.ownerId]?.speedBoostTimer || 0) > 0 ? 1.75 : 1;
-    const hasDock = !c.isBandit && state.nodes.some((n) => n.ownerId === c.ownerId && n.tier === 'BEN_THUY_QUAN');
-    const terr = computePointTerrainEffect(c.x, c.y, dx / Math.max(1, dist), state.terrainFeatures, state.weather, {
-      elapsed: state.elapsed,
-      season: cal.season,
-      hasNavalDock: hasDock,
-      nodes: state.nodes,
-    });
-    c.onWater = terr.onWater;
     const cOwnerF = !c.isBandit ? state.factionById[c.ownerId] : null;
+    const boostMult = !c.isBandit && (cOwnerF?.speedBoostTimer || 0) > 0 ? 1.75 : 1;
+    // Cache hiệu ứng địa hình trên từng đoàn quân mỗi 0.15s -> giảm ~85% phép tính hình học sông/núi/hồ khi đông quân cuối trận!
+    c._terrCd = (c._terrCd || 0) - dt;
+    if (!c._terrCache || c._terrCd <= 0) {
+      c._terrCd = 0.15;
+      const hasDock = Boolean(!c.isBandit && cOwnerF?._hasNavalDock);
+      c._terrCache = computePointTerrainEffect(c.x, c.y, dx / Math.max(1, dist), state.terrainFeatures, state.weather, {
+        elapsed: state.elapsed,
+        season: cal.season,
+        hasNavalDock: hasDock,
+        nodes: state.nodes,
+      });
+    }
+    const terr = c._terrCache;
+    c.onWater = terr.onWater;
     // Tiêu hao lương thực mang theo trên đoàn quân (xe ngựa vận lương không tự ăn lương)
     let convoyGrainSpeedMult = 1;
     if (!c.isBandit && !c.isSupplyWagon && c.grain !== undefined) {
@@ -4038,22 +4077,24 @@ function updateSimulation(dt) {
     c.y += (dy / stepLen) * c.speed * boostMult * terr.speedMult * grainSpeedMult * fromTerrMult * dt;
   }
 
+  let anyConvoyDead = false;
   for (let i = state.convoys.length - 1; i >= 0; i -= 1) {
     const a = state.convoys[i];
-    if (!a) continue;
+    if (!a || a._dead) continue;
     for (let j = i - 1; j >= 0; j -= 1) {
       const b = state.convoys[j];
-      if (!b || isAllyOwner(a.ownerId, b.ownerId)) continue;
+      if (!b || b._dead || isAllyOwner(a.ownerId, b.ownerId)) continue;
       if (Math.hypot(a.x - b.x, a.y - b.y) < 36) {
         // Hai xe ngựa vận lương ngược chiều không có sức chiến đấu -> lướt qua nhau
         if (a.isSupplyWagon && b.isSupplyWagon) continue;
         // Xe ngựa vận lương gặp quân địch giữa đường -> bị chặn/cướp (giảm thiệt hại nếu có hộ tống gần đó!)
         if (a.isSupplyWagon || b.isSupplyWagon) {
           const wagon = a.isSupplyWagon ? a : b;
-          const wagonIdx = a.isSupplyWagon ? i : j;
           const raider = a.isSupplyWagon ? b : a;
+          if (wagon.raidCd > 0) continue;
           const hasEscort = state.convoys.some((ec) =>
-            !ec.isSupplyWagon
+            !ec._dead
+            && !ec.isSupplyWagon
             && ec.troops > 0
             && isAllyOwner(ec.ownerId, wagon.ownerId)
             && Math.hypot(ec.x - wagon.x, ec.y - wagon.y) <= SUPPLY_WAGON_RULES.ESCORT_RADIUS_PX,
@@ -4073,12 +4114,14 @@ function updateSimulation(dt) {
           if (hasEscort && cargo - loot > 0) {
             wagon.grain = cargo - loot;
             wagon.hitShake = 0.8;
+            wagon.raidCd = 0.85;
             spawnFloat(mx, my - 24, t('cb.fl.escort', { n: loot }), '#fde68a');
             continue;
           }
           spawnFloat(mx, my - 24, t('cb.fl.raided', { n: loot }), '#fca5a5');
-          state.convoys.splice(wagonIdx, 1);
-          if (wagonIdx === i) break;
+          wagon._dead = true;
+          anyConvoyDead = true;
+          if (wagon === a) break;
           continue;
         }
         const mx = (a.x + b.x) / 2;
@@ -4123,19 +4166,27 @@ function updateSimulation(dt) {
         b.hitShake = 1; b.hitFlash = 0.5;
         if (b.troops <= 0) {
           if (fB && b.general) killGeneralInBattle(fB, b.general, mx, my, t('cb.r.clash'));
-          state.convoys.splice(j, 1);
+          b._dead = true;
+          anyConvoyDead = true;
         } else if (b.general) {
           b.general.hp = Math.max(10, b.general.hp - 12);
         }
         if (a.troops <= 0) {
           if (fA && a.general) killGeneralInBattle(fA, a.general, mx, my, t('cb.r.clash'));
-          state.convoys.splice(i > j && b.troops <= 0 ? i - 1 : i, 1);
+          a._dead = true;
+          anyConvoyDead = true;
           break;
         } else if (a.general) {
           a.general.hp = Math.max(10, a.general.hp - 12);
         }
       }
     }
+  }
+  if (anyConvoyDead) {
+    for (let k = state.convoys.length - 1; k >= 0; k -= 1) {
+      if (state.convoys[k]._dead) state.convoys.splice(k, 1);
+    }
+    checkVictory();
   }
 
   for (let i = state.projectiles.length - 1; i >= 0; i -= 1) {
@@ -4255,8 +4306,10 @@ function updateSimulation(dt) {
   }
   if (!matchEnded.value && !isObserver.value && props.sessionMeta) {
     localSaveAccum += dt;
-    if (localSaveAccum >= 8.0) {
+    // Lưu cục bộ tối đa 1 lần mỗi 3s nếu có biến động lớn (hoặc định kỳ 8s), đảm bảo F5 vẫn khôi phục đủ mà không nghẽn Main Thread
+    if ((sessionSaveDirty && localSaveAccum >= 3.0) || localSaveAccum >= 8.0) {
       localSaveAccum = 0;
+      sessionSaveDirty = false;
       saveSessionSnapshot(false);
     }
     if (props.sessionMeta.roomId) {
@@ -5158,8 +5211,16 @@ function ensureStaticSceneCache() {
   for (let i = 0; i < state.nodes.length; i += 1) {
     ownerSig += state.nodes[i].ownerId || '_';
   }
-  const key = `${bufW}x${bufH}|${atlasPaintVersion}|${state.weather?.code || 'Q'}|${state.customRoads.length}|${state.edgeMeta.length}|${ownerSig}`;
+  const baseKey = `${bufW}x${bufH}|${atlasPaintVersion}|${state.weather?.code || 'Q'}|${state.customRoads.length}|${state.edgeMeta.length}`;
+  const key = `${baseKey}|${ownerSig}`;
   if (staticSceneCanvas && staticSceneKey === key) return;
+  // Khi chiếm nhiều thành dồn dập cuối trận: debounce bake lại lớp tĩnh tối đa 1 lần / 260ms (trừ khi đổi kích thước/thời tiết/đường)
+  const nowMs = performance.now();
+  if (staticSceneCanvas && staticSceneBaseKey === baseKey && nowMs - lastStaticSceneBakeMs < 260) {
+    return;
+  }
+  lastStaticSceneBakeMs = nowMs;
+  staticSceneBaseKey = baseKey;
 
   if (!staticSceneCanvas || staticSceneCanvas.width !== bufW || staticSceneCanvas.height !== bufH) {
     releaseCanvas(staticSceneCanvas);
@@ -5266,13 +5327,26 @@ function render() {
   blockedRoadsSet.clear();
   for (let i = 0; i < state.barricades.length; i += 1) blockedRoadsSet.add(state.barricades[i].edgeKey);
 
-  // Tính đường hành quân dự kiến (kể cả xuyên nhiều thành đồng minh!) để tô sáng ngay trên quan đạo thực tế
+  // Tính đường hành quân dự kiến (cache theo cặp thành + ownerSig, KHÔNG chạy lại Dijkstra 60 lần/giây trong render!)
+  const curPathSig = `${staticSceneKey}|${state.edgeMeta.length}`;
+  if (previewPathCacheOwnerSig !== curPathSig) {
+    previewPathCache.clear();
+    previewPathCacheOwnerSig = curPathSig;
+  }
+  const getCachedPreviewPath = (fromC, toC, fidKey) => {
+    const ck = `${fidKey}|${fromC}|${toC}`;
+    if (previewPathCache.has(ck)) return previewPathCache.get(ck);
+    const res = findAlliedRoadPath(fromC, toC, fidKey, state.nodeByCode, state.adjacency, isAllyOwner);
+    if (previewPathCache.size > 64) previewPathCache.clear();
+    previewPathCache.set(ck, res);
+    return res;
+  };
   const previewPathEdges = new Set();
   const previewRouteLabels = [];
   for (const fid of activeHumanFids.value) {
     const cur = state.cursors[fid];
     if (cur?.sourceCode && cur.focusCode && cur.sourceCode !== cur.focusCode) {
-      const path = findAlliedRoadPath(cur.sourceCode, cur.focusCode, fid, state.nodeByCode, state.adjacency, isAllyOwner);
+      const path = getCachedPreviewPath(cur.sourceCode, cur.focusCode, fid);
       if (path && path.length >= 2) {
         for (let k = 0; k < path.length - 1; k += 1) previewPathEdges.add(edgeKeyOf(path[k], path[k + 1]));
         const midSeg = getOrientedWaypoints(path[Math.floor((path.length - 1) / 2)], path[Math.floor((path.length - 1) / 2) + 1]);
@@ -5287,7 +5361,7 @@ function render() {
   if (dragFromCode && dragPos && dragMoved && dragOwnerId) {
     const hoveredTarget = findNodeAt(dragPos.x, dragPos.y, false, 1280, zoomLevel.value);
     if (hoveredTarget && hoveredTarget.code !== dragFromCode) {
-      const path = findAlliedRoadPath(dragFromCode, hoveredTarget.code, dragOwnerId, state.nodeByCode, state.adjacency, isAllyOwner);
+      const path = getCachedPreviewPath(dragFromCode, hoveredTarget.code, dragOwnerId);
       if (path && path.length >= 2) {
         for (let k = 0; k < path.length - 1; k += 1) previewPathEdges.add(edgeKeyOf(path[k], path[k + 1]));
       }
@@ -5770,6 +5844,13 @@ function loop(ts) {
   } else if (renderDirty) {
     render();
     renderDirty = false;
+  }
+  if (matchEnded.value) {
+    if (renderDirty) {
+      render();
+      renderDirty = false;
+    }
+    return;
   }
   scheduleNextFrame();
 }
