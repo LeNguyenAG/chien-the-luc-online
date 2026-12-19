@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Crown,
   Gauge,
+  Save,
   Shield,
   Swords,
   Wheat,
@@ -22,6 +23,19 @@ import { t } from '../i18n/index.js';
 
 const UNIT_KEYS = ['INFANTRY', 'ARCHER', 'CAVALRY', 'SIEGE'];
 const QUICK_PCTS = [25, 50, 75, 100];
+const PRESET_STORAGE_KEY = 'tts_deploy_presets_v1';
+
+function loadCustomPresets() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PRESET_STORAGE_KEY) || '{}');
+    return {
+      SLOT_1: raw?.SLOT_1 && typeof raw.SLOT_1 === 'object' ? raw.SLOT_1 : null,
+      SLOT_2: raw?.SLOT_2 && typeof raw.SLOT_2 === 'object' ? raw.SLOT_2 : null,
+    };
+  } catch {
+    return { SLOT_1: null, SLOT_2: null };
+  }
+}
 
 const props = defineProps({
   fromNode: { type: Object, required: true },
@@ -45,6 +59,9 @@ const selectedUnits = reactive({
 });
 const selectedGeneralRole = ref(null);
 const activePct = ref(50);
+const activePreset = ref(null);
+const savedFlashSlot = ref(null);
+const customPresets = reactive(loadCustomPresets());
 
 const availableUnits = computed(() => ({
   INFANTRY: Math.max(0, Math.floor(Number(props.fromNode?.units?.INFANTRY || 0))),
@@ -59,6 +76,7 @@ const remainingGarrison = computed(() => Math.max(0, totalAvailable.value - tota
 
 function applyPercent(pct) {
   activePct.value = pct;
+  activePreset.value = null;
   const ratio = pct / 100;
   for (const key of UNIT_KEYS) {
     selectedUnits[key] = Math.min(
@@ -79,8 +97,70 @@ function applyPercent(pct) {
 
 function setUnitCount(key, rawVal) {
   activePct.value = null;
+  activePreset.value = null;
   const n = Math.max(0, Math.min(availableUnits.value[key], Math.floor(Number(rawVal) || 0)));
   selectedUnits[key] = n;
+}
+
+function applyFormationPreset(presetId) {
+  activePct.value = null;
+  activePreset.value = presetId;
+  const avail = availableUnits.value;
+  if (presetId === 'FULL_INF' || presetId === 'FULL_CAV' || presetId === 'FULL_ARC') {
+    const targetKey = presetId === 'FULL_INF' ? 'INFANTRY' : presetId === 'FULL_CAV' ? 'CAVALRY' : 'ARCHER';
+    for (const k of UNIT_KEYS) selectedUnits[k] = 0;
+    const cnt = avail[targetKey] || 0;
+    if (cnt > 0) {
+      // Giữ lại 1 lính thủ thành nếu toàn thành chỉ có đúng binh chủng này và tổng > 1
+      selectedUnits[targetKey] = cnt >= totalAvailable.value && totalAvailable.value > 1 ? cnt - 1 : cnt;
+    }
+    return;
+  }
+  if (presetId === 'BALANCED') {
+    const present = UNIT_KEYS.filter((k) => avail[k] > 0);
+    for (const k of UNIT_KEYS) selectedUnits[k] = 0;
+    if (!present.length) return;
+    const targetTotal = Math.max(1, Math.floor(totalAvailable.value * 0.6));
+    const perType = Math.max(1, Math.floor(targetTotal / present.length));
+    for (const k of present) {
+      selectedUnits[k] = Math.min(avail[k], perType);
+    }
+    if (totalAvailable.value > 1 && sumUnitMix(selectedUnits) >= totalAvailable.value) {
+      const largest = [...present].sort((a, b) => selectedUnits[b] - selectedUnits[a])[0];
+      if (selectedUnits[largest] > 0) selectedUnits[largest] -= 1;
+    }
+    return;
+  }
+  const saved = customPresets[presetId];
+  if (!saved) return;
+  for (const k of UNIT_KEYS) {
+    const r = Math.max(0, Math.min(1, Number(saved[k] || 0)));
+    selectedUnits[k] = Math.min(avail[k], Math.round(avail[k] * r));
+  }
+  if (totalAvailable.value > 1 && sumUnitMix(selectedUnits) >= totalAvailable.value) {
+    const largest = [...UNIT_KEYS].sort((a, b) => selectedUnits[b] - selectedUnits[a])[0];
+    if (selectedUnits[largest] > 0) selectedUnits[largest] -= 1;
+  }
+}
+
+function saveCustomPreset(slotKey) {
+  const avail = availableUnits.value;
+  const ratios = {};
+  for (const k of UNIT_KEYS) {
+    ratios[k] = avail[k] > 0 ? Number((selectedUnits[k] / avail[k]).toFixed(3)) : 0;
+  }
+  customPresets[slotKey] = ratios;
+  activePreset.value = slotKey;
+  savedFlashSlot.value = slotKey;
+  setTimeout(() => {
+    if (savedFlashSlot.value === slotKey) savedFlashSlot.value = null;
+  }, 1200);
+  try {
+    localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify({
+      SLOT_1: customPresets.SLOT_1,
+      SLOT_2: customPresets.SLOT_2,
+    }));
+  } catch { /* ignore */ }
 }
 
 function toggleGeneral(role) {
@@ -212,6 +292,35 @@ watch(
                 @click="applyPercent(pct)"
               >
                 {{ pct }}%
+              </button>
+            </div>
+          </div>
+
+          <div class="preset-row">
+            <button type="button" class="preset-chip" :class="{ active: activePreset === 'FULL_INF' }" :disabled="availableUnits.INFANTRY === 0" @click="applyFormationPreset('FULL_INF')">{{ t('deploy.presetInf') }}</button>
+            <button type="button" class="preset-chip" :class="{ active: activePreset === 'FULL_CAV' }" :disabled="availableUnits.CAVALRY === 0" @click="applyFormationPreset('FULL_CAV')">{{ t('deploy.presetCav') }}</button>
+            <button type="button" class="preset-chip" :class="{ active: activePreset === 'FULL_ARC' }" :disabled="availableUnits.ARCHER === 0" @click="applyFormationPreset('FULL_ARC')">{{ t('deploy.presetArc') }}</button>
+            <button type="button" class="preset-chip" :class="{ active: activePreset === 'BALANCED' }" :disabled="totalAvailable === 0" @click="applyFormationPreset('BALANCED')">{{ t('deploy.presetBal') }}</button>
+            <span class="preset-sep" />
+            <div v-for="slot in ['SLOT_1', 'SLOT_2']" :key="slot" class="custom-slot">
+              <button
+                type="button"
+                class="preset-chip slot-apply"
+                :class="{ active: activePreset === slot, empty: !customPresets[slot] }"
+                :disabled="!customPresets[slot]"
+                :title="customPresets[slot] ? t('deploy.applySlotTip') : t('deploy.emptySlotTip')"
+                @click="applyFormationPreset(slot)"
+              >
+                {{ savedFlashSlot === slot ? t('deploy.savedShort') : (slot === 'SLOT_1' ? t('deploy.slot1') : t('deploy.slot2')) }}
+              </button>
+              <button
+                type="button"
+                class="slot-save-btn"
+                :title="t('deploy.saveSlotTip')"
+                :disabled="totalSelected === 0"
+                @click="saveCustomPreset(slot)"
+              >
+                <Save :size="11" />
               </button>
             </div>
           </div>
@@ -492,6 +601,87 @@ watch(
   color: #21170a;
   border-color: #e1ba72;
   background: linear-gradient(135deg, #f0d18d, #c99340);
+}
+
+.preset-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(216, 174, 98, 0.16);
+}
+
+.preset-chip {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 174, 98, 0.3);
+  background: rgba(0, 0, 0, 0.28);
+  color: #e8dac0;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.preset-chip.active {
+  color: #21170a;
+  border-color: #f0d18d;
+  background: linear-gradient(135deg, #f0d18d, #c99340);
+}
+
+.preset-chip:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.preset-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(216, 174, 98, 0.25);
+  margin: 0 1px;
+}
+
+.custom-slot {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(216, 174, 98, 0.32);
+  background: rgba(0, 0, 0, 0.26);
+}
+
+.custom-slot .slot-apply {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0 7px;
+}
+
+.custom-slot .slot-apply.active {
+  background: linear-gradient(135deg, #f0d18d, #c99340);
+  color: #21170a;
+}
+
+.slot-save-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 26px;
+  border: 0;
+  border-left: 1px solid rgba(216, 174, 98, 0.24);
+  background: rgba(216, 174, 98, 0.14);
+  color: #f3d794;
+  cursor: pointer;
+}
+
+.slot-save-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .units-list {
@@ -808,6 +998,27 @@ watch(
     padding: 0 5px;
     font-size: 10.5px;
     border-radius: 5px;
+  }
+  .preset-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 3px 6px;
+    gap: 4px;
+  }
+  .preset-row::-webkit-scrollbar {
+    display: none;
+  }
+  .preset-chip,
+  .slot-save-btn {
+    height: 22px;
+    font-size: 9.5px;
+  }
+  .preset-chip {
+    padding: 0 6px;
+  }
+  .slot-save-btn {
+    width: 20px;
   }
   .units-list {
     gap: 4px;
