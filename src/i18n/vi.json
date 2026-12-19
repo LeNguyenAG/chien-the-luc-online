@@ -88,7 +88,7 @@
     "errOtpFormat": "Mã OTP phải gồm đúng 6 chữ số.",
     "errSendOtp": "Không thể gửi mã OTP.",
     "errReset": "Không thể đặt lại mật khẩu.",
-    "otpSentOk": "Đã gửi mã OTP 6 số tới email của bạn.",
+    "otpSentOk": "Đã gửi mã OTP 6 số tới email của bạn. Nếu chưa thấy trong Hộp thư đến, vui lòng kiểm tra mục Thư rác (Spam).",
     "resetOk": "Đặt lại mật khẩu thành công! Hãy đăng nhập bằng mật khẩu mới."
   },
   "reconnect": {
@@ -278,7 +278,7 @@
     "USERNAME_EXISTS": "Tên đăng nhập này đã có người sử dụng.",
     "EMAIL_EXISTS": "Email này đã được đăng ký.",
     "EMAIL_NOT_FOUND": "Không tìm thấy tài khoản nào đăng ký với email này.",
-    "OTP_SENT": "Đã gửi mã OTP 6 số (kèm tên đăng nhập) tới email của bạn. Mã có hiệu lực 10 phút.",
+    "OTP_SENT": "Đã gửi mã OTP 6 số (kèm tên đăng nhập) tới email của bạn. Mã có hiệu lực 10 phút. Nếu chưa thấy trong Hộp thư đến, vui lòng kiểm tra mục Thư rác (Spam).",
     "OTP_SENT_CONSOLE": "Mã OTP 6 số đã được tạo (chưa cấu hình SMTP nên mã được in trong Console Backend).",
     "RESET_CODE_EXPIRED": "Mã OTP không hợp lệ hoặc đã hết hạn (10 phút).",
     "RESET_CODE_INVALID": "Mã OTP không chính xác. Vui lòng kiểm tra lại.",

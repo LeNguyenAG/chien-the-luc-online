@@ -1,21 +1,56 @@
 import { i18nState, t } from './index.js';
 import vi from './vi.json';
+import en from './en.json';
 
 function norm(s) {
   return String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
-const REGION_VN_TO_CODE = new Map();
+const REGION_ANY_TO_CODE = new Map();
+const REGION_REPLACE_LIST = [];
+
+function registerRegionAlias(alias, code, allowSubstr = false) {
+  const s = String(alias || '').trim();
+  if (!s || !code) return;
+  const k = norm(s);
+  if (!REGION_ANY_TO_CODE.has(k)) REGION_ANY_TO_CODE.set(k, code);
+  if (allowSubstr && s.length >= 4) {
+    REGION_REPLACE_LIST.push([s, code]);
+  }
+}
+
 for (const [code, vnName] of Object.entries(vi.geo?.region || {})) {
-  REGION_VN_TO_CODE.set(norm(vnName), code);
+  registerRegionAlias(vnName, code, true);
+}
+for (const [code, enName] of Object.entries(en.geo?.region || {})) {
+  registerRegionAlias(enName, code, true);
 }
 for (const [code, vnShort] of Object.entries(vi.arr?.rs || {})) {
-  if (!REGION_VN_TO_CODE.has(norm(vnShort))) REGION_VN_TO_CODE.set(norm(vnShort), code);
+  registerRegionAlias(vnShort, code, false);
 }
-// Sort longest-first for safe substring replacement in compound titles/labels
-const REGION_VN_ENTRIES = Array.from(REGION_VN_TO_CODE.entries())
-  .filter(([k]) => k.length >= 2)
-  .sort((a, b) => b[0].length - a[0].length);
+for (const [code, enShort] of Object.entries(en.arr?.rs || {})) {
+  registerRegionAlias(enShort, code, false);
+}
+// Legacy -zhou Pinyin fallbacks emitted by Node.js backend before frontend localization
+const LEGACY_ZHOU_ALIASES = {
+  Liangzhou: 'LUONG_CHAU',
+  Yizhou: 'ICH_CHAU',
+  Jingzhou: 'KINH_CHAU',
+  Yangzhou: 'DUONG_CHAU',
+  Yuzhou: 'DU_CHAU',
+  Xuzhou: 'TU_CHAU',
+  Qingzhou: 'THANH_CHAU',
+  Yanzhou: 'DUYEN_CHAU',
+  Youzhou: 'U_CHAU',
+  Bingzhou: 'TINH_CHAU',
+  Jizhou: 'KY_CHAU',
+  Jiaozhou: 'GIAO_CHAU',
+  Yongzhou: 'UNG_CHAU',
+};
+for (const [alias, code] of Object.entries(LEGACY_ZHOU_ALIASES)) {
+  registerRegionAlias(alias, code, true);
+}
+REGION_REPLACE_LIST.sort((a, b) => b[0].length - a[0].length);
 
 const CITY_VN_TO_CODE = new Map();
 for (const [code, vnName] of Object.entries(vi.geo?.city || {})) {
@@ -52,7 +87,7 @@ export function localizeRegion(codeOrName, fallback = '') {
   const raw = String(codeOrName || '').trim();
   if (!raw) return fallback;
   if (vi.geo?.region?.[raw]) return t(`geo.region.${raw}`);
-  const code = REGION_VN_TO_CODE.get(norm(raw));
+  const code = REGION_ANY_TO_CODE.get(norm(raw));
   if (code) return t(`geo.region.${code}`);
   return fallback || raw;
 }
@@ -102,35 +137,34 @@ export function localizeParticipant(raw) {
     const base = aiMatch[1].trim();
     const stageId = STAGE_VN_TO_ID.get(norm(base));
     if (stageId) return `${t(`data.campaign.stage.${stageId}.name`)}${aiMatch[2]}`;
-    const regCode = REGION_VN_TO_CODE.get(norm(base));
+    const regCode = REGION_ANY_TO_CODE.get(norm(base));
     if (regCode) return `${t(`geo.region.${regCode}`)}${aiMatch[2]}`;
   }
 
   const stageId = STAGE_VN_TO_ID.get(norm(s));
   if (stageId) return t(`data.campaign.stage.${stageId}.name`);
 
-  const regCode = REGION_VN_TO_CODE.get(norm(s));
+  const regCode = REGION_ANY_TO_CODE.get(norm(s));
   if (regCode) return t(`geo.region.${regCode}`);
 
   return s;
 }
 
 export function localizeEmpireLabel(raw, code = '') {
+  const s = String(raw || '').trim();
   if (code && vi.geo?.region?.[code]) {
-    if (!raw || REGION_VN_TO_CODE.has(norm(raw)) || raw === code) {
+    if (!s || s === code || REGION_ANY_TO_CODE.has(norm(s))) {
       return t(`geo.region.${code}`);
     }
   }
-  const s = String(raw || '').trim();
-  if (!s || i18nState.locale !== 'en') return s;
-  const direct = REGION_VN_TO_CODE.get(norm(s));
+  if (!s) return s;
+  const direct = REGION_ANY_TO_CODE.get(norm(s));
   if (direct) return t(`geo.region.${direct}`);
   let out = s;
-  for (const [vnKey, rCode] of REGION_VN_ENTRIES) {
-    if (vnKey.length < 3) continue;
-    const orig = vi.geo?.region?.[rCode];
-    if (orig && out.includes(orig)) {
-      out = out.split(orig).join(t(`geo.region.${rCode}`));
+  for (const [alias, rCode] of REGION_REPLACE_LIST) {
+    const target = t(`geo.region.${rCode}`);
+    if (alias !== target && out.includes(alias)) {
+      out = out.split(alias).join(target);
     }
   }
   return out;

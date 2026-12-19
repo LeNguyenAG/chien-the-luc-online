@@ -245,7 +245,7 @@ const allSeasonCities = computed(() => {
       const cCode = c.code || `CITY_${c.id}`;
       const ownerEmpCode = cityOwners[cCode] || domOwner;
       const ownerPoly = polyByCode[ownerEmpCode];
-      const ownerName = props.regionsByCode[ownerEmpCode]?.name || ownerPoly?.name || ownerEmpCode;
+      const ownerName = localizeRegion(ownerEmpCode, props.regionsByCode[ownerEmpCode]?.name || ownerPoly?.name || ownerEmpCode);
       const ownerColor = ownerPoly?.color || terr?.shares?.find((s) => s.empireCode === ownerEmpCode)?.color || '#d4aa48';
       const powerScore = Math.round(Number(c.capDoThanh || 1) * 18 + Number(c.danSo || 0) / 500 + Number(c.phongThu || 50) * 0.6);
       const item = {
@@ -253,7 +253,7 @@ const allSeasonCities = computed(() => {
         code: cCode,
         name: c.ten || cCode,
         regionCode: rCode,
-        regionName: reg.name || rCode,
+        regionName: localizeRegion(rCode, reg.name || rCode),
         ownerEmpCode,
         ownerName,
         ownerColor,
@@ -688,7 +688,7 @@ async function handleDeleteHof(idx) {
         <div v-else-if="sideTab === 'BATTLES'" class="side-list">
           <article v-for="b in (season?.battles || []).slice(0, 20)" :key="b.id" class="battle-row">
             <div class="br-top">
-              <b>{{ b.summary }}</b>
+              <b>{{ localizeEmpireLabel(b.summary) }}</b>
               <button v-if="canAdvanceSeason" type="button" class="mini-del-btn" :title="t('stm.delBattleTip')" @click="handleDeleteBattle(b.id)">
                 <Trash2 :size="12" />
               </button>

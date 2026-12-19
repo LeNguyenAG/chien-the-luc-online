@@ -88,7 +88,7 @@
     "errOtpFormat": "OTP must be exactly 6 digits.",
     "errSendOtp": "Could not send OTP code.",
     "errReset": "Could not reset password.",
-    "otpSentOk": "A 6-digit OTP has been sent to your email.",
+    "otpSentOk": "A 6-digit OTP has been sent to your email. If you don't see it in your Inbox, please check your Spam/Junk folder.",
     "resetOk": "Password reset successful! You can sign in now."
   },
   "reconnect": {
@@ -278,7 +278,7 @@
     "USERNAME_EXISTS": "This username is already taken.",
     "EMAIL_EXISTS": "This email is already registered.",
     "EMAIL_NOT_FOUND": "No account found with this email.",
-    "OTP_SENT": "A 6-digit OTP (with your username) has been sent to your email. Valid for 10 minutes.",
+    "OTP_SENT": "A 6-digit OTP (with your username) has been sent to your email. Valid for 10 minutes. If you don't see it in your Inbox, please check your Spam/Junk folder.",
     "OTP_SENT_CONSOLE": "A 6-digit OTP was generated (SMTP not configured; check backend console).",
     "RESET_CODE_EXPIRED": "OTP is invalid or has expired (10 min).",
     "RESET_CODE_INVALID": "Incorrect OTP code. Please check again.",
