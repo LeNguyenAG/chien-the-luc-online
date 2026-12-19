@@ -40,6 +40,7 @@ import {
   CAMPAIGN_STAGES,
   CAMPAIGN_START_TERRITORY,
   computeCampaignPlayerBonuses,
+  resolveCampaignStageTheater,
 } from '../data/campaign.data.js';
 import {
   CONTROL_PRESETS,
@@ -275,8 +276,9 @@ const battleConfig = computed(() => {
   } else if (props.campaignStage && bootstrap.value) {
     const cs = props.campaignStage;
     const bot = cs.botConfig || {};
-    const playerCode = CAMPAIGN_START_TERRITORY;
-    const enemyCode = cs.territoryId === playerCode ? 'LAM_AP' : cs.territoryId;
+    const theater = resolveCampaignStageTheater(cs);
+    const playerCode = theater.playerCode;
+    const enemyCode = theater.enemyCode;
     const playerRec = regionRecords.value[playerCode] || {};
     const enemyRec = regionRecords.value[enemyCode] || {};
     const pBonus = computeCampaignPlayerBonuses(campaign.upgrades);
@@ -303,6 +305,7 @@ const battleConfig = computed(() => {
       controlMode: 'PVE_1P',
       observerMode: false,
       campaignStageId: cs.id,
+      battlefieldRegionId: theater.battlefieldRegionId,
       regions: bootstrap.value.regions,
       factions: [
         {

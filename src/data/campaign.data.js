@@ -1012,6 +1012,56 @@ export const CAMPAIGN_STAGE_BY_ID = Object.freeze(
   Object.fromEntries(CAMPAIGN_STAGES.map((s) => [s.id, s])),
 );
 
+/**
+ * Ánh xạ chính xác cặp vùng đất thi đấu (phe ta tiến công từ đâu -> vùng địch của ải đó)
+ * cho toàn bộ 24 ải thuộc 5 chương, giúp MỖI ẢI đều tải đúng chiến trường, địa hình & bản đồ riêng biệt!
+ */
+export const CAMPAIGN_STAGE_THEATERS = Object.freeze({
+  // Chương 1: 3 chiến trường riêng biệt quanh vùng Tây Nam / Nam Man
+  C1_S1: { playerCode: 'NAM_MAN', enemyCode: 'LAM_AP', battlefieldRegionId: 'NAM_MAN' },
+  C1_S2: { playerCode: 'NAM_MAN', enemyCode: 'GIAO_CHAU', battlefieldRegionId: 'GIAO_CHAU' },
+  C1_S3: { playerCode: 'NAM_MAN', enemyCode: 'ICH_CHAU', battlefieldRegionId: 'ICH_CHAU' },
+  // Chương 2: Mở cõi Tây Nam
+  C2_S1: { playerCode: 'LAM_AP', enemyCode: 'GIAO_CHAU', battlefieldRegionId: 'GIAO_CHAU' },
+  C2_S2: { playerCode: 'GIAO_CHAU', enemyCode: 'LAM_AP', battlefieldRegionId: 'LAM_AP' },
+  C2_S3: { playerCode: 'NAM_MAN', enemyCode: 'ICH_CHAU', battlefieldRegionId: 'ICH_CHAU' },
+  C2_S4: { playerCode: 'ICH_CHAU', enemyCode: 'KHUONG', battlefieldRegionId: 'KHUONG' },
+  C2_S5: { playerCode: 'KHUONG', enemyCode: 'TAY_VUC', battlefieldRegionId: 'TAY_VUC' },
+  // Chương 3: Tranh bá Giang Nam & Kinh Dương
+  C3_S1: { playerCode: 'GIAO_CHAU', enemyCode: 'SON_VIET', battlefieldRegionId: 'SON_VIET' },
+  C3_S2: { playerCode: 'SON_VIET', enemyCode: 'DUONG_CHAU', battlefieldRegionId: 'DUONG_CHAU' },
+  C3_S3: { playerCode: 'ICH_CHAU', enemyCode: 'KINH_CHAU', battlefieldRegionId: 'KINH_CHAU' },
+  C3_S4: { playerCode: 'DUONG_CHAU', enemyCode: 'TU_CHAU', battlefieldRegionId: 'TU_CHAU' },
+  // Chương 4: Bắc phạt Trung Nguyên
+  C4_S1: { playerCode: 'KINH_CHAU', enemyCode: 'DU_CHAU', battlefieldRegionId: 'DU_CHAU' },
+  C4_S2: { playerCode: 'TU_CHAU', enemyCode: 'THANH_CHAU', battlefieldRegionId: 'THANH_CHAU' },
+  C4_S3: { playerCode: 'DU_CHAU', enemyCode: 'DUYEN_CHAU', battlefieldRegionId: 'DUYEN_CHAU' },
+  C4_S4: { playerCode: 'KHUONG', enemyCode: 'LUONG_CHAU', battlefieldRegionId: 'LUONG_CHAU' },
+  C4_S5: { playerCode: 'LUONG_CHAU', enemyCode: 'TINH_CHAU', battlefieldRegionId: 'TINH_CHAU' },
+  C4_S6: { playerCode: 'DUYEN_CHAU', enemyCode: 'KY_CHAU', battlefieldRegionId: 'KY_CHAU' },
+  // Chương 5: Nhất thống Thiên hạ
+  C5_S1: { playerCode: 'TINH_CHAU', enemyCode: 'HUNG_NO', battlefieldRegionId: 'HUNG_NO' },
+  C5_S2: { playerCode: 'HUNG_NO', enemyCode: 'TIEN_TI', battlefieldRegionId: 'TIEN_TI' },
+  C5_S3: { playerCode: 'KY_CHAU', enemyCode: 'U_CHAU', battlefieldRegionId: 'U_CHAU' },
+  C5_S4: { playerCode: 'U_CHAU', enemyCode: 'O_HOAN', battlefieldRegionId: 'O_HOAN' },
+  C5_S5: { playerCode: 'O_HOAN', enemyCode: 'CAO_CAU_LY', battlefieldRegionId: 'CAO_CAU_LY' },
+  C5_S6: { playerCode: 'DU_CHAU', enemyCode: 'TU_LE', battlefieldRegionId: 'TU_LE' },
+});
+
+export function resolveCampaignStageTheater(stage) {
+  if (!stage) {
+    return { playerCode: CAMPAIGN_START_TERRITORY, enemyCode: 'LAM_AP', battlefieldRegionId: CAMPAIGN_START_TERRITORY };
+  }
+  const mapped = CAMPAIGN_STAGE_THEATERS[stage.id];
+  if (mapped) return mapped;
+  const enemyCode = stage.territoryId === CAMPAIGN_START_TERRITORY ? 'LAM_AP' : (stage.territoryId || 'LAM_AP');
+  return {
+    playerCode: CAMPAIGN_START_TERRITORY,
+    enemyCode,
+    battlefieldRegionId: enemyCode,
+  };
+}
+
 export function getStagesByChapter(chapterNumber) {
   return CAMPAIGN_STAGES.filter((s) => s.chapter === Number(chapterNumber));
 }
