@@ -49,7 +49,7 @@ const io = new Server(server, {
   pingTimeout: 45000,
   connectionStateRecovery: {
     maxDisconnectionDuration: 2 * 60 * 1000,
-    skipMiddlewares: true,
+    skipMiddlewares: false,
   },
 });
 
@@ -86,5 +86,13 @@ async function start() {
     console.log(`[SERVER] Backend + Socket.IO đang chạy tại http://localhost:${PORT}`);
   });
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[PROCESS unhandledRejection]', reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[PROCESS uncaughtException]', err);
+});
 
 start();

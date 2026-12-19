@@ -61,6 +61,8 @@ export function setupSocket(io) {
       const row = await findUserById(payload.sub);
       if (!row || !row.is_active) return next(new Error('UNAUTHORIZED'));
       socket.user = serializeUser(row);
+      socket.data = socket.data || {};
+      socket.data.user = socket.user;
       next();
     } catch {
       next(new Error('UNAUTHORIZED'));
@@ -68,19 +70,31 @@ export function setupSocket(io) {
   });
 
   io.on('connection', (socket) => {
-    const userChannel = `user:${socket.user.id}`;
+    if (!socket.user && socket.data?.user) {
+      socket.user = socket.data.user;
+    }
+    const uid = socket.user?.id;
+    if (!uid) {
+      console.warn('[SOCKET] Kết nối không có socket.user hợp lệ, ngắt kết nối:', socket.id);
+      socket.disconnect(true);
+      return;
+    }
+
+    const userChannel = `user:${uid}`;
     socket.join(userChannel);
 
-    pool.query('UPDATE users SET is_online = 1, last_seen = NOW(3) WHERE id = ?', [socket.user.id]).catch(() => {});
-    notifyFriendsPresence(io, socket.user.id, true);
+    pool.query('UPDATE users SET is_online = 1, last_seen = NOW(3) WHERE id = ?', [uid]).catch(() => {});
+    notifyFriendsPresence(io, uid, true);
     socket.emit('auth:ready', { user: socket.user });
 
     socket.on('disconnect', () => {
-      leaveQueue(socket.user.id);
+      const discUid = socket.user?.id || uid;
+      if (!discUid) return;
+      leaveQueue(discUid);
       const remaining = io.sockets.adapter.rooms.get(userChannel);
       if (!remaining || remaining.size === 0) {
-        pool.query('UPDATE users SET is_online = 0, last_seen = NOW(3) WHERE id = ?', [socket.user.id]).catch(() => {});
-        notifyFriendsPresence(io, socket.user.id, false);
+        pool.query('UPDATE users SET is_online = 0, last_seen = NOW(3) WHERE id = ?', [discUid]).catch(() => {});
+        notifyFriendsPresence(io, discUid, false);
       }
     });
 
