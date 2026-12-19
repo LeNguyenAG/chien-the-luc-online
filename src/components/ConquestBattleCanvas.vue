@@ -1353,6 +1353,7 @@ function dispatchSupplyWagon(factionId, fromCode, toCode, amount) {
     phase: Math.random() * Math.PI * 2,
     volleyTimer: 99,
     dustTimer: 0.22,
+    healedAtRelays: new Set(),
     hitShake: 0,
     hitFlash: 0,
     onWater: false,
@@ -1938,6 +1939,7 @@ function dismantleTempCamp(campNode, evacuated = true) {
         tx: safe.x,
         ty: safe.y,
         troops: Math.floor(campNode.troops),
+        units: campNode.units ? { ...campNode.units } : createUnitMix(Math.floor(campNode.troops)),
         speed: CONQUEST_CONSTANTS.BASE_MARCH_SPEED * 1.25,
         attackBonus: 0,
         isReinforce: true,
@@ -3726,7 +3728,8 @@ function updateSimulation(dt) {
       continue;
     }
 
-    if (!c.isBandit && relayNodes.length > 0) {
+    if (!c.isBandit && !c.isSupplyWagon && relayNodes.length > 0) {
+      if (!(c.healedAtRelays instanceof Set)) c.healedAtRelays = new Set();
       for (let k = 0; k < relayNodes.length; k += 1) {
         const node = relayNodes[k];
         if (isAllyOwner(node.ownerId, c.ownerId) && node.code !== c.fromCode && node.code !== c.toCode && !c.healedAtRelays.has(node.code)) {
@@ -5836,17 +5839,25 @@ function loop(ts) {
   avgFrameMs = avgFrameMs * 0.9 + Math.min(60, rawMs) * 0.1;
 
   const offlinePaused = !isOnline.value && isModalBlocking();
-  try {
-    if (!offlinePaused) {
+  if (!offlinePaused) {
+    try {
       updateSimulation(dt);
-      render();
-      renderDirty = false;
-    } else if (renderDirty) {
-      render();
-      renderDirty = false;
+    } catch (err) {
+      console.error('[BATTLE SIM]', err);
     }
-  } catch (err) {
-    console.error('[BATTLE LOOP]', err);
+    try {
+      render();
+      renderDirty = false;
+    } catch (err) {
+      console.error('[BATTLE RENDER]', err);
+    }
+  } else if (renderDirty) {
+    try {
+      render();
+      renderDirty = false;
+    } catch (err) {
+      console.error('[BATTLE RENDER]', err);
+    }
   }
   if (matchEnded.value) {
     if (renderDirty) {
