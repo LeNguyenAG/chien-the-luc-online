@@ -43,7 +43,15 @@ const corsOptions = {
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { cors: corsOptions });
+const io = new Server(server, {
+  cors: corsOptions,
+  pingInterval: 15000,
+  pingTimeout: 45000,
+  connectionStateRecovery: {
+    maxDisconnectionDuration: 2 * 60 * 1000,
+    skipMiddlewares: true,
+  },
+});
 
 app.set('io', io);
 app.use(cors(corsOptions));

@@ -10,6 +10,7 @@ import AuthView from './views/AuthView.vue';
 import LobbyView from './views/LobbyView.vue';
 import ConquestView from './views/ConquestView.vue';
 import LoadingState from './components/LoadingState.vue';
+import MobileLandscapeGuard from './components/MobileLandscapeGuard.vue';
 
 const auth = useAuthStore();
 const mp = useMultiplayerStore();
@@ -35,11 +36,19 @@ async function checkActiveMatch() {
   }
   const localSess = loadActiveMatchState(auth.user.id);
   let serverSess = null;
+  let serverChecked = false;
   try {
     const { data } = await api.get('/matches/active');
     serverSess = data?.active || null;
+    serverChecked = true;
   } catch {
     serverSess = null;
+  }
+  // Nếu server xác nhận trận online đã kết thúc/hủy -> xóa sạch cache local để không kẹt banner rejoin
+  if (serverChecked && !serverSess && localSess && (localSess.fromServer || localSess.roomId || localSess.mode === 'multiplayer')) {
+    clearActiveMatchState();
+    pendingResume.value = null;
+    return;
   }
   if (serverSess && localSess) {
     pendingResume.value = Number(serverSess.updatedAt || 0) >= Number(localSess.updatedAt || 0)
@@ -154,6 +163,7 @@ onMounted(() => {
 </script>
 
 <template>
+  <MobileLandscapeGuard />
   <main v-if="auth.initializing" class="app-boot">
     <LoadingState />
   </main>
@@ -225,6 +235,7 @@ onMounted(() => {
 <style scoped>
 .app-boot {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
   background: #0e0b08;
@@ -232,6 +243,7 @@ onMounted(() => {
 
 .game-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   min-height: 100dvh;
   padding: 12px;
   background: #0e0b08;

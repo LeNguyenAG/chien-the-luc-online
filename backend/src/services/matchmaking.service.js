@@ -20,7 +20,19 @@ const recordedMatchKeys = new Map(); // `${matchKey}:${userId}` -> { matchId, ts
 const activeMatchedRooms = new Map(); // roomId -> { matchKey, roomId, roomCode, roomName, mode, teamSize, targetPlayers, humanCount, participants, createdAt }
 const activeMatches = new Map(); // matchId -> { matchId, roomId, matchKey, mode, title, isRanked, teamSize, room, matched, participants, snapshot, startedAt, updatedAt, activeUsers: Set<userId> }
 const userActiveMatch = new Map(); // userId -> matchId
-const ACTIVE_MATCH_TTL_MS = 4 * 60 * 60 * 1000;
+const ACTIVE_MATCH_TTL_MS = 35 * 60 * 1000;
+
+export function getActiveMatchSnapshotByRoom(roomId) {
+  if (!roomId) return null;
+  const direct = activeMatches.get(`mm-${roomId}`);
+  if (direct?.snapshot) return { data: direct.snapshot, ts: direct.updatedAt || Date.now() };
+  for (const sess of activeMatches.values()) {
+    if (sess.roomId === roomId && sess.snapshot) {
+      return { data: sess.snapshot, ts: sess.updatedAt || Date.now() };
+    }
+  }
+  return null;
+}
 
 function pruneActiveMatches() {
   const cutoff = Date.now() - ACTIVE_MATCH_TTL_MS;
@@ -119,7 +131,7 @@ export async function getActiveMatchForUser(userId) {
   }
   if (sess.roomId) {
     const raw = await getRoomRawById(sess.roomId);
-    if (!raw || raw.status === 'FINISHED') {
+    if (!raw || raw.status !== 'PLAYING') {
       clearActiveMatchForUser(userId, mid);
       return null;
     }

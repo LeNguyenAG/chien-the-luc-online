@@ -6,6 +6,13 @@
     "storyEyebrow": "Thái Thú · Đại Sa Bàn Tam Quốc",
     "quote": "“Thiên hạ đại thế, phân cửu tất hợp, hợp cửu tất phân.”"
   },
+  "mobile": {
+    "eyebrow": "Tối ưu hiển thị",
+    "rotateTitle": "Vui lòng xoay ngang điện thoại",
+    "rotateDesc": "Thao Lược Đài được thiết kế cho màn hình ngang để điều quân và quan sát toàn bộ chiến trường rõ ràng nhất.",
+    "tryFullscreen": "Mở Toàn Màn Hình & Xoay Ngang",
+    "fullscreenBtn": "Toàn màn hình"
+  },
   "common": {
     "lobby": "Sảnh",
     "backToLobby": "Quay lại Sảnh Chờ",
@@ -2369,6 +2376,8 @@
       "logEmpty": "Chưa có biến cố chiến trường nào.",
       "helpTitle": "📖 Phím / Chuột / Cảm Ứng & Luật Thao Lược Đài",
       "changeKeys": "Đổi nút / Chọn Chuột",
+      "reconnecting": "Đang kết nối lại máy chủ...",
+      "reconnectingAttempt": "Đang kết nối lại (lần {n})...",
       "mobTip": "📱 Điện thoại: Chạm thành phe mình → chạm thành đích để xuất quân (hoặc kéo thả). Chụm 2 ngón phóng to, kéo nền trống để di chuyển bản đồ!"
     },
     "d": {

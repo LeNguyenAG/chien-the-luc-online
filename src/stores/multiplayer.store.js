@@ -10,6 +10,7 @@ const packetListeners = new Set();
 const startListeners = new Set();
 const matchFoundListeners = new Set();
 const friendListeners = new Set();
+const connectListeners = new Set();
 
 function getSocketUrl() {
   const explicit = String(import.meta.env.VITE_SOCKET_URL || '').trim().replace(/\/+$/, '');
@@ -29,6 +30,8 @@ function getToken() {
 
 const state = reactive({
   connected: false,
+  reconnecting: false,
+  reconnectAttempt: 0,
   rooms: [],
   currentRoom: null,
   roomMessages: [],
@@ -42,9 +45,12 @@ const state = reactive({
   connect() {
     const token = getToken();
     if (!token) return;
-    if (socket && (socket.connected || socket.active)) {
-      if (socket.auth?.token === token) return;
+    if (socket) {
+      if ((socket.connected || socket.active) && socket.auth?.token === token) return;
+      socket.removeAllListeners();
+      socket.io?.removeAllListeners?.();
       socket.disconnect();
+      socket = null;
     }
 
     socket = io(getSocketUrl(), {
@@ -54,22 +60,38 @@ const state = reactive({
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
+      timeout: 20000,
     });
 
     socket.on('connect', () => {
       state.connected = true;
+      state.reconnecting = false;
+      state.reconnectAttempt = 0;
       socket.emit('rooms:list');
       if (state.currentRoom?.id) {
         socket.emit('room:subscribe', { roomId: state.currentRoom.id });
       }
+      for (const fn of connectListeners) {
+        try { fn(); } catch { /* ignore */ }
+      }
     });
 
-    socket.on('disconnect', () => {
+    socket.on('disconnect', (reason) => {
       state.connected = false;
+      if (reason !== 'io client disconnect') {
+        state.reconnecting = true;
+      }
+    });
+
+    socket.io.on('reconnect_attempt', (attempt) => {
+      state.reconnecting = true;
+      state.reconnectAttempt = Number(attempt || 1);
     });
 
     socket.on('connect_error', (err) => {
       state.connected = false;
+      state.reconnecting = true;
       console.warn('[Socket.IO] Kết nối lỗi:', err?.message || err);
     });
 
@@ -193,10 +215,14 @@ const state = reactive({
 
   disconnect() {
     if (socket) {
+      socket.removeAllListeners();
+      socket.io?.removeAllListeners?.();
       socket.disconnect();
       socket = null;
     }
     state.connected = false;
+    state.reconnecting = false;
+    state.reconnectAttempt = 0;
     state.currentRoom = null;
     state.roomMessages = [];
     state.rooms = [];
@@ -331,6 +357,16 @@ const state = reactive({
   onPacket(fn) {
     packetListeners.add(fn);
     return () => packetListeners.delete(fn);
+  },
+
+  onConnect(fn) {
+    connectListeners.add(fn);
+    return () => connectListeners.delete(fn);
+  },
+
+  subscribeRoom(roomId) {
+    if (!roomId || !socket || !socket.connected) return;
+    socket.emit('room:subscribe', { roomId });
   },
 
   cacheSnapshot(roomId, kind, data) {

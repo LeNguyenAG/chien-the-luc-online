@@ -6,6 +6,13 @@
     "storyEyebrow": "Grand Governor · Three Kingdoms Strategy",
     "quote": "“The empire, long divided, must unite; long united, must divide.”"
   },
+  "mobile": {
+    "eyebrow": "Display Optimization",
+    "rotateTitle": "Please Rotate Your Device",
+    "rotateDesc": "Tactician's Spire is designed for landscape mode so you can command armies and view the full battlefield clearly.",
+    "tryFullscreen": "Enter Fullscreen & Landscape",
+    "fullscreenBtn": "Fullscreen"
+  },
   "common": {
     "lobby": "Lobby",
     "backToLobby": "Back to Lobby",
@@ -2369,6 +2376,8 @@
       "logEmpty": "No battlefield events yet.",
       "helpTitle": "📖 Controls & Rules",
       "changeKeys": "Change Keys / Mouse",
+      "reconnecting": "Reconnecting to server...",
+      "reconnectingAttempt": "Reconnecting (attempt {n})...",
       "mobTip": "📱 Mobile: Tap your city → tap target to march (or drag-drop). Pinch to zoom, drag empty ground to pan!"
     },
     "d": {

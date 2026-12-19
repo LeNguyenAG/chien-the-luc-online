@@ -13,6 +13,7 @@ import {
 import {
   attachMatchmakingIO,
   finalizeRankedMatch,
+  getActiveMatchSnapshotByRoom,
   getQueueStatus,
   getUserRankSnapshot,
   joinQueue,
@@ -348,7 +349,18 @@ export function setupSocket(io) {
       socket.join(`room:${roomId}`);
       try {
         const room = await getRoomById(roomId);
-        if (room) socket.emit('room:updated', { room });
+        if (room) {
+          socket.emit('room:updated', { room });
+          if (room.status === 'PLAYING') {
+            const snap = roomSnapshots.get(roomId) || getActiveMatchSnapshotByRoom(roomId);
+            if (snap?.data) {
+              socket.emit('mp:packet', {
+                type: 'MP_RESUME_SNAPSHOT',
+                payload: { roomId, snapshot: { kind: 'CONQUEST', data: snap.data }, ts: snap.ts || Date.now() },
+              });
+            }
+          }
+        }
       } catch (err) {
         console.error('[SOCKET room:subscribe]', err);
       }
@@ -445,11 +457,12 @@ export function setupSocket(io) {
         }
       }
       if (type === 'MP_SYNC_REQUEST') {
-        const snap = roomSnapshots.get(roomId);
-        if (snap) {
+        socket.join(`room:${roomId}`);
+        const snap = roomSnapshots.get(roomId) || getActiveMatchSnapshotByRoom(roomId);
+        if (snap?.data) {
           socket.emit('mp:packet', {
             type: 'MP_RESUME_SNAPSHOT',
-            payload: { roomId, snapshot: snap.data, ts: snap.ts },
+            payload: { roomId, snapshot: { kind: 'CONQUEST', data: snap.data }, ts: snap.ts || Date.now() },
           });
         }
       }

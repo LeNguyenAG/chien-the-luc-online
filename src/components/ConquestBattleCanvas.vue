@@ -216,6 +216,7 @@ const bannerText = ref('');
 const incomingDrawOffer = ref(null); // { fromName, fromFactionId }
 const outgoingDrawPending = ref(false);
 const isMobileDevice = ref(typeof window !== 'undefined' && (window.innerWidth <= 960 || 'ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0));
+const isCompactViewport = ref(typeof window !== 'undefined' && (window.innerHeight < 550 || isMobileDevice.value));
 const mobileRatioIdx = ref(1);
 const showTouchDock = ref(typeof window !== 'undefined' && (window.innerWidth <= 960 || 'ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0));
 const showFactionsDrawer = ref(false);
@@ -280,7 +281,7 @@ let panOriginX = 0;
 let panOriginY = 0;
 let panMoved = false;
 
-const isFullMap = computed(() => isBrowserFullscreen.value || isPseudoFullscreen.value || isMobileDevice.value);
+const isFullMap = computed(() => isBrowserFullscreen.value || isPseudoFullscreen.value || isCompactViewport.value);
 
 const hud = ref({
   elapsed: 0,
@@ -424,6 +425,7 @@ function syncCanvasDpr(rebuildBg = false) {
 
 function scheduleDprSync() {
   isMobileDevice.value = typeof window !== 'undefined' && (window.innerWidth <= 960 || 'ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0);
+  isCompactViewport.value = typeof window !== 'undefined' && (window.innerHeight < 550 || isMobileDevice.value);
   clearTimeout(resizeDprTimer);
   resizeDprTimer = setTimeout(() => {
     syncCanvasDpr(true);
@@ -5483,16 +5485,32 @@ function render() {
   ctx.globalAlpha = 1;
 }
 
+let isUnmounted = false;
+let unsubMpConnect = null;
+
+function scheduleNextFrame() {
+  if (isUnmounted) return;
+  if (rafId) window.cancelAnimationFrame(rafId);
+  rafId = window.requestAnimationFrame(loop);
+}
+
+function requestOnlineResync() {
+  if (!isOnline.value || !props.onlineCtx?.roomId || matchEnded.value) return;
+  mp.connect();
+  mp.subscribeRoom(props.onlineCtx.roomId);
+  mp.sendPacket('MP_SYNC_REQUEST', { roomId: props.onlineCtx.roomId });
+}
+
 function loop(ts) {
-  if (document.visibilityState !== 'visible') {
-    rafId = null;
+  rafId = null;
+  if (isUnmounted || document.visibilityState !== 'visible') {
     return;
   }
   if (!lastFrame) lastFrame = ts;
   const rawMs = ts - lastFrame;
   // Tự giới hạn nhịp ~60fps trên màn hình 120Hz/144Hz (ProMotion iPhone/màn gaming) để mượt đều và tiết kiệm GPU/pin!
   if (rawMs < 15.2) {
-    rafId = window.requestAnimationFrame(loop);
+    scheduleNextFrame();
     return;
   }
   const dt = Math.min(0.05, Math.max(0.001, rawMs / 1000));
@@ -5508,7 +5526,7 @@ function loop(ts) {
     render();
     renderDirty = false;
   }
-  rafId = window.requestAnimationFrame(loop);
+  scheduleNextFrame();
 }
 
 function clearHeldKeys() {
@@ -5519,10 +5537,14 @@ function handleVisibilitySleep() {
   clearHeldKeys();
   if (document.visibilityState === 'visible') {
     lastFrame = performance.now();
-    if (!rafId) rafId = window.requestAnimationFrame(loop);
-  } else if (rafId) {
-    window.cancelAnimationFrame(rafId);
-    rafId = null;
+    scheduleNextFrame();
+    requestOnlineResync();
+  } else {
+    flushSnapshotBeforeUnload();
+    if (rafId) {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
   }
 }
 
@@ -5624,7 +5646,9 @@ function worldToCanvasCss(wx, wy) {
   const z = Math.max(1, zoomLevel.value);
   const nx = 0.5 + (wx - (W / 2 + camPanX)) / (W / z);
   const ny = 0.5 + (wy - (H / 2 + camPanY)) / (H / z);
-  return { x: offX + nx * drawW, y: offY + ny * drawH };
+  const ox = canvasRef.value?.offsetLeft || 0;
+  const oy = canvasRef.value?.offsetTop || 0;
+  return { x: ox + offX + nx * drawW, y: oy + offY + ny * drawH };
 }
 
 function findOwnConvoyAt(x, y, isTouch = false, drawW = 1280, z = 1) {
@@ -6288,7 +6312,10 @@ onMounted(() => {
     hostSyncHoldTimer = 1.2;
   }
   if (isOnline.value) {
-    mp.sendPacket('MP_SYNC_REQUEST', { roomId: props.onlineCtx.roomId });
+    requestOnlineResync();
+    unsubMpConnect = mp.onConnect(() => {
+      requestOnlineResync();
+    });
     unsubMp = mp.onPacket(({ type, payload }) => {
       const pRid = String(payload?.roomId || '').toUpperCase();
       const myRid = String(props.onlineCtx?.roomId || '').toUpperCase();
@@ -6315,10 +6342,11 @@ onMounted(() => {
         else if (payload.cmd === 'SURRENDER') surrenderFaction(fid, true);
         else if (payload.cmd === 'CEASEFIRE_AGREED') finalizeCeasefireDraw();
         broadcastOnlineSnapshot();
-      } else if (type === 'MP_RESUME_SNAPSHOT' && payload.snapshot?.kind === 'CONQUEST' && payload.snapshot.data) {
+      } else if (type === 'MP_RESUME_SNAPSHOT' && payload.snapshot) {
+        const snapData = payload.snapshot?.kind === 'CONQUEST' ? payload.snapshot.data : payload.snapshot;
         // Cả Host lẫn Guest đều khôi phục nếu server đang giữ trạng thái mới hơn!
-        if (isOnlineGuest.value || Number(payload.snapshot.data.elapsed || 0) > state.elapsed + 0.5) {
-          applyOnlineSnapshot(payload.snapshot.data);
+        if (snapData && (isOnlineGuest.value || Number(snapData.elapsed || 0) > state.elapsed + 0.5)) {
+          applyOnlineSnapshot(snapData);
         }
       } else if (isOnlineGuest.value && type === 'MP_CONQUEST_STATE' && payload.snapshot) {
         applyOnlineSnapshot(payload.snapshot);
@@ -6344,6 +6372,8 @@ onMounted(() => {
     });
   }
   window.addEventListener('beforeunload', flushSnapshotBeforeUnload);
+  window.addEventListener('pagehide', flushSnapshotBeforeUnload);
+  window.addEventListener('online', requestOnlineResync);
   window.addEventListener('resize', scheduleDprSync, { passive: true });
   window.addEventListener('orientationchange', scheduleDprSync, { passive: true });
   window.addEventListener('keydown', onKeyDown, { capture: true, passive: false });
@@ -6355,19 +6385,24 @@ onMounted(() => {
   document.addEventListener('visibilitychange', handleVisibilitySleep);
   unsubAudioState = subscribeWarAudioState((unlocked) => { audioUnlocked.value = unlocked; });
   lastFrame = performance.now();
-  rafId = window.requestAnimationFrame(loop);
+  isUnmounted = false;
+  scheduleNextFrame();
 });
 
 onBeforeUnmount(() => {
+  isUnmounted = true;
   // Lưu ngay snapshot mới nhất lên server (cả WS lẫn keepalive HTTP + sessionStorage) để vào lại y nguyên!
   flushSnapshotBeforeUnload();
   clearTimeout(resizeDprTimer);
   if (unsubAudioState) { unsubAudioState(); unsubAudioState = null; }
+  if (unsubMpConnect) { unsubMpConnect(); unsubMpConnect = null; }
   if (unsubMp) { unsubMp(); unsubMp = null; }
   if (releaseFocus) { releaseFocus(); releaseFocus = null; }
-  if (rafId) window.cancelAnimationFrame(rafId);
+  if (rafId) { window.cancelAnimationFrame(rafId); rafId = null; }
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   window.removeEventListener('beforeunload', flushSnapshotBeforeUnload);
+  window.removeEventListener('pagehide', flushSnapshotBeforeUnload);
+  window.removeEventListener('online', requestOnlineResync);
   window.removeEventListener('resize', scheduleDprSync);
   window.removeEventListener('orientationchange', scheduleDprSync);
   window.removeEventListener('keydown', onKeyDown, { capture: true });
@@ -6387,7 +6422,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-  <section ref="shellRef" class="conquest-fullscreen" :class="{ 'pseudo-fs': isPseudoFullscreen, 'immersive-full': isFullMap }" role="dialog" aria-modal="true">
+  <section ref="shellRef" class="conquest-fullscreen" :class="{ 'pseudo-fs': isPseudoFullscreen, 'immersive-full': isFullMap, 'mobile-compact': isCompactViewport }" role="dialog" aria-modal="true">
     <!-- LỚP PHỦ TRONG SUỐT ĐỂ BẤM RA NGOÀI TỰ ĐÓNG POPOVER HUD -->
     <div v-if="activeHudPopover" class="hud-pop-backdrop" @click="activeHudPopover = null" />
 
@@ -6555,6 +6590,10 @@ onBeforeUnmount(() => {
       <canvas
         ref="canvasRef"
         class="conquest-canvas"
+        :class="{
+          'safe-top-hud': isCompactViewport && !hideFloatingChrome,
+          'safe-bot-dock': isCompactViewport && !hideFloatingChrome && showTouchDock && !isObserver && primaryMobileFid && !matchEnded,
+        }"
         @pointerdown="onPointerDown"
         @pointermove="onPointerMove"
         @pointerup="onPointerUp"
@@ -6624,12 +6663,22 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- PHẢN HỒI LỆNH NHANH RÕ RÀNG (HIỆN NGAY TRÊN ĐIỆN THOẠI & PC!) -->
+      <div v-if="isOnline && !mp.connected && !matchEnded" class="net-reconnect-banner" role="status" aria-live="polite">
+        <span class="net-dot" />
+        <span>{{ mp.reconnectAttempt > 1 ? t('cb.u.reconnectingAttempt', { n: mp.reconnectAttempt }) : t('cb.u.reconnecting') }}</span>
+      </div>
       <div v-if="cmdFeedback" class="cmd-toast-bar">{{ cmdFeedback }}</div>
 
       <!-- CỤM NÚT SIÊU GỌN GÓC TRÊN PHẢI KHI FULL MAP / IPHONE (KHÔNG BAO GIỜ CHÈN THÔNG TIN THẾ LỰC LÊN MAP!) -->
-      <div v-if="isFullMap" class="fs-corner-bar">
-        <button class="fs-chip" tabindex="-1" :title="hideFloatingChrome ? t('cb.u.showBtns') : t('cb.u.hideBtns')" @click="hideFloatingChrome = !hideFloatingChrome">
-          {{ hideFloatingChrome ? '☰' : '👁️' }}
+      <div v-if="isFullMap" class="fs-corner-bar" :class="{ collapsed: hideFloatingChrome }">
+        <button
+          class="fs-chip hud-eye-btn"
+          :class="{ gold: hideFloatingChrome }"
+          tabindex="-1"
+          :title="hideFloatingChrome ? t('cb.u.showBtns') : t('cb.u.hideBtns')"
+          @click="hideFloatingChrome = !hideFloatingChrome; activeHudPopover = null"
+        >
+          <component :is="hideFloatingChrome ? Eye : EyeOff" :size="14" />
         </button>
         <template v-if="!hideFloatingChrome">
           <span v-if="isObserver" class="spec-pill">{{ t('cb.u.obsPill') }}</span>
@@ -7086,4 +7135,144 @@ onBeforeUnmount(() => {
 .battle-feed-list small{color:#a89678;margin-right:8px;font-weight:700}
 .empty-msg{color:#9c8d74}
 kbd{display:inline-block;padding:1px 6px;margin:0 1px;border:1px solid #7d6842;border-bottom-width:2px;border-radius:5px;background:#2a2217;color:#ffebb3;font:700 .7rem monospace}
+
+.conquest-fullscreen, .conquest-fullscreen canvas {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  overscroll-behavior: none;
+}
+
+@media (pointer: coarse) {
+  .ctrl-btn, .fs-chip, .touch-dock button, .recall-btn {
+    min-height: 40px;
+    min-width: 40px;
+    touch-action: manipulation;
+  }
+}
+
+/* Mobile landscape & low-height (< 550px) compact HUD + safe canvas fit-to-view */
+.conquest-canvas.safe-top-hud {
+  top: calc(38px + env(safe-area-inset-top));
+  height: calc(100% - 38px - env(safe-area-inset-top));
+}
+.conquest-canvas.safe-bot-dock {
+  bottom: calc(46px + env(safe-area-inset-bottom));
+  height: calc(100% - 46px - env(safe-area-inset-bottom));
+}
+.conquest-canvas.safe-top-hud.safe-bot-dock {
+  top: calc(38px + env(safe-area-inset-top));
+  bottom: calc(46px + env(safe-area-inset-bottom));
+  height: calc(100% - 84px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
+.fs-corner-bar.collapsed {
+  background: rgba(16, 12, 8, 0.58);
+  padding: 2px;
+}
+
+.conquest-fullscreen.mobile-compact .weather-anchor {
+  top: calc(3px + env(safe-area-inset-top));
+  left: calc(4px + env(safe-area-inset-left));
+}
+.conquest-fullscreen.mobile-compact .weather-badge {
+  padding: 2px 7px;
+  font-size: 0.67rem;
+  gap: 4px;
+  height: 30px;
+  background: rgba(14, 11, 8, 0.7);
+  backdrop-filter: blur(4px);
+  max-width: calc(46dvw - 8px);
+}
+.conquest-fullscreen.mobile-compact .fs-corner-bar {
+  top: calc(3px + env(safe-area-inset-top));
+  right: calc(4px + env(safe-area-inset-right));
+  padding: 2px;
+  gap: 3px;
+  background: rgba(14, 11, 8, 0.68);
+  backdrop-filter: blur(4px);
+  max-width: calc(52dvw - 8px);
+}
+.conquest-fullscreen.mobile-compact .fs-chip {
+  min-width: 32px;
+  min-height: 30px;
+  height: 30px;
+  padding: 0 6px;
+  font-size: 0.69rem;
+  background: rgba(28, 22, 15, 0.8);
+}
+.conquest-fullscreen.mobile-compact .fs-clock {
+  font-size: 0.68rem;
+  padding: 0 4px;
+}
+.conquest-fullscreen.mobile-compact .touch-dock-float {
+  left: calc(4px + env(safe-area-inset-left));
+  right: calc(4px + env(safe-area-inset-right));
+  bottom: calc(3px + env(safe-area-inset-bottom));
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 3px 5px;
+  gap: 4px;
+  background: rgba(14, 11, 8, 0.72);
+  backdrop-filter: blur(4px);
+}
+.conquest-fullscreen.mobile-compact .touch-dock-float::-webkit-scrollbar {
+  display: none;
+}
+.conquest-fullscreen.mobile-compact .ratio-dock,
+.conquest-fullscreen.mobile-compact .cmd-dock {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  gap: 3px;
+}
+.conquest-fullscreen.mobile-compact .ratio-dock button,
+.conquest-fullscreen.mobile-compact .cmd-dock button {
+  min-width: 34px;
+  min-height: 34px;
+  height: 34px;
+  padding: 2px 7px;
+  font-size: 0.7rem;
+  background: rgba(32, 25, 17, 0.85);
+}
+.conquest-fullscreen.mobile-compact .cmd-toast-bar {
+  top: calc(36px + env(safe-area-inset-top));
+  font-size: 0.66rem;
+}
+.conquest-fullscreen.mobile-compact .node-intel-card {
+  bottom: calc(48px + env(safe-area-inset-bottom));
+}
+.net-reconnect-banner {
+  position: absolute;
+  left: 50%;
+  top: calc(44px + env(safe-area-inset-top));
+  transform: translateX(-50%);
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.72);
+  background: rgba(28, 18, 8, 0.92);
+  color: #fde68a;
+  font-size: 0.78rem;
+  font-weight: 800;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.net-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f59e0b;
+  box-shadow: 0 0 8px #f59e0b;
+  animation: net-pulse 1s ease-in-out infinite;
+}
+@keyframes net-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.75); }
+}
 </style>
