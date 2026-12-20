@@ -23,6 +23,7 @@ import {
 import api from '../api/axios.js';
 import LoadingState from '../components/LoadingState.vue';
 import ConquestBattleCanvas from '../components/ConquestBattleCanvas.vue';
+import { preloadBattleAssets } from '../data/battleAssetManager.js';
 import ConquestControlModal from '../components/ConquestControlModal.vue';
 import MatchupIntelCard from '../components/MatchupIntelCard.vue';
 import SeasonTerritoryMap from '../components/SeasonTerritoryMap.vue';
@@ -1072,6 +1073,7 @@ async function recordToChronicle() {
 }
 
 onMounted(async () => {
+  preloadBattleAssets();
   await loadBootstrap(false);
   mp.connect();
   mp.fetchSeason().catch(() => {});

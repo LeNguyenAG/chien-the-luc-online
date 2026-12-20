@@ -4080,7 +4080,22 @@ export const FOG_OF_WAR_RULES = Object.freeze({
   OVERWHELM_MIN_TROOPS: 24,
   OVERWHELM_REVEAL_SEC: 7, // Lộ rõ trong 7 giây vàng để người chơi ghi nhớ & điều binh
   OVERWHELM_COOLDOWN_SEC: 18, // Sau khi ẩn đi phải chờ 18s mới kích hoạt thám báo áp đảo lại
+  OVERWHELM_ENABLED: false, // FOG OF INTEL: tắt lộ quân số từ xa — chỉ lộ khi áp sát cận chiến hoặc lọt tầm bắn của thành địch
+  MELEE_REVEAL_PAD: 110, // Cự ly áp sát cận chiến = bán kính thành + 110 (khớp tầm công thành)
+  AMBUSH_REVEAL_PAD: 140, // Quân mai phục phải nằm sát thành địch mới trinh sát được
 });
+
+// Cự ly lộ quân số của thành địch với quân phe ta: áp sát cận chiến HOẶC lọt vào tầm bắn pháo/cung/nỏ của chính thành đó.
+export function getNodeIntelRevealRadius(node, weather = null) {
+  const tier = CITY_TIER_RULES[node?.tier] || CITY_TIER_RULES.HUYEN_THANH;
+  const melee = (tier.radius || 62) + FOG_OF_WAR_RULES.MELEE_REVEAL_PAD;
+  const turretR = tier.turret ? Number(tier.turret.range || 0) : 0;
+  const base = Math.max(melee, turretR);
+  const wScale = weather?.scoutRadius
+    ? Math.max(0.75, Math.min(1.25, weather.scoutRadius / FOG_OF_WAR_RULES.BASE_SCOUT_RADIUS))
+    : 1;
+  return base * wScale;
+}
 
 export function evaluateNodeVisibility({
   node,
@@ -4108,7 +4123,7 @@ export function evaluateNodeVisibility({
     return { visible: true, reason: 'ALLY', remainingSec: 0 };
   }
 
-  const scoutR = weather?.scoutRadius || FOG_OF_WAR_RULES.BASE_SCOUT_RADIUS;
+  const revealR = getNodeIntelRevealRadius(node, weather);
   const memKey = `${viewerFactionId}::${node.code}`;
   let mem = intelMemory[memKey];
   if (!mem) {
@@ -4116,9 +4131,10 @@ export function evaluateNodeVisibility({
     intelMemory[memKey] = mem;
   }
 
-  // 1. Đoàn quân phe ta/đồng minh đi gần thành hoặc đang công thành -> soi rõ & gia hạn bộ nhớ tình báo 8s!
+  // 1. Đoàn quân phe ta/đồng minh THỰC SỰ áp sát (cận chiến) hoặc lọt vào tầm bắn của thành địch -> lộ quân số & gia hạn ký ức 8s!
+  // (Không còn lộ chỉ vì đã ra lệnh xuất quân từ xa: phải tiến vào cự ly thật, chấp nhận rủi ro bị bắn hao quân.)
   const nearbyFriendly = convoys.some(
-    (c) => !c.isBandit && isAlly(c.ownerId) && (c.toCode === node.code || Math.hypot(c.x - node.x, c.y - node.y) <= scoutR)
+    (c) => !c.isBandit && !c.isSupplyWagon && !c._dead && isAlly(c.ownerId) && Math.hypot(c.x - node.x, c.y - node.y) <= revealR
   );
   if (nearbyFriendly) {
     mem.revealUntil = Math.max(mem.revealUntil, elapsed + FOG_OF_WAR_RULES.SCOUT_MEMORY_SEC);
@@ -4128,7 +4144,9 @@ export function evaluateNodeVisibility({
 
   // 2. Đạo quân Mai Phục phe ta ẩn trên tuyến đường nối trực tiếp thành này -> tiền trạm trinh sát!
   const ambushScout = ambushes.some(
-    (am) => isAlly(am.ownerId) && am.status === 'HIDDEN' && (am.aCode === node.code || am.bCode === node.code)
+    (am) => isAlly(am.ownerId) && am.status === 'HIDDEN'
+      && (am.aCode === node.code || am.bCode === node.code)
+      && Math.hypot((am.x ?? node.x) - node.x, (am.y ?? node.y) - node.y) <= (CITY_TIER_RULES[node.tier]?.radius || 62) + FOG_OF_WAR_RULES.AMBUSH_REVEAL_PAD
   );
   if (ambushScout) {
     mem.revealUntil = Math.max(mem.revealUntil, elapsed + 4);
@@ -4142,7 +4160,7 @@ export function evaluateNodeVisibility({
   }
 
   // 4. Quy luật Thám Báo Khẩn Cấp: Thành địch giáp biên có quân số CAO HƠN TA ÍT NHẤT 1 NỬA (>= 1.5x) & >= 24 quân!
-  if (elapsed >= (mem.overwhelmCdUntil || 0) && Math.floor(node.troops || 0) >= FOG_OF_WAR_RULES.OVERWHELM_MIN_TROOPS) {
+  if (FOG_OF_WAR_RULES.OVERWHELM_ENABLED && elapsed >= (mem.overwhelmCdUntil || 0) && Math.floor(node.troops || 0) >= FOG_OF_WAR_RULES.OVERWHELM_MIN_TROOPS) {
     const neighborCodes = Array.from(adjacency.get(node.code) || []);
     const myBorderCities = neighborCodes
       .map((c) => nodes.find((n) => n.code === c))

@@ -468,10 +468,8 @@ export function drawCanvasSupplyWagon(ctx, x, y, facing = 1, frameIdx = 0, facti
   ctx.fillStyle = 'rgba(18, 13, 8, 0.9)';
   ctx.strokeStyle = '#f5cc58';
   ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.roundRect(-tw / 2, -31, tw, 16, 6);
-  ctx.fill();
-  ctx.stroke();
+  ctx.fillRect(-tw / 2, -31, tw, 16);
+  ctx.strokeRect(-tw / 2, -31, tw, 16);
   ctx.fillStyle = '#fff0b3';
   ctx.fillText(label, 0, -23);
 

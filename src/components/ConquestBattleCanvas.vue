@@ -110,16 +110,21 @@ import {
   tickGeneralHealing,
 } from '../data/conquestEngine.js';
 import {
+  getBattleAssetVersion,
+  preloadBattleAssets,
+} from '../data/battleAssetManager.js';
+import {
   clearConquestRendererCaches,
   drawAmbushPlacementTargets,
   drawAmbushSquad,
   drawAncientCannon,
   drawCurvedRoadNetwork,
+  drawDynamicNodeOverlays,
   drawDynamicRoadOverlays,
   drawDynamicWeatherOverlay,
-  drawFortressCitadel,
   drawLiveFactionTerritoryTint,
   drawMarchingSoldiers,
+  drawStaticNodeArchitecture,
   drawTacticalTerrainOverlay,
 } from '../data/conquestRenderer.js';
 
@@ -388,6 +393,11 @@ function refreshStationedIcons() {
 function releaseCanvas(c) {
   if (!c) return;
   try {
+    if (c._nodesLayer) {
+      c._nodesLayer.width = 0;
+      c._nodesLayer.height = 0;
+      c._nodesLayer = null;
+    }
     c.width = 0;
     c.height = 0;
   } catch {
@@ -5404,16 +5414,58 @@ function cycleZoom() {
   else zoomBy(0.5);
 }
 
+const CONVOY_INTEL_CLOSE_PX = 130; // Áp sát quân/thành phe ta (cận chiến)
+const CONVOY_INTEL_ARCHER_PX = 230; // Cung thủ đi cùng đạo quân phe ta
+const CONVOY_INTEL_NODE_PAD = 95; // Cự ly sát tường thành phe ta = bán kính + 95
+
+// Đạo quân địch lộ quân số khi: (1) sát quân/thành phe ta, (2) lọt tầm bắn pháo/nỏ/cung của thành hoặc ụ pháo mai phục phe ta, (3) cung thủ phe ta.
+// Chỉ ảnh hưởng hiển thị theo góc nhìn từng người chơi (Rank/PK mỗi client tự ẩn đối thủ); KHÔNG đổi logic giao tranh/AI.
+function isConvoyCountRevealed(c, viewerFid) {
+  if (!viewerFid || !state) return true;
+  if (c.ownerId === viewerFid || isAllyOwner(c.ownerId, viewerFid)) return true;
+  const nodes = state.nodes;
+  for (let i = 0; i < nodes.length; i += 1) {
+    const n = nodes[i];
+    if (!n.ownerId || n.ownerId === CONQUEST_CONSTANTS.BANDIT_FACTION_ID) continue;
+    if (n.ownerId !== viewerFid && !isAllyOwner(n.ownerId, viewerFid)) continue;
+    const tier = CITY_TIER_RULES[n.tier];
+    const d = Math.hypot(c.x - n.x, c.y - n.y);
+    if (d <= (tier?.radius || 62) + CONVOY_INTEL_NODE_PAD) return true;
+    if (tier?.turret && d <= tier.turret.range && Math.floor(n.troops) >= (tier.turret.minTroops || 0)) return true;
+  }
+  const convoys = state.convoys;
+  for (let i = 0; i < convoys.length; i += 1) {
+    const o = convoys[i];
+    if (o === c || o._dead || o.isBandit || o.isSupplyWagon) continue;
+    if (o.ownerId !== viewerFid && !isAllyOwner(o.ownerId, viewerFid)) continue;
+    const d = Math.hypot(c.x - o.x, c.y - o.y);
+    if (d <= CONVOY_INTEL_CLOSE_PX) return true;
+    if (d <= CONVOY_INTEL_ARCHER_PX && Number(o.units?.ARCHER || 0) >= 1) return true;
+  }
+  const cannons = state.ambushCannons || [];
+  for (let i = 0; i < cannons.length; i += 1) {
+    const ac = cannons[i];
+    if (ac.ownerId !== viewerFid && !isAllyOwner(ac.ownerId, viewerFid)) continue;
+    if (Math.hypot(c.x - ac.x, c.y - ac.y) <= (ac.range || 470)) return true;
+  }
+  return false;
+}
+
 function ensureStaticSceneCache() {
   if (!state || !bgCanvas) return;
   let ownerSig = '';
   for (let i = 0; i < state.nodes.length; i += 1) {
-    ownerSig += state.nodes[i].ownerId || '_';
+    const nd = state.nodes[i];
+    if (nd.tier === 'DOANH_TRAI_TAM') continue;
+    ownerSig += `${nd.code}:${nd.ownerId || '_'};`;
   }
-  const baseKey = `${bufW}x${bufH}|${atlasPaintVersion}|${state.weather?.code || 'Q'}|${state.customRoads.length}|${state.edgeMeta.length}`;
+  const viewerFid = isObserver.value ? null : primaryMobileFid.value;
+  const assetVer = getBattleAssetVersion();
+  const langSample = state.nodes[0]?.labelText || '';
+  const baseKey = `${bufW}x${bufH}|${atlasPaintVersion}|av${assetVer}|vf:${viewerFid || 'OBS'}|lbl:${langSample}|${state.weather?.code || 'Q'}|${state.customRoads.length}|${state.edgeMeta.length}`;
   const key = `${baseKey}|${ownerSig}`;
   if (staticSceneCanvas && staticSceneKey === key) return;
-  // Khi chiếm nhiều thành dồn dập cuối trận: debounce bake lại lớp tĩnh tối đa 1 lần / 260ms (trừ khi đổi kích thước/thời tiết/đường)
+  // Khi chiếm nhiều thành dồn dập cuối trận: debounce bake lại lớp tĩnh tối đa 1 lần / 260ms (trừ khi đổi kích thước/thời tiết/đường/asset)
   const nowMs = performance.now();
   if (staticSceneCanvas && staticSceneBaseKey === baseKey && nowMs - lastStaticSceneBakeMs < 260) {
     return;
@@ -5430,8 +5482,8 @@ function ensureStaticSceneCache() {
   const sctx = staticSceneCanvas.getContext('2d', { alpha: false });
   if (!sctx) return;
 
-  // Bake toàn bộ 4 lớp nặng (Bản đồ gốc + Địa hình núi/sông/đầm/rừng + Màu lãnh thổ + Toàn bộ mạng lưới Quan Đạo nền)
-  // CHỈ 1 LẦN khi chiếm thành/đổi thời tiết/mở đường thay vì 60 lần/giây -> giảm ~70% tải CPU/GPU!
+  // Bake toàn bộ 5 lớp tĩnh (Bản đồ gốc + Địa hình + Màu lãnh thổ + Quan Đạo nền + Kiến trúc công trình .webp & biển tên)
+  // Không vẽ lại mỗi frame 60 FPS; khi pan/zoom chỉ cần 1 lệnh drawImage từ staticSceneCanvas!
   sctx.setTransform(1, 0, 0, 1, 0, 0);
   sctx.drawImage(bgCanvas, 0, 0, bufW, bufH);
   sctx.setTransform(pixelScale, 0, 0, pixelScale, 0, 0);
@@ -5462,6 +5514,44 @@ function ensureStaticSceneCache() {
     nodeByCode: state.nodeByCode,
     staticOnly: true,
   });
+  // Lớp công trình .webp bake RIÊNG (trong suốt): chỉ dán lại khi zoom = 1. Khi zoom > 1 vẽ trực tiếp ctx.drawImage ở tọa độ thế giới để giữ độ nét tối đa (không kéo giãn bitmap).
+  if (!staticSceneCanvas._nodesLayer || staticSceneCanvas._nodesLayer.width !== bufW || staticSceneCanvas._nodesLayer.height !== bufH) {
+    if (staticSceneCanvas._nodesLayer) {
+      staticSceneCanvas._nodesLayer.width = 0;
+      staticSceneCanvas._nodesLayer.height = 0;
+    }
+    const nl = document.createElement('canvas');
+    nl.width = bufW;
+    nl.height = bufH;
+    staticSceneCanvas._nodesLayer = nl;
+  }
+  const nctx = staticSceneCanvas._nodesLayer.getContext('2d');
+  if (nctx) {
+    nctx.setTransform(1, 0, 0, 1, 0, 0);
+    nctx.clearRect(0, 0, bufW, bufH);
+    nctx.setTransform(pixelScale, 0, 0, pixelScale, 0, 0);
+    nctx.imageSmoothingEnabled = true;
+    nctx.imageSmoothingQuality = 'high';
+  }
+  for (let i = 0; i < state.nodes.length; i += 1) {
+    const node = state.nodes[i];
+    if (node.tier === 'DOANH_TRAI_TAM') continue;
+    const f = node.ownerId && node.ownerId !== CONQUEST_CONSTANTS.BANDIT_FACTION_ID
+      ? state.factionById[node.ownerId]
+      : null;
+    const relation = !node.ownerId
+      ? 'NEUTRAL'
+      : node.ownerId === CONQUEST_CONSTANTS.BANDIT_FACTION_ID
+        ? 'BANDIT'
+        : !viewerFid
+          ? 'NEUTRAL'
+          : node.ownerId === viewerFid
+            ? 'SELF'
+            : isAllyOwner(node.ownerId, viewerFid)
+              ? 'ALLY'
+              : 'ENEMY';
+    if (nctx) drawStaticNodeArchitecture(nctx, node, f, { relation });
+  }
   staticSceneKey = key;
 }
 
@@ -5475,6 +5565,7 @@ function render() {
 
   // 1. Dán TOÀN BỘ LỚP NỀN TĨNH ĐÃ BAKE (Atlas + Địa hình + Màu thế lực + Quan Đạo nền) bằng ĐÚNG 1 LỆNH drawImage (<0.3ms!)
   const baseLayer = staticSceneCanvas || bgCanvas;
+  ctx.imageSmoothingQuality = isMobileDevice.value ? 'low' : 'high';
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (z <= 1.001) {
     if (baseLayer) ctx.drawImage(baseLayer, 0, 0, bufW, bufH);
@@ -5647,6 +5738,17 @@ function render() {
     }
   }
   const EMPTY_ARR = [];
+  // Công trình .webp: zoom = 1 dán 1 lệnh từ lớp bake; zoom > 1 vẽ trực tiếp ở tọa độ thế giới (nét tối đa, không nhòe)
+  const nodesLayerBitmap = z <= 1.001 ? staticSceneCanvas?._nodesLayer : null;
+  const nodesBaked = Boolean(nodesLayerBitmap && nodesLayerBitmap.width === bufW);
+  if (nodesBaked) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(nodesLayerBitmap, 0, 0, bufW, bufH);
+    ctx.restore();
+  }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   for (let i = 0; i < state.nodes.length; i += 1) {
     const node = state.nodes[i];
     const f = node.ownerId && node.ownerId !== CONQUEST_CONSTANTS.BANDIT_FACTION_ID ? state.factionById[node.ownerId] : null;
@@ -5685,7 +5787,7 @@ function render() {
             : isAllyOwner(node.ownerId, viewerFid)
               ? 'ALLY'
               : 'ENEMY';
-    drawFortressCitadel(ctx, node, f, {
+    drawDynamicNodeOverlays(ctx, node, f, {
       elapsed: state.elapsed,
       hoveredCode,
       cursors: state.cursors,
@@ -5693,6 +5795,7 @@ function render() {
       fogHidden: !vis.visible,
       intelBadge,
       relation,
+      staticBaked: nodesBaked,
     });
   }
 
@@ -5821,11 +5924,20 @@ function render() {
   }
 
   // 9. Đoàn quân hành quân (Lính có chân tay chạy thật + Tướng cưỡi ngựa / 6 animation riêng!)
+  // FOG OF INTEL: đạo quân địch chỉ lộ quân số khi áp sát phe mình / lọt tầm bắn (làm mới ~3–4.5Hz, không O(N²) mỗi frame)
   const convoyTotal = state.convoys.length;
   for (let i = 0; i < convoyTotal; i += 1) {
     const c = state.convoys[i];
     const boosted = !c.isBandit && (state.factionById[c.ownerId]?.speedBoostTimer || 0) > 0;
-    drawMarchingSoldiers(ctx, c, state.elapsed, boosted, convoyTotal);
+    if (needVisRefresh || c._intelShow === undefined) {
+      if (isConvoyCountRevealed(c, viewerFid)) {
+        c._intelShow = true;
+        c._intelUntil = state.elapsed + 1.6; // giữ 1.6s chống nhấp nháy ở mép cự ly
+      } else {
+        c._intelShow = (c._intelUntil || 0) > state.elapsed;
+      }
+    }
+    drawMarchingSoldiers(ctx, c, state.elapsed, boosted, convoyTotal, c._intelShow !== false);
   }
 
   // 10. Mũi tên lửa sắc lẹm & Đạn Đại Bác bốc cháy oanh tạc dọc đường!
@@ -6862,6 +6974,7 @@ function handleExitToLobby() {
 }
 
 onMounted(() => {
+  preloadBattleAssets();
   releaseFocus = acquireFocusMode('CONQUEST_BATTLE');
   initGame();
   const initialSnap = props.initialSnapshot
