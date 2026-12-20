@@ -5499,7 +5499,7 @@ function ensureStaticSceneCache() {
   sctx.drawImage(bgCanvas, 0, 0, bufW, bufH);
   sctx.setTransform(pixelScale, 0, 0, pixelScale, 0, 0);
   drawTacticalTerrainOverlay(sctx, state.terrainFeatures, state.weather, 0, W, H, state.nodes, state.factionById);
-  drawLiveFactionTerritoryTint(sctx, state.nodes, state.factionById);
+  drawLiveFactionTerritoryTint(sctx, state.nodes, state.factionById, W, H);
   if (state.customRoads.length) {
     for (let i = 0; i < state.customRoads.length; i += 1) {
       const cr = state.customRoads[i];

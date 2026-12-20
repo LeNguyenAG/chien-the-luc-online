@@ -2005,51 +2005,11 @@ export function drawStaticNodeArchitecture(ctx, node, faction, {
 
   ctx.save();
 
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+  // Chỉ giữ bóng đổ nhẹ dưới chân công trình — KHÔNG vẽ vòng màu phe vây quanh thành (nhận diện chủ thành bằng Đại Kỳ cổ điển + ranh giới lãnh thổ)
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
   ctx.beginPath();
-  ctx.ellipse(x + 4, y + 10, box.ringRx * 0.96, box.ringRy * 0.9, 0, 0, Math.PI * 2);
+  ctx.ellipse(x + 4, y + 10, box.ringRx * 0.9, box.ringRy * 0.84, 0, 0, Math.PI * 2);
   ctx.fill();
-
-  if (relation === 'SELF') {
-    ctx.strokeStyle = 'rgba(94, 255, 162, 0.24)';
-    ctx.lineWidth = 12;
-    ctx.beginPath(); ctx.ellipse(x, y + 8, box.ringRx + 4, box.ringRy + 3, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = '#6effaa';
-    ctx.lineWidth = node.tier === 'DO_THANH' ? 5 : 4;
-    ctx.beginPath(); ctx.ellipse(x, y + 8, box.ringRx + 4, box.ringRy + 3, 0, 0, Math.PI * 2); ctx.stroke();
-  } else if (relation === 'ALLY') {
-    ctx.strokeStyle = 'rgba(92, 232, 255, 0.22)';
-    ctx.lineWidth = 10;
-    ctx.beginPath(); ctx.ellipse(x, y + 8, box.ringRx + 3, box.ringRy + 2, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = '#66eeff';
-    ctx.lineWidth = 3.8;
-    ctx.setLineDash([16, 9]);
-    ctx.beginPath(); ctx.ellipse(x, y + 8, box.ringRx + 3, box.ringRy + 2, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
-  } else if (relation === 'ENEMY') {
-    ctx.strokeStyle = 'rgba(14, 4, 4, 0.3)';
-    ctx.lineWidth = 8;
-    ctx.beginPath(); ctx.ellipse(x, y + 8, box.ringRx + 4, box.ringRy + 3, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.strokeStyle = '#ff4a38';
-    ctx.lineWidth = node.tier === 'DO_THANH' ? 5 : 4;
-    ctx.beginPath(); ctx.ellipse(x, y + 8, box.ringRx + 4, box.ringRy + 3, 0, 0, Math.PI * 2); ctx.stroke();
-  } else if (isBandit) {
-    ctx.strokeStyle = 'rgba(217, 140, 43, 0.72)';
-    ctx.lineWidth = 3.4;
-    ctx.setLineDash([12, 8]);
-    ctx.beginPath(); ctx.ellipse(x, y + 8, box.ringRx, box.ringRy, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
-  if (faction) {
-    ctx.strokeStyle = faction.color;
-    ctx.lineWidth = node.tier === 'DO_THANH' ? 4.8 : 3.6;
-    ctx.globalAlpha = 0.86;
-    ctx.beginPath();
-    ctx.ellipse(x, y + 8, box.ringRx * 0.93, box.ringRy * 0.89, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
 
   const readyAsset = getReadyNodeAsset(node.tier);
   if (readyAsset) {
@@ -2187,68 +2147,166 @@ export function drawDynamicNodeOverlays(ctx, node, faction, {
     ctx.fill();
   }
 
-  // ĐẠI KỲ QUÂN PHẠT BÊN SƯỜN PHẢI CÔNG TRÌNH (chỉ báo màu phe + ★ Phe Ta / ✦ Đồng Minh / ⚔ Địch)
+  // ĐẠI KỲ CỔ ĐIỂN TAM QUỐC BÊN SƯỜN PHẢI CÔNG TRÌNH (cột gỗ đai đồng, mũi kích vàng, tua rua bay gió & cờ lụa có nếp sóng 3D)
   if (faction || isBandit) {
-    const fx = Math.round(x + box.drawW * 0.42);
-    const fy = Math.round(y - box.drawH * 0.18);
-    const wv = Math.sin(elapsed * 4.2 + node.x * 0.025) * 3.8;
-    const wv2 = Math.cos(elapsed * 4.2 + node.x * 0.025) * 2.6;
+    const fx = Math.round(x + box.drawW * 0.4);
+    const fy = Math.round(y - box.drawH * 0.1);
+    const phase = elapsed * 3.8 + node.x * 0.02 + node.y * 0.015;
+    const w1 = Math.sin(phase) * 4.2;
+    const w2 = Math.sin(phase - 1.35) * 5.2;
+    const w3 = Math.cos(phase - 0.7) * 3.1;
+    const baseCol = isBandit ? '#a85a1c' : faction.color;
+    const clothDark = mixHex(baseCol, '#1a0e06', 0.36);
+    const clothLight = mixHex(baseCol, '#fff4d6', 0.24);
+    const trimGold = '#e6c273';
     const isSelfFlag = relation === 'SELF';
     const isAllyFlag = relation === 'ALLY';
     const isEnemyFlag = relation === 'ENEMY';
-    const outerRimCol = isSelfFlag ? '#6effaa' : isAllyFlag ? '#66eeff' : isEnemyFlag ? '#ff4a36' : '#fff3bf';
+    const relCol = isSelfFlag ? '#7dffb2' : isAllyFlag ? '#76ecff' : isEnemyFlag ? '#ff6a52' : '#f2d38a';
+    const poleTopY = fy - 76;
+    const poleBotY = fy + 26;
 
-    ctx.strokeStyle = '#e8c878';
-    ctx.lineWidth = 5;
-    ctx.beginPath(); ctx.moveTo(fx, fy + 32); ctx.lineTo(fx, fy - 58); ctx.stroke();
-    ctx.fillStyle = isEnemyFlag ? '#ff5a3c' : isSelfFlag ? '#6effaa' : '#fff0a6';
-    ctx.strokeStyle = '#1a0e06';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(fx, fy - 62, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.save();
+    // Bóng đổ mềm dưới chân cột cờ
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(fx + 2, poleBotY + 1, 10, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-    const traceFlagPath = () => {
+    // Cột cờ gỗ lim thuôn nhẹ + 2 đai đồng cổ
+    ctx.fillStyle = '#472c18';
+    ctx.strokeStyle = '#1c1008';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(fx - 3.2, poleBotY);
+    ctx.lineTo(fx - 1.9, poleTopY + 10);
+    ctx.lineTo(fx + 1.9, poleTopY + 10);
+    ctx.lineTo(fx + 3.2, poleBotY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#c89e4c';
+    ctx.fillRect(fx - 3.4, poleTopY + 14, 6.8, 3.2);
+    ctx.fillRect(fx - 3.6, poleTopY + 50, 7.2, 3.2);
+
+    // Mũi kích đồng vàng trên đỉnh cột
+    ctx.fillStyle = '#f2d282';
+    ctx.strokeStyle = '#3b240c';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(fx, poleTopY - 11);
+    ctx.lineTo(fx + 4.8, poleTopY + 2);
+    ctx.lineTo(fx, poleTopY + 10);
+    ctx.lineTo(fx - 4.8, poleTopY + 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Chùm tua rua đỏ/vàng rủ mềm dưới mũi kích
+    ctx.strokeStyle = isEnemyFlag ? '#d93c2a' : '#d69e36';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(fx, poleTopY + 9);
+    ctx.quadraticCurveTo(fx - 7 + w1 * 0.35, poleTopY + 20, fx - 10 + w2 * 0.45, poleTopY + 30);
+    ctx.moveTo(fx, poleTopY + 9);
+    ctx.quadraticCurveTo(fx - 2 + w1 * 0.25, poleTopY + 22, fx - 4 + w2 * 0.35, poleTopY + 32);
+    ctx.stroke();
+
+    // Đường biên lá cờ lụa uốn 2 nhịp sóng cổ điển (có đuôi nhọn mềm mại)
+    const topY = poleTopY + 13;
+    const botY = poleTopY + 54;
+    const flagLen = 84;
+    const traceSilkFlag = () => {
       ctx.beginPath();
-      ctx.moveTo(fx + 2, fy - 56);
-      ctx.quadraticCurveTo(fx + 40, fy - 54 + wv, fx + 80, fy - 45 + wv2);
-      ctx.lineTo(fx + 66, fy - 34 + wv * 0.5);
-      ctx.lineTo(fx + 78, fy - 19 + wv2);
-      ctx.quadraticCurveTo(fx + 38, fy - 14 + wv * 0.6, fx + 2, fy - 18);
+      ctx.moveTo(fx + 2, topY);
+      ctx.bezierCurveTo(
+        fx + flagLen * 0.32, topY - 4 + w1,
+        fx + flagLen * 0.68, topY + 6 + w2,
+        fx + flagLen, topY + 2 + w3,
+      );
+      ctx.lineTo(fx + flagLen - 11, (topY + botY) * 0.5 + w2 * 0.45);
+      ctx.lineTo(fx + flagLen - 2, botY - 2 + w3);
+      ctx.bezierCurveTo(
+        fx + flagLen * 0.66, botY + 5 + w2 * 0.85,
+        fx + flagLen * 0.32, botY - 5 + w1 * 0.85,
+        fx + 2, botY,
+      );
       ctx.closePath();
     };
 
-    traceFlagPath();
-    ctx.strokeStyle = 'rgba(10, 6, 4, 0.9)';
-    ctx.lineWidth = 7.5;
-    ctx.stroke();
+    // Đổ nền lụa gradient theo nếp sóng (sáng-tối tạo độ phồng vải thật, không phẳng như mô hình)
+    const silkGrad = ctx.createLinearGradient(fx + 2, topY, fx + flagLen, botY);
+    silkGrad.addColorStop(0, clothDark);
+    silkGrad.addColorStop(0.28, clothLight);
+    silkGrad.addColorStop(0.58, baseCol);
+    silkGrad.addColorStop(0.82, clothDark);
+    silkGrad.addColorStop(1, clothLight);
 
-    traceFlagPath();
-    ctx.fillStyle = isBandit ? '#d9842b' : faction.color;
+    traceSilkFlag();
+    ctx.fillStyle = silkGrad;
     ctx.fill();
-    ctx.strokeStyle = outerRimCol;
+
+    // Đường gân bóng nếp gấp vải lụa bên trong cờ
+    ctx.save();
+    traceSilkFlag();
+    ctx.clip();
+    ctx.fillStyle = 'rgba(255, 245, 215, 0.16)';
+    ctx.beginPath();
+    ctx.moveTo(fx + 20, topY - 6);
+    ctx.quadraticCurveTo(fx + 28, (topY + botY) * 0.5 + w1 * 0.4, fx + 22, botY + 8);
+    ctx.lineTo(fx + 35, botY + 8);
+    ctx.quadraticCurveTo(fx + 40, (topY + botY) * 0.5 + w1 * 0.4, fx + 32, topY - 6);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(15, 8, 4, 0.22)';
+    ctx.beginPath();
+    ctx.moveTo(fx + 48, topY - 6);
+    ctx.quadraticCurveTo(fx + 54, (topY + botY) * 0.5 + w2 * 0.4, fx + 50, botY + 8);
+    ctx.lineTo(fx + 62, botY + 8);
+    ctx.quadraticCurveTo(fx + 66, (topY + botY) * 0.5 + w2 * 0.4, fx + 60, topY - 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Viền mực trầm + đường viền gấm vàng cổ điển mảnh
+    traceSilkFlag();
+    ctx.strokeStyle = 'rgba(24, 14, 6, 0.85)';
     ctx.lineWidth = 3.4;
     ctx.stroke();
 
+    traceSilkFlag();
+    ctx.strokeStyle = trimGold;
+    ctx.lineWidth = 1.7;
+    ctx.stroke();
+
+    // Chỉ dấu quan hệ gọn gàng (★ Phe Ta / ✦ Đồng Minh / ⚔ Địch) ngay bên trên đỉnh kích
     if (isSelfFlag || isAllyFlag || isEnemyFlag) {
-      const crestY = fy - 79;
-      ctx.fillStyle = isEnemyFlag ? 'rgba(42, 6, 6, 0.94)' : 'rgba(8, 22, 16, 0.92)';
-      ctx.strokeStyle = outerRimCol;
-      ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.arc(fx, crestY, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.font = '900 14px "Segoe UI", system-ui, sans-serif';
+      const crestY = poleTopY - 21;
+      ctx.font = `900 17px ${CLASSIC_SERIF_STACK}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = outerRimCol;
-      ctx.fillText(isSelfFlag ? '★' : isAllyFlag ? '✦' : '⚔', fx, crestY + 0.5);
+      ctx.lineWidth = 3.6;
+      ctx.strokeStyle = 'rgba(20, 10, 4, 0.92)';
+      const sym = isSelfFlag ? '★' : isAllyFlag ? '✦' : '⚔';
+      ctx.strokeText(sym, fx, crestY);
+      ctx.fillStyle = relCol;
+      ctx.fillText(sym, fx, crestY);
     }
 
-    ctx.font = '900 20px system-ui, sans-serif';
+    // Chữ hiệu thế lực kiểu thư pháp cổ điển trên thân cờ
+    ctx.font = `800 19px ${CLASSIC_SERIF_STACK}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 4.4;
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.94)';
-    ctx.strokeText(flagTxt, fx + 37, fy - 36 + wv * 0.35);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(flagTxt, fx + 37, fy - 36 + wv * 0.35);
+    ctx.lineWidth = 3.4;
+    ctx.strokeStyle = 'rgba(24, 12, 4, 0.92)';
+    const txtX = fx + 38;
+    const txtY = (topY + botY) * 0.5 + w1 * 0.35;
+    ctx.strokeText(flagTxt, txtX, txtY);
+    ctx.fillStyle = '#fff5d6';
+    ctx.fillText(flagTxt, txtX, txtY);
+    ctx.restore();
   }
 
   // TƯỚNG ĐANG TRẤN THỦ
@@ -2300,16 +2358,8 @@ export function drawDynamicNodeOverlays(ctx, node, faction, {
     ctx.strokeText(wallTxt, x, barY - 13);
     ctx.fillStyle = isWallBroken ? '#ff8f75' : '#e8f7e4';
     ctx.fillText(wallTxt, x, barY - 13);
-  } else {
-    // Thành địch chưa rõ quân số: chỉ vẽ vòng nét đứt mảnh, KHÔNG phủ tối lên kiến trúc 2D bên dưới
-    ctx.strokeStyle = 'rgba(214, 222, 232, 0.5)';
-    ctx.lineWidth = 2.6;
-    ctx.setLineDash([9, 8]);
-    ctx.beginPath();
-    ctx.ellipse(x, y + 4, box.ringRx * 0.92, box.ringRy * 0.88, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
   }
+  // Thành địch chưa rõ quân số: không vẽ vòng tròn bao quanh thành (chỉ hiển thị dấu ? trong khung số sân thành)
 
   if (intelBadge && !fogHidden) {
     ctx.save();
@@ -3444,37 +3494,164 @@ function hexToRgbTriplet(hex = '#d94d42') {
   return val;
 }
 
-/**
- * Tô màu nhẹ vùng ảnh hưởng của TỪNG THẾ LỰC ngay trong trận (cập nhật tức thì khi chiếm thành mới!)
- * Giúp người chơi liếc mắt phân biệt ngay phe Đỏ / Xanh / Lục / Tím mà vẫn giữ rõ địa hình bản đồ gốc!
- */
-export function drawLiveFactionTerritoryTint(ctx, nodes = [], factionById = {}) {
-  if (!nodes?.length) return;
-  ctx.save();
-  for (let i = 0; i < nodes.length; i += 1) {
-    const node = nodes[i];
-    if (!node.ownerId || node.ownerId === CONQUEST_CONSTANTS.BANDIT_FACTION_ID) continue;
-    const f = factionById[node.ownerId];
-    if (!f?.color) continue;
-    const rgb = hexToRgbTriplet(f.color);
-    // Vầng màu gọn quanh từng thành (KHÔNG tràn rộng chồng chéo làm trộn màu đục giữa 2 phe!)
-    const radius = node.tier === 'DO_THANH'
-      ? 245
-      : node.tier === 'TRONG_TRAN'
-        ? 205
-        : node.tier === 'HUYEN_THANH'
-          ? 175
-          : 145;
+let territoryOffscreenCanvas = null;
+let territoryOwnerGrid = null;
 
-    const grad = ctx.createRadialGradient(node.x, node.y, radius * 0.25, node.x, node.y, radius);
-    grad.addColorStop(0, `rgba(${rgb}, 0.16)`);
-    grad.addColorStop(0.6, `rgba(${rgb}, 0.07)`);
-    grad.addColorStop(1, `rgba(${rgb}, 0)`);
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(node.x, node.y, radius, 0, Math.PI * 2);
-    ctx.fill();
+function parseHexRgbNums(hex = '#d94d42') {
+  const clean = String(hex).replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean.padEnd(6, '0').slice(0, 6);
+  return [
+    parseInt(full.slice(0, 2), 16) || 180,
+    parseInt(full.slice(2, 4), 16) || 120,
+    parseInt(full.slice(4, 6), 16) || 80,
+  ];
+}
+
+/**
+ * Vẽ Vùng Lãnh Thổ & Đường Ranh Giới Lãnh Thổ mở rộng động theo từng thành chiếm được!
+ * - Chạy trên lưới Voronoi nhỏ (216×122) bake 1 lần duy nhất vào staticSceneCanvas khi đổi chủ thành (~1.5ms, 0ms trong vòng lặp 60 FPS).
+ * - Các thành cùng phe tự động hợp khối liền mạch, tự vẽ đường ranh giới lãnh thổ sắc nét dọc biên giới mở rộng.
+ */
+export function drawLiveFactionTerritoryTint(ctx, nodes = [], factionById = {}, mapW = 5400, mapH = 3040) {
+  if (!nodes?.length || typeof document === 'undefined') return;
+
+  const gw = 216;
+  const gh = 122;
+  const cellW = mapW / gw;
+  const cellH = mapH / gh;
+
+  // Ánh xạ ownerId -> chỉ số nguyên (0 = vô chủ/sơn tặc, 1..N = các phe)
+  const ownerToIdx = new Map();
+  const paletteRgb = [[0, 0, 0]];
+  const seeds = [];
+
+  for (let i = 0; i < nodes.length; i += 1) {
+    const n = nodes[i];
+    if (n.tier === 'DOANH_TRAI_TAM') continue;
+    const isRealOwner = Boolean(n.ownerId && n.ownerId !== CONQUEST_CONSTANTS.BANDIT_FACTION_ID && factionById[n.ownerId]?.color);
+    let idx = 0;
+    if (isRealOwner) {
+      idx = ownerToIdx.get(n.ownerId);
+      if (!idx) {
+        idx = paletteRgb.length;
+        ownerToIdx.set(n.ownerId, idx);
+        paletteRgb.push(parseHexRgbNums(factionById[n.ownerId].color));
+      }
+    }
+    const maxR = n.tier === 'DO_THANH'
+      ? 780
+      : n.tier === 'TRONG_TRAN'
+        ? 670
+        : n.tier === 'HUYEN_THANH' || n.tier === 'QUAN_AI_BIEN'
+          ? 580
+          : 510;
+    const weight = n.tier === 'DO_THANH' ? 1.16 : n.tier === 'TRONG_TRAN' ? 1.07 : 1.0;
+    seeds.push({ x: n.x, y: n.y, idx, maxR2: maxR * maxR, invW: 1 / weight });
   }
+
+  if (paletteRgb.length <= 1 || !seeds.length) return;
+
+  if (!territoryOwnerGrid || territoryOwnerGrid.length !== gw * gh) {
+    territoryOwnerGrid = new Uint8Array(gw * gh);
+  }
+  const grid = territoryOwnerGrid;
+  const seedLen = seeds.length;
+
+  // Bước 1: Tính vùng sở hữu theo từng ô lưới (có tính cả thành trung lập để lãnh thổ chỉ mở rộng tới đúng thành đã chiếm)
+  for (let gy = 0; gy < gh; gy += 1) {
+    const wy = (gy + 0.5) * cellH;
+    const rowOff = gy * gw;
+    for (let gx = 0; gx < gw; gx += 1) {
+      const wx = (gx + 0.5) * cellW;
+      let bestScore = Infinity;
+      let bestIdx = 0;
+      for (let s = 0; s < seedLen; s += 1) {
+        const sd = seeds[s];
+        const dx = wx - sd.x;
+        const dy = wy - sd.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > sd.maxR2) continue;
+        const score = d2 * sd.invW * sd.invW;
+        if (score < bestScore) {
+          bestScore = score;
+          bestIdx = sd.idx;
+        }
+      }
+      grid[rowOff + gx] = bestIdx;
+    }
+  }
+
+  // Bước 2: Vẽ màu lãnh thổ dịu cổ điển + đường ranh giới lãnh thổ sắc nét lên offscreen canvas nhỏ
+  if (!territoryOffscreenCanvas || territoryOffscreenCanvas.width !== gw || territoryOffscreenCanvas.height !== gh) {
+    territoryOffscreenCanvas = document.createElement('canvas');
+    territoryOffscreenCanvas.width = gw;
+    territoryOffscreenCanvas.height = gh;
+  }
+  const tctx = territoryOffscreenCanvas.getContext('2d');
+  if (!tctx) return;
+
+  const imgData = tctx.createImageData(gw, gh);
+  const data = imgData.data;
+
+  for (let gy = 0; gy < gh; gy += 1) {
+    const rowOff = gy * gw;
+    for (let gx = 0; gx < gw; gx += 1) {
+      const pos = rowOff + gx;
+      const cur = grid[pos];
+      const p4 = pos * 4;
+
+      if (cur === 0) {
+        // Viền mực trầm mỏng ngay mép ngoài biên giới để ranh giới nổi bật trên mọi địa hình
+        const adjOwned = (gx > 0 && grid[pos - 1] > 0)
+          || (gx < gw - 1 && grid[pos + 1] > 0)
+          || (gy > 0 && grid[pos - gw] > 0)
+          || (gy < gh - 1 && grid[pos + gw] > 0);
+        if (adjOwned) {
+          data[p4] = 24;
+          data[p4 + 1] = 16;
+          data[p4 + 2] = 10;
+          data[p4 + 3] = 105;
+        }
+        continue;
+      }
+
+      const rgb = paletteRgb[cur];
+      const isEdge = gx === 0 || gx === gw - 1 || gy === 0 || gy === gh - 1
+        || grid[pos - 1] !== cur
+        || grid[pos + 1] !== cur
+        || grid[pos - gw] !== cur
+        || grid[pos + gw] !== cur;
+
+      if (isEdge) {
+        // Đường ranh giới lãnh thổ chính: sáng ấm pha vàng nhẹ + rõ nét
+        data[p4] = Math.min(255, Math.round(rgb[0] * 0.78 + 255 * 0.22));
+        data[p4 + 1] = Math.min(255, Math.round(rgb[1] * 0.78 + 240 * 0.22));
+        data[p4 + 2] = Math.min(255, Math.round(rgb[2] * 0.78 + 195 * 0.22));
+        data[p4 + 3] = 228;
+      } else {
+        // Vành trong ngay sát đường biên đậm hơn nhẹ (kiểu bản đồ quân sự cổ điển)
+        const nearEdge = (gx > 1 && grid[pos - 2] !== cur)
+          || (gx < gw - 2 && grid[pos + 2] !== cur)
+          || (gy > 1 && grid[pos - gw * 2] !== cur)
+          || (gy < gh - 2 && grid[pos + gw * 2] !== cur)
+          || (gx > 0 && gy > 0 && grid[pos - gw - 1] !== cur)
+          || (gx < gw - 1 && gy > 0 && grid[pos - gw + 1] !== cur)
+          || (gx > 0 && gy < gh - 1 && grid[pos + gw - 1] !== cur)
+          || (gx < gw - 1 && gy < gh - 1 && grid[pos + gw + 1] !== cur);
+        data[p4] = rgb[0];
+        data[p4 + 1] = rgb[1];
+        data[p4 + 2] = rgb[2];
+        data[p4 + 3] = nearEdge ? 72 : 34;
+      }
+    }
+  }
+
+  tctx.putImageData(imgData, 0, 0);
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(territoryOffscreenCanvas, 0, 0, mapW, mapH);
   ctx.restore();
 }
 
