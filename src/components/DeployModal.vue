@@ -15,6 +15,10 @@ import { UNIT_TYPES } from '../data/warfare.data.js';
 import {
   collectSkillEffects,
   computeConvoySpeedMult,
+  grainPerSecToPerDay,
+  pxPerSecToLiPerDay,
+  pxToBattleLi,
+  secondsToBattleDays,
   sumUnitMix,
 } from '../data/conquestEngine.js';
 import { GENERAL_ROLE_META } from '../stores/campaign.store.js';
@@ -181,6 +185,8 @@ const speedMult = computed(() => {
 });
 
 const estimatedSpeed = computed(() => Math.round(props.baseSpeed * speedMult.value * 10) / 10);
+const estDistanceLi = computed(() => pxToBattleLi(props.distancePx));
+const estSpeedLiPerDay = computed(() => pxPerSecToLiPerDay(estimatedSpeed.value));
 
 const hasSiege = computed(() => selectedUnits.SIEGE > 0);
 const speedLabel = computed(() => {
@@ -201,6 +207,12 @@ const grainUpkeepMult = computed(() => Number(skillEff.value.grainUpkeepMult || 
 const estTravelSec = computed(() =>
   props.distancePx > 0 && estimatedSpeed.value > 0 ? Math.round(props.distancePx / estimatedSpeed.value) : 0,
 );
+const estTravelDays = computed(() => secondsToBattleDays(estTravelSec.value));
+const estDailyGrainDrain = computed(() => {
+  if (totalSelected.value <= 0) return 0;
+  return grainPerSecToPerDay(Math.max(0.35, totalSelected.value * 0.04) * grainUpkeepMult.value);
+});
+const econGrainPerDay = computed(() => grainPerSecToPerDay(props.grainEconomy?.ratePerSec || 0));
 const estTripDrain = computed(() => {
   if (totalSelected.value <= 0 || estTravelSec.value <= 0) return 0;
   return Math.round(Math.max(0.35, totalSelected.value * 0.04) * grainUpkeepMult.value * estTravelSec.value);
@@ -266,9 +278,9 @@ watch(
           </h3>
           <small class="route-sub">
             {{ t('deploy.forcesAt', { name: fromNode.short }) }} <b>{{ totalAvailable }}</b> {{ t('deploy.soldiers') }} ·
-            <OutpostIcon type="KHO_LUONG" :size="15" /> {{ t('deploy.warehouseGrain') }} <b>{{ cityGrain }}</b>
+            <OutpostIcon type="KHO_LUONG" :size="15" /> {{ t('deploy.warehouseGrain') }} <b>{{ cityGrain }} kg</b>
             <template v-if="grainEconomy">
-              {{ t('deploy.econSummary', { sec: grainEconomy.ratePerSec, min: grainEconomy.ratePerMin, sustain: grainEconomy.maxSustainedTroops, march: grainEconomy.maxMarchTroops }) }}<template v-if="grainEconomy.isOutpost">{{ t('deploy.garrisonTag', { pct: grainEconomy.garrisonBonusPct }) }}</template>
+              {{ t('deploy.econSummary', { day: econGrainPerDay, sec: grainEconomy.ratePerSec, min: grainEconomy.ratePerMin, sustain: grainEconomy.maxSustainedTroops, march: grainEconomy.maxMarchTroops }) }}<template v-if="grainEconomy.isOutpost">{{ t('deploy.garrisonTag', { pct: grainEconomy.garrisonBonusPct }) }}</template>
             </template>
           </small>
         </div>
@@ -422,8 +434,11 @@ watch(
             <div class="est-card">
               <span><Gauge :size="12" /> {{ t('deploy.estSpeed') }}</span>
               <b :class="{ slow: hasSiege }">
-                {{ estimatedSpeed }} px/s <small>({{ speedLabel }})</small>
+                {{ t('deploy.speedLiDay', { li: estSpeedLiPerDay }) }} <small>({{ speedLabel }})</small>
               </b>
+              <small v-if="estDistanceLi > 0">
+                {{ t('deploy.routeDist', { li: estDistanceLi, days: estTravelDays, sec: estTravelSec }) }}
+              </small>
             </div>
             <div class="est-card">
               <span><Wheat :size="12" /> {{ t('deploy.grainRemain') }}</span>
@@ -431,7 +446,7 @@ watch(
                 {{ t('deploy.grainSplit', { carried: carriedGrain, remain: remainingCityGrain }) }}
               </b>
               <small v-if="estTripDrain > 0">
-                {{ t('deploy.tripDrain', { sec: estTravelSec }) }} <b>{{ estTripDrain }}</b>
+                {{ t('deploy.tripDrain', { days: estTravelDays, sec: estTravelSec, perDay: estDailyGrainDrain }) }} <b>{{ estTripDrain }} kg</b>
                 <template v-if="grainUpkeepPct < 100"> ({{ grainUpkeepPct }}%)</template>
               </small>
             </div>

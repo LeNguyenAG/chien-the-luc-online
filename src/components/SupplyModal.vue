@@ -10,7 +10,13 @@ import {
   Wheat,
   X,
 } from '@lucide/vue';
-import { SUPPLY_WAGON_RULES } from '../data/conquestEngine.js';
+import {
+  SUPPLY_WAGON_RULES,
+  grainPerSecToPerDay,
+  pxPerSecToLiPerDay,
+  pxToBattleLi,
+  secondsToBattleDays,
+} from '../data/conquestEngine.js';
 import { OutpostIcon } from './icons/index.js';
 import { t } from '../i18n/index.js';
 
@@ -51,6 +57,9 @@ const targetOverflow = computed(() => {
   return Math.max(0, raw - Number(selectedTarget.value.localGrainMax || 1400));
 });
 
+const wagonSpeedLiPerDay = computed(() => pxPerSecToLiPerDay(props.wagonSpeed));
+const econRatePerDay = computed(() => grainPerSecToPerDay(props.economy?.ratePerSec || 0));
+const escortRadiusLi = pxToBattleLi(SUPPLY_WAGON_RULES.ESCORT_RADIUS_PX);
 const canConfirm = computed(() =>
   Boolean(selectedTarget.value) && grainAmount.value >= minSendable && grainAmount.value <= maxSendable.value,
 );
@@ -109,11 +118,11 @@ watch(
       <div class="sm-econ-grid">
         <div class="sm-econ-box gold">
           <span><Wheat :size="12" /> {{ t('supply.currentGrain') }}</span>
-          <b>{{ economy.localGrain.toLocaleString('vi-VN') }} <small>/ {{ economy.localGrainMax }}</small></b>
+          <b>{{ economy.localGrain.toLocaleString('vi-VN') }} kg <small>/ {{ economy.localGrainMax }} kg</small></b>
         </div>
         <div class="sm-econ-box">
           <span>{{ t('supply.production') }}</span>
-          <b>+{{ economy.ratePerSec }}/s <small>({{ economy.ratePerMin }}/m · {{ economy.ratePerHour.toLocaleString('vi-VN') }}/h)</small></b>
+          <b>+{{ econRatePerDay }} kg/{{ t('supply.dayShort') }} <small>(+{{ economy.ratePerSec }} kg/s)</small></b>
           <em v-if="economy.isOutpost" class="sm-garrison-tag">
             {{ t('supply.garrison', { pct: economy.garrisonBonusPct, cap: economy.garrisonBonusCapPct }) }}
           </em>
@@ -135,8 +144,8 @@ watch(
             {{ t('supply.noTarget', { name: fromNode.short }) }}
           </div>
           <select v-else id="supply-target" v-model="selectedTargetCode" class="sm-select">
-            <option v-for="t in targets" :key="t.code" :value="t.code">
-              {{ t.isOwn ? '🏰' : '🤝' }} {{ t.name }} · Kho: {{ Math.floor(t.localGrain) }}/{{ t.localGrainMax }} · ~{{ t.etaSec }}s
+            <option v-for="tg in targets" :key="tg.code" :value="tg.code">
+              {{ tg.isOwn ? '🏰' : '🤝' }} {{ tg.name }} · {{ Math.floor(tg.localGrain) }}/{{ tg.localGrainMax }} kg · ~{{ pxToBattleLi(tg.distancePx) }} {{ t('supply.liShort') }} (~{{ secondsToBattleDays(tg.etaSec) }} {{ t('supply.dayShort') }})
             </option>
           </select>
         </div>
@@ -182,11 +191,11 @@ watch(
         <div class="sm-preview">
           <div class="sm-pv-item">
             <span><Gauge :size="13" /> {{ t('supply.speedLabel') }}</span>
-            <b>{{ wagonSpeed }} px/s <small>{{ t('supply.speedNote', { mult: SUPPLY_WAGON_RULES.SPEED_MULT }) }}</small></b>
+            <b>{{ t('supply.speedLiDay', { li: wagonSpeedLiPerDay }) }} <small>{{ t('supply.speedNote', { mult: SUPPLY_WAGON_RULES.SPEED_MULT }) }}</small></b>
           </div>
           <div class="sm-pv-item">
             <span><Clock :size="13" /> {{ t('supply.etaLabel') }}</span>
-            <b>{{ selectedTarget ? t('supply.etaSec', { sec: selectedTarget.etaSec }) : '—' }}</b>
+            <b>{{ selectedTarget ? t('supply.etaDays', { days: secondsToBattleDays(selectedTarget.etaSec), sec: selectedTarget.etaSec }) : '—' }}</b>
           </div>
           <div class="sm-pv-item">
             <span>{{ t('supply.originRemain', { name: fromNode.short }) }}</span>
@@ -195,7 +204,7 @@ watch(
           <div class="sm-pv-item">
             <span>{{ t('supply.targetAfter') }}</span>
             <b>
-              {{ targetAfter.toLocaleString('vi-VN') }}
+              {{ targetAfter.toLocaleString('vi-VN') }} kg
               <small v-if="targetOverflow > 0">{{ t('supply.overflow', { n: targetOverflow }) }}</small>
             </b>
           </div>
@@ -204,7 +213,7 @@ watch(
         <div class="sm-warn">
           <AlertTriangle :size="15" />
           <span>
-            <b>{{ t('supply.warnTitle') }}</b> {{ t('supply.warnBody', { radius: SUPPLY_WAGON_RULES.ESCORT_RADIUS_PX, pct: Math.round(SUPPLY_WAGON_RULES.RAID_LOOT_RATIO * 100) }) }}
+            <b>{{ t('supply.warnTitle') }}</b> {{ t('supply.warnBody', { radiusLi: escortRadiusLi, pct: Math.round(SUPPLY_WAGON_RULES.RAID_LOOT_RATIO * 100) }) }}
           </span>
         </div>
       </div>

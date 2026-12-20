@@ -87,6 +87,7 @@ import {
   createUnitMix,
   evaluateGrainStatus,
   evaluateNodeVisibility,
+  grainPerSecToPerDay,
   evaluateRegionLegacyBuffs,
   findAlliedRoadPath,
   findReachableAlliedNodes,
@@ -7191,12 +7192,12 @@ onBeforeUnmount(() => {
               <button type="button" class="wp-close" @click="activeHudPopover = null"><X :size="14" /></button>
             </header>
             <div class="pop-kv">
-              <span>{{ t('cb.u.grainCur') }}</span><b>{{ myMobileFactionHud.grain }}</b>
-              <span>{{ t('cb.u.grainIn') }}</span><b class="up">+{{ myMobileFactionHud.grainIncome }}/s</b>
-              <span>{{ t('cb.u.grainOut') }}</span><b class="down">-{{ myMobileFactionHud.grainUpkeep }}/s</b>
+              <span>{{ t('cb.u.grainCur') }}</span><b>{{ myMobileFactionHud.grain }} kg</b>
+              <span>{{ t('cb.u.grainIn') }}</span><b class="up">+{{ grainPerSecToPerDay(myMobileFactionHud.grainIncome) }} kg/{{ t('supply.dayShort') }} <small>(+{{ myMobileFactionHud.grainIncome }}/s)</small></b>
+              <span>{{ t('cb.u.grainOut') }}</span><b class="down">-{{ grainPerSecToPerDay(myMobileFactionHud.grainUpkeep) }} kg/{{ t('supply.dayShort') }} <small>(-{{ myMobileFactionHud.grainUpkeep }}/s)</small></b>
               <span>{{ t('cb.u.grainNet') }}</span>
               <b :class="myMobileFactionHud.grainNetNum >= 0 ? 'up' : 'down'">
-                {{ myMobileFactionHud.grainNetNum >= 0 ? '+' : '' }}{{ Number(myMobileFactionHud.grainNetNum || 0).toFixed(1) }}/s
+                {{ myMobileFactionHud.grainNetNum >= 0 ? '+' : '' }}{{ grainPerSecToPerDay(myMobileFactionHud.grainNetNum || 0) }} kg/{{ t('supply.dayShort') }}
               </b>
             </div>
             <p class="wp-tip">{{ t('cb.u.grainTip') }}</p>
