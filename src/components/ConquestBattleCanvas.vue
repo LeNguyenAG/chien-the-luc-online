@@ -4556,13 +4556,19 @@ function syncHud() {
       const isViewerAlly = !viewerFid || f.id === viewerFid || isAllyOwner(f.id, viewerFid);
       const totalTroops = isViewerAlly ? owned.reduce((s, n) => s + Math.floor(n.troops), 0) : '?';
       const totalRegen = isViewerAlly ? owned.reduce((s, n) => s + Number(n.cachedRegen || 0), 0).toFixed(1) : '?';
-      const grainVal = isViewerAlly ? Math.round(f.grain ?? GRAIN_LOGISTICS_RULES.INITIAL_GRAIN) : '?';
-      const grainNetNum = Number(f.grainNet || 0);
-      const grainNetTxt = isViewerAlly ? `${grainNetNum >= 0 ? '+' : ''}${grainNetNum.toFixed(1)}/s` : '';
+      const grainBal = isViewerAlly ? computeFactionGrainBalance(f, state.nodes, state.convoys, cal.season) : null;
+      const totalLocalGrain = isViewerAlly
+        ? owned.reduce((s, n) => s + Math.max(0, Math.floor(Number(n.localGrain ?? 0))), 0)
+        : '?';
+      const allTroopsCount = isViewerAlly
+        ? (grainBal ? (grainBal.garrisonTroops + grainBal.marchingTroops) : Number(totalTroops || 0))
+        : '?';
+      const grainNetNum = Number(grainBal ? grainBal.netPerSec : (f.grainNet || 0));
+      const grainNetDay = isViewerAlly ? grainPerSecToPerDay(grainNetNum) : 0;
+      const grainNetTxt = isViewerAlly ? `${grainNetDay >= 0 ? '+' : ''}${grainNetDay} kg/${t('supply.dayShort')}` : '';
       const grainStatus = evaluateGrainStatus(f.grain ?? GRAIN_LOGISTICS_RULES.INITIAL_GRAIN);
       const mods = computeFactionModifiers(f, state.nodes);
       const legacy = evaluateRegionLegacyBuffs(f.militaryScore || 0);
-      const grainBal = isViewerAlly ? computeFactionGrainBalance(f, state.nodes, state.convoys, cal.season) : null;
       const totals = { INFANTRY: 0, ARCHER: 0, CAVALRY: 0, SIEGE: 0 };
       const rates = { INFANTRY: 0, ARCHER: 0, CAVALRY: 0, SIEGE: 0 };
       const outpostCounts = {};
@@ -4626,10 +4632,14 @@ function syncHud() {
           SIEGE: Number(rates.SIEGE.toFixed(2)),
         },
         ownedOutposts,
-        grain: grainVal,
+        grain: totalLocalGrain,
+        allTroops: allTroopsCount,
+        garrisonTroops: grainBal ? grainBal.garrisonTroops : 0,
+        marchingTroops: grainBal ? grainBal.marchingTroops : 0,
         grainIncome: grainBal ? Number(grainBal.incomePerSec || 0).toFixed(1) : '0.0',
         grainUpkeep: grainBal ? Number(grainBal.upkeepPerSec || 0).toFixed(1) : '0.0',
         grainNetNum,
+        grainNetDay,
         grainNet: grainNetTxt,
         grainLabel: grainStatus.label,
         grainColor: isViewerAlly ? grainStatus.color : '#bca989',
@@ -7177,9 +7187,9 @@ onBeforeUnmount(() => {
             @click="toggleHudPopover('grain')"
           >
             <span>🌾</span>
-            <b :style="{ color: myMobileFactionHud.grainColor }">{{ myMobileFactionHud.grain }}</b>
+            <b :style="{ color: myMobileFactionHud.grainColor }">{{ typeof myMobileFactionHud.grain === 'number' ? myMobileFactionHud.grain.toLocaleString('vi-VN') : myMobileFactionHud.grain }} kg</b>
             <span class="trend-tag" :class="myMobileFactionHud.grainNetNum >= 0 ? 'up' : 'down'">
-              {{ myMobileFactionHud.grainNetNum >= 0 ? '▲' : '▼' }} {{ Math.abs(myMobileFactionHud.grainNetNum || 0).toFixed(1) }}/s
+              {{ myMobileFactionHud.grainNetNum >= 0 ? '▲' : '▼' }} {{ Math.abs(myMobileFactionHud.grainNetDay || 0) }}/{{ t('supply.dayShort') }}
             </span>
           </button>
 
@@ -7192,13 +7202,15 @@ onBeforeUnmount(() => {
               <button type="button" class="wp-close" @click="activeHudPopover = null"><X :size="14" /></button>
             </header>
             <div class="pop-kv">
-              <span>{{ t('cb.u.grainCur') }}</span><b>{{ myMobileFactionHud.grain }} kg</b>
-              <span>{{ t('cb.u.grainIn') }}</span><b class="up">+{{ grainPerSecToPerDay(myMobileFactionHud.grainIncome) }} kg/{{ t('supply.dayShort') }} <small>(+{{ myMobileFactionHud.grainIncome }}/s)</small></b>
-              <span>{{ t('cb.u.grainOut') }}</span><b class="down">-{{ grainPerSecToPerDay(myMobileFactionHud.grainUpkeep) }} kg/{{ t('supply.dayShort') }} <small>(-{{ myMobileFactionHud.grainUpkeep }}/s)</small></b>
+              <span>{{ t('cb.u.grainCur') }}</span><b>{{ typeof myMobileFactionHud.grain === 'number' ? myMobileFactionHud.grain.toLocaleString('vi-VN') : myMobileFactionHud.grain }} kg</b>
+              <span>{{ t('cb.u.grainIn') }}</span><b class="up">+{{ grainPerSecToPerDay(myMobileFactionHud.grainIncome) }} kg/{{ t('supply.dayShort') }}</b>
               <span>{{ t('cb.u.grainNet') }}</span>
               <b :class="myMobileFactionHud.grainNetNum >= 0 ? 'up' : 'down'">
-                {{ myMobileFactionHud.grainNetNum >= 0 ? '+' : '' }}{{ grainPerSecToPerDay(myMobileFactionHud.grainNetNum || 0) }} kg/{{ t('supply.dayShort') }}
+                {{ myMobileFactionHud.grainNetNum >= 0 ? '+' : '' }}{{ myMobileFactionHud.grainNetDay }} kg/{{ t('supply.dayShort') }}
+                <small>(-{{ grainPerSecToPerDay(myMobileFactionHud.grainUpkeep) }} kg)</small>
               </b>
+              <span>{{ t('cb.u.grainAllTroops') }}</span>
+              <b>{{ typeof myMobileFactionHud.allTroops === 'number' ? myMobileFactionHud.allTroops.toLocaleString('vi-VN') : myMobileFactionHud.allTroops }} {{ t('deploy.soldiers') }}</b>
             </div>
             <p class="wp-tip">{{ t('cb.u.grainTip') }}</p>
           </div>
@@ -7314,7 +7326,7 @@ onBeforeUnmount(() => {
             <small v-if="hud.weather">{{ hud.weatherRemaining }}s</small>
             <small v-if="hud.isMaritimeMap" class="sea-tag">{{ t('cb.u.seaTag') }}</small>
             <span v-if="isFullMap && myMobileFactionHud && !isObserver" class="w-grain" :style="{ color: myMobileFactionHud.grainColor }" :title="myMobileFactionHud.grainTitle">
-              · 🌾<b>{{ myMobileFactionHud.grain }}</b><small v-if="myMobileFactionHud.grainNet">({{ myMobileFactionHud.grainNet }})</small>
+              · 🌾<b>{{ typeof myMobileFactionHud.grain === 'number' ? myMobileFactionHud.grain.toLocaleString('vi-VN') : myMobileFactionHud.grain }} kg</b><small v-if="myMobileFactionHud.grainNet">({{ myMobileFactionHud.grainNet }})</small>
             </span>
             <Info :size="12" class="w-info-ico" />
           </button>
