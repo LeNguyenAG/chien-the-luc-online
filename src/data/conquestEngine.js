@@ -1681,6 +1681,7 @@ export function buildNavalArchipelagoTheater(selectedFactions, W = 5400, H = 304
   });
 
   // 3. Xây mạng thủy đạo liên kết tự nhiên (MST + kết nối thêm tuyến gần nhất giữa các đảo)
+  const edgeKeyOf = (a, b) => (a < b ? `${a}::${b}` : `${b}::${a}`);
   const adjacency = new Map(nodes.map((n) => [n.code, new Set()]));
   const edges = [];
   const edgeSet = new Set();
