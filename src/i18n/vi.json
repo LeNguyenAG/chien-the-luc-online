@@ -2476,7 +2476,7 @@
       "hideWeatherBar": "Ẩn thanh Thời tiết / Lương",
       "showWeatherBar": "Hiện thanh Thời tiết / Lương",
       "mobTip": "📱 Điện thoại: Chạm thành phe mình → chạm thành đích để xuất quân (hoặc kéo thả). Chụm 2 ngón phóng to, kéo nền trống để di chuyển bản đồ!",
-      "autoRearOn": "Auto Hậu Phương: BẬT (Tự khóa tuyển quân ở thành cách tiền tuyến ≥ 2 thành)",
+      "autoRearOn": "Auto Hậu Phương: BẬT (Tự khóa tuyển quân ở thành cách tiền tuyến ≥ 3 thành, giữ mức lính tối thiểu theo cấp thành)",
       "autoRearOff": "Auto Hậu Phương: TẮT (Mọi thành đều tự tuyển quân)",
       "autoRearOnToast": "🛡️ Đã BẬT Auto Hậu Phương (tự khóa tuyển quân ở thành sâu trong biên giới)",
       "autoRearOffToast": "⚔️ Đã TẮT Auto Hậu Phương (mọi thành sẽ tiếp tục tuyển quân)",

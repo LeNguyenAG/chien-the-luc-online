@@ -507,6 +507,16 @@ export const POPULATION_RULES = Object.freeze({
   MIGRATION_BONUS_PER_SEC: 9.5, // Hút dân tự nhiên từ thành hậu phương đông dân kề cận
   DEMOBILIZE_RATIO: 0.5, // Giải ngũ 50% lính thừa về làm dân (Đồn điền)
   DEMOBILIZE_KEEP_MIN: 10, // Giữ lại tối thiểu 10 lính gác thành khi giải ngũ
+  REAR_GUARD_MIN_DIST: 3, // Khoảng cách tối thiểu (>= 3 thành sau tiền tuyến) mới tự khóa tuyển quân Hậu phương
+  REAR_MIN_GARRISON_BY_TIER: Object.freeze({
+    DO_THANH: { base: 50, perLv: 10 },
+    TRONG_TRAN: { base: 36, perLv: 8 },
+    QUAN_AI_BIEN: { base: 32, perLv: 6 },
+    HUYEN_THANH: { base: 24, perLv: 5 },
+    KHO_LUONG: { base: 20, perLv: 4 },
+    BEN_THUY_QUAN: { base: 20, perLv: 4 },
+  }),
+  REAR_MIN_GARRISON_DEFAULT: Object.freeze({ base: 14, perLv: 3 }),
   BASE_CAP_BY_TIER: Object.freeze({
     DO_THANH: 10500,
     TRONG_TRAN: 6200,
@@ -539,6 +549,13 @@ export function getCityPopulationCap(node) {
   return Math.round(base * (1 + (lv - 1) * 0.15));
 }
 
+export function getRearGuardMinGarrison(node) {
+  if (!node) return POPULATION_RULES.REAR_MIN_GARRISON_DEFAULT.base;
+  const spec = POPULATION_RULES.REAR_MIN_GARRISON_BY_TIER[node.tier] || POPULATION_RULES.REAR_MIN_GARRISON_DEFAULT;
+  const lv = Math.max(1, Number(node.cityLevel || 1));
+  return spec.base + (lv - 1) * spec.perLv;
+}
+
 export function initNodePopulation(node) {
   if (!node) return;
   const cap = getCityPopulationCap(node);
@@ -550,7 +567,7 @@ export function initNodePopulation(node) {
   node.popFrac = 0;
   if (!node.recruitMode) node.recruitMode = 'auto'; // 'auto' | 'on' | 'off'
   if (!Number.isFinite(node.frontlineDist)) node.frontlineDist = 0;
-  node.isDeepRear = node.frontlineDist >= 2;
+  node.isDeepRear = node.frontlineDist >= POPULATION_RULES.REAR_GUARD_MIN_DIST;
   node.migrationRate = 0;
 }
 
@@ -572,8 +589,8 @@ export function isNodeRecruitPaused(node, faction = null) {
 /**
  * Multi-source BFS siêu nhẹ (<0.02ms) phân tầng phòng thủ cho từng phe:
  * - frontlineDist = 0: Tiền tuyến (giáp địch / trung lập / đang bị quân địch tiến sát)
- * - frontlineDist = 1: Tuyến dự bị (cách tiền tuyến 1 thành — vẫn tuyển quân để chi viện)
- * - frontlineDist >= 2: Hậu phương sâu (cách tiền tuyến >= 2 thành -> Auto khóa tuyển quân!)
+ * - frontlineDist = 1..2: Tuyến dự bị (cách tiền tuyến 1–2 thành — vẫn tuyển quân để chi viện kịp)
+ * - frontlineDist >= 3: Hậu phương sâu (cách tiền tuyến >= 3 thành -> Auto khóa tuyển quân mở rộng, chỉ tự bù đủ lính giữ thành tối thiểu!)
  */
 export function computeRearGuardDistances(nodes = [], adjacency = new Map(), convoys = [], isAllyFn = null) {
   if (!nodes.length) return;
@@ -648,9 +665,9 @@ export function computeRearGuardDistances(nodes = [], adjacency = new Map(), con
     }
     for (let i = 0; i < owned.length; i += 1) {
       const n = owned[i];
-      const d = distMap[n.code] !== undefined ? distMap[n.code] : 2;
+      const d = distMap[n.code] !== undefined ? distMap[n.code] : POPULATION_RULES.REAR_GUARD_MIN_DIST;
       n.frontlineDist = d;
-      n.isDeepRear = d >= 2;
+      n.isDeepRear = d >= POPULATION_RULES.REAR_GUARD_MIN_DIST;
     }
   }
 }

@@ -2476,7 +2476,7 @@
       "hideWeatherBar": "Masquer la barre Météo / Grains",
       "showWeatherBar": "Afficher la barre Météo / Grains",
       "mobTip": "📱 Mobile : touchez votre cité → touchez la cible pour marcher (ou glissez-déposez). Pincez pour zoomer, glissez le vide pour déplacer la carte !",
-      "autoRearOn": "Arrière Auto : OUI (Pause recrutement à ≥ 2 cités du front)",
+      "autoRearOn": "Arrière Auto : OUI (Pause recrutement à ≥ 3 cités du front, maintient garnison min.)",
       "autoRearOff": "Arrière Auto : NON (Toutes les cités recrutent)",
       "autoRearOnToast": "🛡️ Arrière Auto ACTIVÉ (l’arrière-pays économise le grain)",
       "autoRearOffToast": "⚔️ Arrière Auto DÉSACTIVÉ (toutes les cités recrutent)",

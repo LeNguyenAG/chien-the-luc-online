@@ -2476,7 +2476,7 @@
       "hideWeatherBar": "Hide Weather / Grain bar",
       "showWeatherBar": "Show Weather / Grain bar",
       "mobTip": "📱 Mobile: Tap your city → tap target to march (or drag-drop). Pinch to zoom, drag empty ground to pan!",
-      "autoRearOn": "Auto Rear Guard: ON (Auto-pause recruiting ≥ 2 cities behind front)",
+      "autoRearOn": "Auto Rear Guard: ON (Auto-pause recruiting ≥ 3 cities behind front, keeps min garrison)",
       "autoRearOff": "Auto Rear Guard: OFF (All cities recruit normally)",
       "autoRearOnToast": "🛡️ Auto Rear Guard ON (deep rear cities pause recruiting to save grain)",
       "autoRearOffToast": "⚔️ Auto Rear Guard OFF (all cities resume recruiting)",

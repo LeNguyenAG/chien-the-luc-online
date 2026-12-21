@@ -98,6 +98,7 @@ import {
   findNearestPointOnPolyline,
   getCityPopulationCap,
   getDominantUnitType,
+  getRearGuardMinGarrison,
   initNodePopulation,
   isNodeRecruitPaused,
   getTerrainTacticalInfo,
@@ -246,7 +247,7 @@ const showFactionsDrawer = ref(false);
 const hideFloatingChrome = ref(false);
 const weatherBarHidden = ref(false);
 const autoSupplyEnabled = ref(true); // Tự động điều phối xe vận lương giữa các thành kề cận mỗi 4 giây
-const autoRearGuardEnabled = ref(true); // Tự động khóa tuyển quân ở thành Hậu phương sâu (cách tiền tuyến >= 2 thành)
+const autoRearGuardEnabled = ref(true); // Tự động khóa tuyển quân ở thành Hậu phương sâu (cách tiền tuyến >= 3 thành)
 const inspectedCityCode = ref(null);
 const inspectedCannonId = ref(null); // Chạm vào ụ Pháo Mai Phục dọc đường để soi tốc độ bắn (phát/s), tầm & sát thương!
 const ambushPlaceMode = ref(false); // Khi bật: chạm lên đường hoặc thành kề để cử quân đi Mai Phục!
@@ -1470,7 +1471,7 @@ function buildRequestSupplyDonors(targetNode, fid) {
     const distLi = pxToBattleLi(distPx);
     const distKm = Math.max(0.5, Math.round(distLi * 0.5 * 10) / 10);
     const maxG = Math.max(1, Number(n.localGrainMax || (n.tier === 'KHO_LUONG' ? 2400 : 1400)));
-    const rearMult = n.isDeepRear ? 1.35 : (n.frontlineDist === 1 ? 1.12 : 0.9);
+    const rearMult = n.isDeepRear ? 1.35 : (n.frontlineDist >= 1 ? 1.12 : 0.9);
     const score = (avail / Math.max(2, etaSec)) * rearMult;
     donors.push({
       code: n.code,
@@ -1652,7 +1653,7 @@ function demobilizeNodeTroops(nodeCode, forceFactionId = null) {
   const node = state.nodeByCode?.[nodeCode];
   if (!node || node.ownerId !== fid) return false;
   const curTroops = Math.floor(Number(node.troops || 0));
-  const minKeep = POPULATION_RULES.DEMOBILIZE_KEEP_MIN;
+  const minKeep = node.recruitPaused ? getRearGuardMinGarrison(node) : POPULATION_RULES.DEMOBILIZE_KEEP_MIN;
   if (curTroops <= minKeep) {
     if (!forceFactionId) showCmdToast(t('cb.u.demobTooFew', { min: minKeep }));
     return false;
@@ -3365,7 +3366,7 @@ function checkVictory() {
 
 function refreshCachedRegen() {
   if (!state) return;
-  // Tính khoảng cách tiền tuyến (<0.02ms) để tự nhận diện Hậu phương sâu (cách tiền tuyến >= 2 thành)
+  // Tính khoảng cách tiền tuyến (<0.02ms) để tự nhận diện Hậu phương sâu (cách tiền tuyến >= 3 thành)
   computeRearGuardDistances(state.nodes, state.adjacency, state.convoys, isAllyOwner);
   // Tính mods, sản lượng lúa, bonus trại kề và cờ bến thủy quân 1 lần mỗi 0.4s (O(N) thay vì lặp 60Hz!)
   const cal = computeBattleCalendar(state.elapsed || 0);
@@ -3387,7 +3388,9 @@ function refreshCachedRegen() {
       if (node.tier === 'BEN_THUY_QUAN' && f) f._hasNavalDock = true;
       const pausedRecruit = isNodeRecruitPaused(node, f);
       node.recruitPaused = pausedRecruit;
-      if (pausedRecruit) {
+      const minGarrison = pausedRecruit ? getRearGuardMinGarrison(node) : 0;
+      node.rearMinGarrison = minGarrison;
+      if (pausedRecruit && (node.troops || 0) >= minGarrison) {
         node.cachedRegen = 0;
       } else {
         const baseRegen = computeNodeRegenPerSec(node, f, state.nodes, state.adjacency, modsByFaction[node.ownerId]);
@@ -3427,6 +3430,7 @@ function buildOnlineSnapshotPayload(includeFullNodeMeta = false) {
         frontlineDist: Number(n.frontlineDist || 0),
         isDeepRear: Boolean(n.isDeepRear),
         recruitPaused: Boolean(n.recruitPaused),
+        rearMinGarrison: Number(n.rearMinGarrison || 0),
         migrationRate: Number((n.migrationRate || 0).toFixed(1)),
         cachedRegen: Number((n.cachedRegen || 0).toFixed(1)),
         wallHp: Math.round(n.wallHp ?? n.wallMaxHp ?? 55),
@@ -3576,6 +3580,7 @@ function applyOnlineSnapshot(snap) {
       if (sn.frontlineDist !== undefined) node.frontlineDist = sn.frontlineDist;
       if (sn.isDeepRear !== undefined) node.isDeepRear = Boolean(sn.isDeepRear);
       if (sn.recruitPaused !== undefined) node.recruitPaused = Boolean(sn.recruitPaused);
+      if (sn.rearMinGarrison !== undefined) node.rearMinGarrison = Number(sn.rearMinGarrison || 0);
       if (sn.migrationRate !== undefined) node.migrationRate = sn.migrationRate;
       node.cachedRegen = sn.cachedRegen;
       if (sn.wallHp !== undefined) node.wallHp = sn.wallHp;
@@ -4181,7 +4186,7 @@ function updateSimulation(dt) {
       if (node.population < popCap) {
         const grainRatio = Number(node.localGrain || 0) / Math.max(1, gCap);
         const grainGrowMult = grainRatio >= 0.45 ? 1.25 : grainRatio >= 0.15 ? 0.85 : 0.4;
-        const peaceMult = node.isDeepRear ? 1.3 : node.frontlineDist === 1 ? 1.05 : 0.85;
+        const peaceMult = node.isDeepRear ? 1.3 : node.frontlineDist >= 1 ? 1.05 : 0.85;
         let migBonus = 0;
         if (node.population < popCap * 0.78) {
           const adj = state.adjacency.get(node.code);
@@ -4225,7 +4230,9 @@ function updateSimulation(dt) {
         const wSum = wInf + wArc + wCav + wSie;
         const r = Math.random() * wSum;
         const picked = r < wInf ? 'INFANTRY' : r < wInf + wArc ? 'ARCHER' : r < wInf + wArc + wCav ? 'CAVALRY' : 'SIEGE';
-        const cap = isBandit ? CONQUEST_CONSTANTS.BANDIT_MAX_TROOPS : Infinity;
+        const cap = isBandit
+          ? CONQUEST_CONSTANTS.BANDIT_MAX_TROOPS
+          : (node.recruitPaused ? (node.rearMinGarrison || getRearGuardMinGarrison(node)) : Infinity);
         let add = Math.max(0, Math.min(whole, cap - node.troops));
         // Tuyển quân = Dân nhập ngũ (1:1), giữ lại mức sàn dân tối thiểu
         if (!isBandit && ownerFaction && add > 0) {
@@ -5336,7 +5343,8 @@ function syncHud() {
         isDeepRear: Boolean(n.isDeepRear),
         recruitMode: n.recruitMode || 'auto',
         recruitPaused: Boolean(n.recruitPaused),
-        canDemobilize: Boolean(vis.visible && Math.floor(n.troops || 0) > POPULATION_RULES.DEMOBILIZE_KEEP_MIN),
+        rearMinGarrison: Number(n.rearMinGarrison || 0),
+        canDemobilize: Boolean(vis.visible && Math.floor(n.troops || 0) > (n.recruitPaused ? getRearGuardMinGarrison(n) : POPULATION_RULES.DEMOBILIZE_KEEP_MIN)),
         isOwnedByViewer: Boolean(viewerFid && n.ownerId === viewerFid),
         fogHidden: !vis.visible,
         intelNote: vis.reason === 'OVERWHELM_INTEL' ? t('cb.intelOver', { s: vis.remainingSec }) : '',
@@ -7413,13 +7421,13 @@ function buildRadialItemsForNode(node) {
     ? (rPaused ? t('cb.rad.recAutoOff') : t('cb.rad.recAutoOn'))
     : (rMode === 'off' ? t('cb.rad.recOff') : t('cb.rad.recOn'));
   const curTroops = Math.floor(Number(node.troops || 0));
-  const minKeep = POPULATION_RULES.DEMOBILIZE_KEEP_MIN;
+  const minKeep = rPaused ? getRearGuardMinGarrison(node) : POPULATION_RULES.DEMOBILIZE_KEEP_MIN;
   const demobCut = curTroops > minKeep ? Math.max(1, Math.floor((curTroops - minKeep) * POPULATION_RULES.DEMOBILIZE_RATIO)) : 0;
   return [
     { id: 'supply', icon: '🌾', label: t('cb.rad.supply'), sub: `${curGrain}`, accent: '#f0c45c', enabled: curGrain >= SUPPLY_WAGON_RULES.MIN_GRAIN },
     { id: 'requestSupply', icon: '📢', label: t('cb.rad.reqSupply'), sub: t('cb.rad.reqSub'), accent: '#38bdf8', enabled: true },
     { id: 'upgrade', icon: '⬆️', label: upgCost !== null ? t('cb.rad.upgrade') : t('cb.rad.maxLv'), sub: upgCost !== null ? `${upgCost}🌾` : `Lv.${node.cityLevel || 1}`, accent: '#52c49b', enabled: canUpg },
-    { id: 'recruit', icon: rPaused ? '⏸️' : '⚔️', label: rLabel, sub: node.isDeepRear ? t('cb.rad.deepRear') : (node.frontlineDist === 1 ? t('cb.rad.reserve') : t('cb.rad.front')), accent: rPaused ? '#f59e0b' : '#60a5fa', enabled: true },
+    { id: 'recruit', icon: rPaused ? '⏸️' : '⚔️', label: rLabel, sub: node.isDeepRear ? `${t('cb.rad.deepRear')} ≥${getRearGuardMinGarrison(node)}⚔` : (node.frontlineDist >= 1 ? t('cb.rad.reserve') : t('cb.rad.front')), accent: rPaused ? '#f59e0b' : '#60a5fa', enabled: true },
     { id: 'demobilize', icon: '👥', label: t('cb.rad.demob'), sub: demobCut > 0 ? `-${demobCut}⚔` : `<=${minKeep}`, accent: '#86efac', enabled: demobCut > 0 },
     { id: 'inspect', icon: '📜', label: t('cb.rad.inspect'), sub: `${Math.round((node.population || 0) / 100) / 10}k👥`, accent: '#d8b4fe', enabled: true },
   ];
@@ -7457,11 +7465,19 @@ function openRadialMenuForPending() {
     return;
   }
   const m = getRadialScaleMetrics();
-  const padW = (m.outerR + 24) * m.worldPerCssPx;
   const viewW = W / m.z;
   const viewH = H / m.z;
-  const drawX = Math.max(camPanX + padW, Math.min(camPanX + viewW - padW, node.x));
-  const drawY = Math.max(camPanY + padW, Math.min(camPanY + viewH - padW, node.y));
+  const viewCenterX = W * 0.5 + camPanX;
+  const viewCenterY = H * 0.5 + camPanY;
+  const padX = Math.min(viewW * 0.44, (m.outerR + 10) * m.worldPerCssPx);
+  const padY = Math.min(viewH * 0.44, (m.outerR + 10) * m.worldPerCssPx);
+  const minX = viewCenterX - viewW * 0.5 + padX;
+  const maxX = viewCenterX + viewW * 0.5 - padX;
+  const minY = viewCenterY - viewH * 0.5 + padY;
+  const maxY = viewCenterY + viewH * 0.5 - padY;
+  // Mặc định tỏa tròn ngay đúng tâm thành trì đang ấn giữ; chỉ dịch tối thiểu nếu thành sát mép màn hình
+  const drawX = Math.max(minX, Math.min(maxX, node.x));
+  const drawY = Math.max(minY, Math.min(maxY, node.y));
   radialMenu = {
     nodeCode: node.code,
     nodeShort: node.short || node.name,
@@ -8824,9 +8840,9 @@ onBeforeUnmount(() => {
                 <span>👥 {{ t('cb.u.popLabel') }}: <b>{{ hud.inspectedNode.population }} / {{ hud.inspectedNode.populationCap }}</b> <small>({{ hud.inspectedNode.popGrainPct }}% 🌾)</small></span>
                 <span
                   class="nic-zone-pill"
-                  :class="hud.inspectedNode.isDeepRear ? 'rear' : (hud.inspectedNode.frontlineDist === 1 ? 'res' : 'front')"
+                  :class="hud.inspectedNode.isDeepRear ? 'rear' : (hud.inspectedNode.frontlineDist >= 1 ? 'res' : 'front')"
                 >
-                  {{ hud.inspectedNode.isDeepRear ? t('cb.u.zoneDeepRear') : (hud.inspectedNode.frontlineDist === 1 ? t('cb.u.zoneReserve') : t('cb.u.zoneFront')) }}
+                  {{ hud.inspectedNode.isDeepRear ? t('cb.u.zoneDeepRear') : (hud.inspectedNode.frontlineDist >= 1 ? t('cb.u.zoneReserve') : t('cb.u.zoneFront')) }}
                 </span>
               </div>
               <div class="nic-econ-line">
@@ -9031,8 +9047,8 @@ onBeforeUnmount(() => {
             <div class="rsm-info">
               <div class="rsm-row-top">
                 <b>{{ d.name }}</b>
-                <span class="nic-zone-pill" :class="d.isDeepRear ? 'rear' : (d.frontlineDist === 1 ? 'res' : 'front')">
-                  {{ d.isDeepRear ? t('cb.rad.deepRear') : (d.frontlineDist === 1 ? t('cb.rad.reserve') : t('cb.rad.front')) }}
+                <span class="nic-zone-pill" :class="d.isDeepRear ? 'rear' : (d.frontlineDist >= 1 ? 'res' : 'front')">
+                  {{ d.isDeepRear ? t('cb.rad.deepRear') : (d.frontlineDist >= 1 ? t('cb.rad.reserve') : t('cb.rad.front')) }}
                 </span>
                 <span v-if="d.sentAmount > 0" class="rsm-sent-badge">✓ {{ t('cb.req.sentBadge', { n: d.sentAmount }) }}</span>
               </div>

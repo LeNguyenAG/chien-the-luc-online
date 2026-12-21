@@ -2476,7 +2476,7 @@
       "hideWeatherBar": "Ocultar barra de Clima / Grano",
       "showWeatherBar": "Mostrar barra de Clima / Grano",
       "mobTip": "📱 Móvil: Toca tu ciudad → toca el objetivo para marchar (o arrastra). Pellizca para zoom y arrastra el fondo para mover el mapa.",
-      "autoRearOn": "Retaguardia Auto: SÍ (Pausa reclutamiento a ≥ 2 ciudades del frente)",
+      "autoRearOn": "Retaguardia Auto: SÍ (Pausa reclutamiento a ≥ 3 ciudades del frente, mantiene guarnición mínima)",
       "autoRearOff": "Retaguardia Auto: NO (Todas las ciudades reclutan)",
       "autoRearOnToast": "🛡️ Retaguardia Auto ACTIVADA (retaguardia profunda ahorra grano)",
       "autoRearOffToast": "⚔️ Retaguardia Auto DESACTIVADA (todas las ciudades reclutan)",
