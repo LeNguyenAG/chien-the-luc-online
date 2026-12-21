@@ -89,19 +89,25 @@ export function pickRandomMatchTheater(targetPlayers = 2, userIds = []) {
 
   return { regionId, factionRegions: cluster.slice(0, count) };
 }
-const RANK_EXPAND_INTERVAL_MS = 5000; // Mở rộng biên độ rank mỗi 5 giây chờ
+const RANK_EXPAND_INTERVAL_MS = 3000; // Mở rộng biên độ rank mỗi 3 giây chờ để người thật luôn gặp nhau trước khi lấp bot
 const TICK_INTERVAL_MS = 1500;
-const BOT_FILL_MIN_MS = 8000;
-const BOT_FILL_MAX_MS = 12000;
+const BOT_FILL_MIN_MS = 15000;
+const BOT_FILL_MAX_MS = 19000;
 
 // Queue lưu trong RAM để độ trễ cực thấp (tự tắt timer khi rỗng để tiết kiệm CPU trên Render)
-const queueByBucket = new Map(); // key: `${mode}:${targetPlayers}` -> Map<userId, entry>
-const userBucketMap = new Map(); // userId -> bucketKey
+// Hỗ trợ cả người chơi đơn (party 1 người) lẫn tổ đội bạn bè trong phòng (party 2..5 người)
+const queueByBucket = new Map(); // key: `ranked:${targetPlayers}` -> Map<partyId, partyEntry>
+const userBucketMap = new Map(); // userId -> { key, partyId }
 const recordedMatchKeys = new Map(); // `${matchKey}:${userId}` -> { matchId, ts } (chống cộng sao trùng)
 const activeMatchedRooms = new Map(); // roomId -> { matchKey, roomId, roomCode, roomName, mode, teamSize, targetPlayers, humanCount, participants, createdAt }
 const activeMatches = new Map(); // matchId -> { matchId, roomId, matchKey, mode, title, isRanked, teamSize, room, matched, participants, snapshot, startedAt, updatedAt, activeUsers: Set<userId> }
 const userActiveMatch = new Map(); // userId -> matchId
 const ACTIVE_MATCH_TTL_MS = 35 * 60 * 1000;
+let liveSnapshotGetter = null;
+
+export function attachLiveSnapshotGetter(fn) {
+  liveSnapshotGetter = typeof fn === 'function' ? fn : null;
+}
 
 export function getActiveMatchSnapshotByRoom(roomId) {
   if (!roomId) return null;
@@ -216,8 +222,26 @@ export async function getActiveMatchForUser(userId) {
       clearActiveMatchForUser(userId, mid);
       return null;
     }
-    sess.room = await getRoomById(sess.roomId);
+    const prevRoom = sess.room;
+    const freshRoom = await getRoomById(sess.roomId);
+    if (freshRoom) {
+      // Giữ nguyên thông tin bản đồ/vùng đã khởi tạo (không lưu trong cột DB nên dễ bị mất nếu ghi đè thẳng!)
+      freshRoom.regionId = prevRoom?.regionId || sess.matched?.regionId || null;
+      freshRoom.factionRegions = prevRoom?.factionRegions || sess.matched?.factionRegions || null;
+      freshRoom.slotTeams = prevRoom?.slotTeams || null;
+      freshRoom.factionCount = prevRoom?.factionCount || sess.teamSize || freshRoom.maxPlayers;
+      sess.room = freshRoom;
+    }
   }
+  const liveSnap = sess.roomId && liveSnapshotGetter ? liveSnapshotGetter(sess.roomId) : null;
+  const bestSnap = (liveSnap?.data && Number(liveSnap.ts || 0) >= Number(sess.updatedAt || 0))
+    ? liveSnap.data
+    : (sess.snapshot || liveSnap?.data || null);
+  const selectedCodes = Array.isArray(sess.room?.factionRegions) && sess.room.factionRegions.length >= 2
+    ? [...sess.room.factionRegions]
+    : (Array.isArray(sess.matched?.factionRegions) && sess.matched.factionRegions.length >= 2
+      ? [...sess.matched.factionRegions]
+      : (sess.room?.players || []).map((p) => p.regionCode).filter(Boolean));
   return {
     fromServer: true,
     matchId: sess.matchId,
@@ -227,13 +251,16 @@ export async function getActiveMatchForUser(userId) {
     title: sess.title,
     isRanked: sess.isRanked,
     teamSize: sess.teamSize,
+    factionCount: Number(sess.room?.factionCount || sess.matched?.targetPlayers || sess.teamSize || 2),
+    selectedCodes,
+    slotTeams: Array.isArray(sess.room?.slotTeams) ? [...sess.room.slotTeams] : null,
     room: sess.room,
     matched: sess.matched,
     participants: sess.participants,
-    snapshot: sess.snapshot,
-    elapsed: Number(sess.snapshot?.elapsed || Math.floor((Date.now() - sess.startedAt) / 1000)),
+    snapshot: bestSnap,
+    elapsed: Number(bestSnap?.elapsed || Math.floor((Date.now() - sess.startedAt) / 1000)),
     startedAt: sess.startedAt,
-    updatedAt: sess.updatedAt,
+    updatedAt: Math.max(Number(sess.updatedAt || 0), Number(liveSnap?.ts || 0)),
   };
 }
 
@@ -255,17 +282,24 @@ let ioRef = null;
 function bucketKey(mode, teamSize) {
   const safeMode = mode === 'solo' ? 'solo' : 'team';
   const targetPlayers = safeMode === 'solo' ? 2 : Math.max(2, Math.min(6, Math.floor(Number(teamSize) || 2)));
-  return { key: `${safeMode}:${targetPlayers}`, mode: safeMode, targetPlayers };
+  // Gộp chung mọi hàng đợi cùng số người chơi (vd: Đấu Đơn 1v1 và 2P đều vào ranked:2 để 2 người thật LUÔN gặp nhau, không bị kẹp bot!)
+  return {
+    key: `ranked:${targetPlayers}`,
+    mode: targetPlayers === 2 ? 'solo' : 'team',
+    targetPlayers,
+  };
 }
 
 function allowedRankGap(entry, now) {
   const waited = Math.max(0, now - entry.joinedAt);
-  return Math.min(9, 1 + Math.floor(waited / RANK_EXPAND_INTERVAL_MS));
+  return Math.min(9, 2 + Math.floor(waited / RANK_EXPAND_INTERVAL_MS) * 2);
 }
 
 function totalQueuedCount() {
   let sum = 0;
-  for (const map of queueByBucket.values()) sum += map.size;
+  for (const map of queueByBucket.values()) {
+    for (const party of map.values()) sum += (party.members?.length || 1);
+  }
   return sum;
 }
 
@@ -294,25 +328,49 @@ export async function getUserRankSnapshot(userId) {
   return rows[0];
 }
 
-export async function joinQueue({ user, socketId, mode = 'solo', teamSize = 2 }) {
-  leaveQueue(user.id);
+export async function joinQueue({ user, socketId, mode = 'solo', teamSize = 2, partyUsers = null, sourceRoomId = null }) {
+  const rawUsers = Array.isArray(partyUsers) && partyUsers.length > 0 ? partyUsers : [user];
+  // Rời hàng đợi cũ của tất cả thành viên tổ đội trước khi vào hàng mới
+  for (const u of rawUsers) {
+    if (u?.id) leaveQueue(u.id);
+  }
 
-  const { key, mode: safeMode, targetPlayers } = bucketKey(mode, teamSize);
-  const rankRow = await getUserRankSnapshot(user.id);
-  const tier = getRankTier(rankRow?.rank_tier || 'SAT');
+  let requestedPlayers = mode === 'solo' ? 2 : Math.max(2, Math.min(6, Math.floor(Number(teamSize) || 2)));
+  // Nếu đi theo tổ đội bạn bè (>=2 người) mà chọn 2P -> tự nâng lên 4P (2v2) để 2 bạn chung đội ghép với người chơi khác (hoặc bot nếu chờ lâu)
+  if (rawUsers.length >= 2 && requestedPlayers <= rawUsers.length) {
+    requestedPlayers = Math.min(6, Math.max(4, rawUsers.length + 1));
+  }
+  const effectiveMode = rawUsers.length >= 2 || requestedPlayers > 2 ? 'team' : 'solo';
+  const { key, mode: safeMode, targetPlayers } = bucketKey(effectiveMode, requestedPlayers);
+
+  const members = [];
+  for (const u of rawUsers) {
+    const rankRow = await getUserRankSnapshot(u.id);
+    const tier = getRankTier(rankRow?.rank_tier || 'SAT');
+    members.push({
+      userId: u.id,
+      socketId: u.id === user.id ? socketId : null,
+      username: u.username,
+      displayName: u.displayName,
+      rankTier: tier.code,
+      rankTierIndex: tier.index,
+      rankName: tier.name,
+      rankIcon: tier.icon,
+      rankStars: Number(rankRow?.rank_stars || 0),
+    });
+  }
+
   const now = Date.now();
   const botFillDelay = BOT_FILL_MIN_MS + Math.floor(Math.random() * (BOT_FILL_MAX_MS - BOT_FILL_MIN_MS + 1));
+  const partyId = sourceRoomId ? `party:${sourceRoomId}` : `solo:${user.id}`;
+  const avgRankIdx = members.reduce((s, m) => s + m.rankTierIndex, 0) / Math.max(1, members.length);
 
-  const entry = {
-    userId: user.id,
-    socketId,
-    username: user.username,
-    displayName: user.displayName,
-    rankTier: tier.code,
-    rankTierIndex: tier.index,
-    rankName: tier.name,
-    rankIcon: tier.icon,
-    rankStars: Number(rankRow?.rank_stars || 0),
+  const partyEntry = {
+    partyId,
+    leaderUserId: user.id,
+    sourceRoomId: sourceRoomId || null,
+    members,
+    rankTierIndex: avgRankIdx,
     mode: safeMode,
     teamSize: safeMode === 'solo' ? 1 : targetPlayers,
     targetPlayers,
@@ -321,41 +379,60 @@ export async function joinQueue({ user, socketId, mode = 'solo', teamSize = 2 })
   };
 
   if (!queueByBucket.has(key)) queueByBucket.set(key, new Map());
-  queueByBucket.get(key).set(user.id, entry);
-  userBucketMap.set(user.id, key);
+  queueByBucket.get(key).set(partyId, partyEntry);
+  for (const m of members) {
+    userBucketMap.set(m.userId, { key, partyId });
+  }
   ensureTicker();
 
-  const bucketSize = queueByBucket.get(key).size;
+  let bucketHumans = 0;
+  for (const p of queueByBucket.get(key).values()) bucketHumans += p.members.length;
   return {
     key,
+    partyId,
+    sourceRoomId: sourceRoomId || null,
     mode: safeMode,
-    teamSize: entry.teamSize,
+    teamSize: partyEntry.teamSize,
     targetPlayers,
-    queueSize: bucketSize,
+    partySize: members.length,
+    memberUserIds: members.map((m) => m.userId),
+    queueSize: bucketHumans,
     joinedAt: now,
     estimatedBotFillSec: Math.round(botFillDelay / 1000),
   };
 }
 
 export function leaveQueue(userId) {
-  const key = userBucketMap.get(userId);
-  if (!key) return false;
+  const ref = userBucketMap.get(userId);
+  if (!ref) return { left: false, memberUserIds: [] };
+  const { key, partyId } = ref;
   const bucket = queueByBucket.get(key);
+  let memberUserIds = [userId];
   if (bucket) {
-    bucket.delete(userId);
+    const party = bucket.get(partyId);
+    if (party?.members?.length) {
+      memberUserIds = party.members.map((m) => m.userId);
+    }
+    bucket.delete(partyId);
     if (bucket.size === 0) queueByBucket.delete(key);
   }
-  userBucketMap.delete(userId);
+  for (const uid of memberUserIds) {
+    userBucketMap.delete(uid);
+  }
   if (totalQueuedCount() === 0 && tickTimer) {
     clearInterval(tickTimer);
     tickTimer = null;
   }
-  return true;
+  return { left: true, memberUserIds };
 }
 
 export function getQueueStatus() {
   const summary = {};
-  for (const [k, map] of queueByBucket.entries()) summary[k] = map.size;
+  for (const [k, map] of queueByBucket.entries()) {
+    let cnt = 0;
+    for (const p of map.values()) cnt += (p.members?.length || 1);
+    summary[k] = cnt;
+  }
   return { total: totalQueuedCount(), buckets: summary };
 }
 
@@ -377,9 +454,6 @@ async function pickBotsNearRank(avgTierIndex, count, excludeIds = []) {
   );
   return rows.map((r) => {
     const t = getRankTier(r.rank_tier);
-    // Xóa phiên trận đang diễn ra của người chơi khỏi RAM sau khi đã lưu DB
-    clearActiveMatchForUser(userId, matchKey || (roomId ? `mm-${roomId}` : null));
-
     return {
       userId: r.id,
       username: r.username,
@@ -394,11 +468,12 @@ async function pickBotsNearRank(avgTierIndex, count, excludeIds = []) {
   });
 }
 
-async function createMatchedRoom(humans, bots, mode, targetPlayers) {
+async function createMatchedRoom(parties, bots, mode, targetPlayers) {
   const roomId = crypto.randomUUID();
   const code = `RK${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+  const humans = parties.flatMap((p) => p.members.map((m) => ({ ...m, partyId: p.partyId })));
   const host = humans[0];
-  const roomName = mode === 'solo'
+  const roomName = targetPlayers === 2
     ? `Đấu Rank 1v1 #${code}`
     : `Đấu Rank ${targetPlayers} Người #${code}`;
 
@@ -408,10 +483,42 @@ async function createMatchedRoom(humans, bots, mode, targetPlayers) {
     [roomId, code, roomName, host.userId, targetPlayers],
   );
 
-  const all = [
-    ...humans.map((h) => ({ ...h, isBot: false })),
-    ...bots,
-  ];
+  // Giữ bạn bè chung tổ đội ở CÙNG ĐỘI (TEAM_1 / TEAM_2) khi đánh 4P/6P Team Rank
+  const useTwoTeams = mode === 'team' && targetPlayers >= 4 && targetPlayers % 2 === 0;
+  const halfCap = Math.floor(targetPlayers / 2);
+  const team1 = [];
+  const team2 = [];
+
+  if (useTwoTeams) {
+    for (const p of parties) {
+      const mList = p.members.map((m) => ({ ...m, isBot: false }));
+      if (team1.length + mList.length <= halfCap) {
+        team1.push(...mList);
+      } else if (team2.length + mList.length <= halfCap) {
+        team2.push(...mList);
+      } else {
+        for (const m of mList) {
+          if (team1.length < halfCap) team1.push(m);
+          else team2.push(m);
+        }
+      }
+    }
+    for (const b of bots) {
+      if (team1.length < halfCap) team1.push(b);
+      else team2.push(b);
+    }
+  }
+
+  const all = useTwoTeams
+    ? [
+        ...team1.map((p) => ({ ...p, assignedTeam: 'TEAM_1' })),
+        ...team2.map((p) => ({ ...p, assignedTeam: 'TEAM_2' })),
+      ]
+    : [
+        ...humans.map((h) => ({ ...h, isBot: false, assignedTeam: 'FFA' })),
+        ...bots.map((b) => ({ ...b, assignedTeam: 'FFA' })),
+      ];
+
   const { regionId, factionRegions } = pickRandomMatchTheater(targetPlayers, humans.map((h) => h.userId));
 
   const participants = all.map((p, idx) => ({
@@ -419,11 +526,11 @@ async function createMatchedRoom(humans, bots, mode, targetPlayers) {
     username: p.username,
     displayName: p.displayName,
     isBot: Boolean(p.isBot),
-    isHost: idx === 0,
+    isHost: !p.isBot && p.userId === host.userId,
     slotIndex: idx,
     factionId: `F${idx + 1}`,
     regionCode: factionRegions[idx] || DEFAULT_REGIONS[idx % DEFAULT_REGIONS.length],
-    teamId: mode === 'team' && targetPlayers >= 4 ? (idx % 2 === 0 ? 'TEAM_1' : 'TEAM_2') : 'FFA',
+    teamId: p.assignedTeam || 'FFA',
     rankTier: p.rankTier,
     rankName: p.rankName,
     rankIcon: p.rankIcon,
@@ -438,10 +545,19 @@ async function createMatchedRoom(humans, bots, mode, targetPlayers) {
     );
   }
 
+  // Giải phóng các phòng chờ party tạm (nếu tổ đội xuất phát từ phòng chờ) để không kẹt phòng rác
+  for (const p of parties) {
+    if (p.sourceRoomId && p.sourceRoomId !== roomId) {
+      await pool.query("UPDATE rooms SET status = 'FINISHED' WHERE id = ? AND status = 'WAITING'", [p.sourceRoomId]).catch(() => {});
+    }
+  }
+
   const room = await getRoomById(roomId);
   if (room) {
     room.regionId = regionId;
     room.factionRegions = factionRegions;
+    room.slotTeams = participants.map((p) => p.teamId);
+    room.factionCount = targetPlayers;
   }
   const matchPayload = {
     matchKey: `mm-${roomId}`,
@@ -450,8 +566,9 @@ async function createMatchedRoom(humans, bots, mode, targetPlayers) {
     roomName,
     regionId,
     factionRegions,
-    mode,
-    teamSize: mode === 'solo' ? 1 : targetPlayers,
+    slotTeams: participants.map((p) => p.teamId),
+    mode: targetPlayers === 2 ? 'solo' : mode,
+    teamSize: targetPlayers === 2 ? 1 : targetPlayers,
     targetPlayers,
     humanCount: humans.length,
     botCount: bots.length,
@@ -467,7 +584,7 @@ async function createMatchedRoom(humans, bots, mode, targetPlayers) {
     roomName,
     regionId,
     factionRegions,
-    mode,
+    mode: matchPayload.mode,
     teamSize: matchPayload.teamSize,
     targetPlayers,
     humanCount: humans.length,
@@ -523,50 +640,58 @@ export async function runMatchmakingTick() {
 
   for (const [key, bucket] of queueByBucket.entries()) {
     if (bucket.size === 0) continue;
-    const entries = Array.from(bucket.values()).sort((a, b) => a.joinedAt - b.joinedAt);
+    const parties = Array.from(bucket.values()).sort((a, b) => a.joinedAt - b.joinedAt);
     const consumed = new Set();
 
-    for (let i = 0; i < entries.length; i += 1) {
-      const anchor = entries[i];
-      if (consumed.has(anchor.userId)) continue;
+    for (let i = 0; i < parties.length; i += 1) {
+      const anchor = parties[i];
+      if (consumed.has(anchor.partyId)) continue;
 
-      const group = [anchor];
+      const selectedParties = [anchor];
+      let humanTotal = anchor.members.length;
       const anchorGap = allowedRankGap(anchor, now);
 
-      // Ưu tiên gom người thật có bậc rank tương đương / gần nhau trước
-      const candidates = entries
-        .filter((e) => !consumed.has(e.userId) && e.userId !== anchor.userId)
+      // Ưu tiên gom các tổ đội / người chơi thật có bậc rank gần nhau trước (không bao giờ kẹp bot nếu đã đủ người thật!)
+      const candidates = parties
+        .filter((e) => !consumed.has(e.partyId) && e.partyId !== anchor.partyId)
         .sort((a, b) => Math.abs(a.rankTierIndex - anchor.rankTierIndex) - Math.abs(b.rankTierIndex - anchor.rankTierIndex));
 
       for (const cand of candidates) {
-        if (group.length >= anchor.targetPlayers) break;
+        if (humanTotal >= anchor.targetPlayers) break;
+        if (humanTotal + cand.members.length > anchor.targetPlayers) continue;
         const maxGap = Math.max(anchorGap, allowedRankGap(cand, now));
         if (Math.abs(cand.rankTierIndex - anchor.rankTierIndex) <= maxGap) {
-          group.push(cand);
+          selectedParties.push(cand);
+          humanTotal += cand.members.length;
         }
       }
 
-      const isFullWithHumans = group.length >= anchor.targetPlayers;
+      const isFullWithHumans = humanTotal >= anchor.targetPlayers;
       const shouldFillBots = !isFullWithHumans && now >= anchor.botFillAt;
 
       if (!isFullWithHumans && !shouldFillBots) continue;
 
-      // Xóa nhóm khỏi queue ngay lập tức trước khi await DB để tránh ghép trùng
-      for (const member of group) {
-        consumed.add(member.userId);
-        bucket.delete(member.userId);
-        userBucketMap.delete(member.userId);
+      // Xóa tất cả party trong nhóm khỏi queue ngay lập tức trước khi await DB để tránh ghép trùng
+      const allHumans = [];
+      for (const p of selectedParties) {
+        consumed.add(p.partyId);
+        bucket.delete(p.partyId);
+        for (const m of p.members) {
+          userBucketMap.delete(m.userId);
+          allHumans.push(m);
+        }
       }
 
       try {
         let bots = [];
         if (shouldFillBots) {
-          const avgTier = group.reduce((s, m) => s + m.rankTierIndex, 0) / group.length;
-          const needed = anchor.targetPlayers - group.length;
-          bots = await pickBotsNearRank(avgTier, needed, group.map((m) => m.userId));
+          const avgTier = allHumans.reduce((s, m) => s + m.rankTierIndex, 0) / Math.max(1, allHumans.length);
+          const needed = Math.max(0, anchor.targetPlayers - allHumans.length);
+          bots = await pickBotsNearRank(avgTier, needed, allHumans.map((m) => m.userId));
         }
-        const matchPayload = await createMatchedRoom(group, bots, anchor.mode, anchor.targetPlayers);
-        notifyMatchFound(matchPayload, group);
+        const matchPayload = await createMatchedRoom(selectedParties, bots, anchor.mode, anchor.targetPlayers);
+        notifyMatchFound(matchPayload, allHumans);
+        if (ioRef) broadcastRooms(ioRef).catch(() => {});
       } catch (err) {
         console.error('[MM CREATE ROOM]', err);
       }

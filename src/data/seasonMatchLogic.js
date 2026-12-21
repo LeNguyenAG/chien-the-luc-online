@@ -188,7 +188,7 @@ export function areRegionsOrEmpiresBorderingClient(season, regionCodeA, regionCo
  * 1. CẤM 2 vùng thuộc trọn vẹn CÙNG 1 Đế chế tuyên chiến đánh lẫn nhau trong cùng 1 Mùa!
  * 2. CẤM đánh vượt biên không giáp ranh: mọi vùng tham chiến phải liên thông biên giới với nhau thành 1 mặt trận hợp lý!
  */
-export function validateClientMatchup(season, regionCodes = [], regionsByCode = {}, fallbackLocalRecords = null) {
+export function validateClientMatchup(season, regionCodes = [], regionsByCode = {}, fallbackLocalRecords = null, { allowAnyStart = false } = {}) {
   const seenFullByEmpire = new Map();
   const validCodes = [];
   for (const rCode of regionCodes) {
@@ -212,7 +212,7 @@ export function validateClientMatchup(season, regionCodes = [], regionsByCode = 
     }
   }
 
-  if (validCodes.length >= 2) {
+  if (!allowAnyStart && validCodes.length >= 2) {
     const visited = new Set([0]);
     const queue = [0];
     while (queue.length) {
@@ -244,7 +244,7 @@ export function validateClientMatchup(season, regionCodes = [], regionsByCode = 
  * - Ô >= 1 (Đối thủ / Phe tham chiến): CHỈ được chọn các vùng giáp ranh với ít nhất 1 phe đã chọn trước đó,
  *   không trùng vùng và không cùng chủ đế chế trọn vẹn!
  */
-export function getAllowedRegionsForSlot(season, activeCodes = [], slotIdx = 1, regionsByCode = {}, fallbackLocalRecords = null) {
+export function getAllowedRegionsForSlot(season, activeCodes = [], slotIdx = 1, regionsByCode = {}, fallbackLocalRecords = null, { allowAnyStart = false } = {}) {
   const allCodes = Object.keys(regionsByCode || {});
   if (slotIdx <= 0 || !activeCodes?.length) return new Set(allCodes);
 
@@ -264,6 +264,10 @@ export function getAllowedRegionsForSlot(season, activeCodes = [], slotIdx = 1, 
     const t = season?.territories?.[candidate];
     const candEmp = resolveControllingEmpireClient(season, candidate, fallbackLocalRecords);
     if (!t?.isSplit && usedFullEmpires.has(candEmp)) continue;
+    if (allowAnyStart) {
+      allowed.add(candidate);
+      continue;
+    }
     const touchesTheater = anchorCodes.some((a) => areRegionsOrEmpiresBorderingClient(season, a, candidate, regionsByCode, fallbackLocalRecords));
     if (touchesTheater) allowed.add(candidate);
   }

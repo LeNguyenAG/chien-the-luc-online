@@ -2,7 +2,7 @@
 import { t } from '../i18n/index.js';
 import { localizeBootstrap, localizeEmpireLabel, localizeGeneralRole, localizeRegionRecords } from '../i18n/geo.js';
 import { getGradeMeta } from '../data/rank.data.js';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   Award,
   BookOpen,
@@ -80,7 +80,7 @@ const props = defineProps({
   campaignStage: { type: Object, default: null },
   resumeSession: { type: Object, default: null },
 });
-const emit = defineEmits(['open-lobby']);
+const emit = defineEmits(['open-lobby', 'enter-room-game']);
 const campaign = useCampaignStore();
 const army = useArmyStore();
 const campaignOutcome = ref(null);
@@ -97,6 +97,13 @@ const notice = ref('');
 const showGuide = ref(false);
 const showControlSetup = ref(false);
 const bootstrap = ref(null);
+
+// Chơi Đấu Tự Do cùng bạn bè (mời bạn trực tiếp ngay tại sảnh Đấu Tự Do, giữ nguyên vùng khởi đầu tự chọn & logic đất chiếm được)
+const showFriendCoop = ref(false);
+const freeFriends = ref([]);
+const loadingFriends = ref(false);
+const creatingFriendRoom = ref(false);
+let unsubRoomStart = null;
 
 const factionCount = ref(2); // 2 đến 6 vùng giao chiến trên bản đồ thành trì thật!
 const selectedCodes = ref(['TU_LE', 'KINH_CHAU', 'DUONG_CHAU', 'KY_CHAU', 'ICH_CHAU', 'LUONG_CHAU']);
@@ -153,14 +160,15 @@ function pickAutoSurroundingOpponents(baseCode, totalSlots = Number(factionCount
 }
 
 function allowedRegionsForSlot(slotIdx) {
-  return getAllowedRegionsForSlot(mp.season, selectedCodes.value.slice(0, factionCount.value), slotIdx, regionsByCode.value, regionRecords.value);
+  // Đấu Tự Do: cho phép chọn BẤT KỲ vùng khởi đầu nào trên 22 vùng, chỉ chặn trùng vùng hoặc trùng cùng 1 đế chế đã chiếm trọn!
+  return getAllowedRegionsForSlot(mp.season, selectedCodes.value.slice(0, factionCount.value), slotIdx, regionsByCode.value, regionRecords.value, { allowAnyStart: true });
 }
 
 watch(factionCount, (nextCnt) => {
   const n = Number(nextCnt) || 2;
   if (!Object.keys(regionsByCode.value).length) return;
   const cur = selectedCodes.value.slice(0, n);
-  const check = validateClientMatchup(mp.season, cur, regionsByCode.value, regionRecords.value);
+  const check = validateClientMatchup(mp.season, cur, regionsByCode.value, regionRecords.value, { allowAnyStart: true });
   if (!check.ok || cur.length < n) {
     const auto = pickAutoSurroundingOpponents(selectedCodes.value[0] || 'TU_LE', n);
     selectedCodes.value = auto.codes;
@@ -260,22 +268,9 @@ const selectedParticipants = computed(() => activeRegionCodes.value.map((code, i
 }));
 
 const battleConfig = computed(() => {
-  if (props.resumeSession && bootstrap.value) {
-    const rs = props.resumeSession;
-    if (rs.factionCount) factionCount.value = Math.min(6, Math.max(2, Number(rs.factionCount)));
-    if (Array.isArray(rs.selectedCodes) && rs.selectedCodes.length >= 2) {
-      selectedCodes.value = [...rs.selectedCodes, ...selectedCodes.value].slice(0, 6);
-    }
-    if (Array.isArray(rs.slotTeams) && rs.slotTeams.length >= 2) {
-      slotTeams.value = [...rs.slotTeams, ...slotTeams.value].slice(0, 6);
-    }
-    controlMode.value = rs.controlMode || 'PVE_1P';
-    resumeSnapshot.value = rs.snapshot || null;
-    matchHistoryRecorded = false;
-    battleKey.value += 1;
-    stage.value = 'BATTLE';
-  } else if (props.campaignStage && bootstrap.value) {
-    const cs = props.campaignStage;
+  const effectiveCampaignStage = props.campaignStage || props.resumeSession?.campaignStage || null;
+  if (effectiveCampaignStage && bootstrap.value) {
+    const cs = effectiveCampaignStage;
     const bot = cs.botConfig || {};
     const theater = resolveCampaignStageTheater(cs);
     const playerCode = theater.playerCode;
@@ -362,35 +357,48 @@ const battleConfig = computed(() => {
     };
   }
   if (!bootstrap.value || selectedParticipants.value.length < 2) return null;
+  const effectiveRoom = props.activeRoom || props.resumeSession?.room || null;
+  const matchedRoom = effectiveRoom && mp.lastMatched?.roomId === effectiveRoom.id
+    ? mp.lastMatched
+    : (props.resumeSession?.matched || null);
+  const roomRoster = matchedRoom?.participants?.length
+    ? matchedRoom.participants
+    : (effectiveRoom?.players || []);
+
   const factions = selectedParticipants.value.map((p, idx) => {
     const emp = resolveSeasonEmpire(p.regionCode);
     const labelBase = emp.empireCode !== p.regionCode ? `${localizeEmpireLabel(emp.empireName, emp.empireCode)} (${p.short})` : p.regionName;
+    const rp = roomRoster[idx] || null;
+    const isRoomHuman = Boolean(effectiveRoom && rp && !rp.isBot);
+    const isSlotAi = effectiveRoom ? !isRoomHuman : p.isAi;
+    const displayName = isRoomHuman
+      ? `${rp.displayName || labelBase} (${p.short})`
+      : controlMode.value === 'PVP_2P' && !effectiveRoom
+        ? (idx === 0 ? `${labelBase} (P1)` : idx === 1 ? `${labelBase} (P2)` : `${labelBase} (AI)`)
+        : controlMode.value === 'PVE_1P' && !effectiveRoom
+          ? (idx === 0 ? `${labelBase} (P1)` : `${labelBase} (AI)`)
+          : `${labelBase} (AI)`;
     return {
       id: p.id,
-      teamId: slotTeams.value[idx] || 'FFA',
+      teamId: slotTeams.value[idx] || rp?.teamId || 'FFA',
       regionCode: p.regionCode,
       empireCode: emp.empireCode,
       extraRegionShares: emp.extraRegionShares,
       regionName: labelBase,
       baseName: labelBase,
-      name: controlMode.value === 'PVP_2P'
-        ? (idx === 0 ? `${labelBase} (P1)` : idx === 1 ? `${labelBase} (P2)` : `${labelBase} (AI)`)
-        : controlMode.value === 'PVE_1P'
-          ? (idx === 0 ? `${labelBase} (P1)` : `${labelBase} (AI)`)
-          : `${labelBase} (AI)`,
+      name: displayName,
       color: p.color,
-      isAi: p.isAi,
+      isAi: isSlotAi,
       militaryScore: Number(p.record?.militaryScore || 0),
       carryoverReserve: Number(p.record?.carryoverReserve || 0),
       aiExp: Number(p.record?.aiExp || 0),
       generals: deepClone(p.record?.generals || []),
     };
   });
-  const matchedRoom = props.activeRoom && mp.lastMatched?.roomId === props.activeRoom.id ? mp.lastMatched : null;
-  const battlefieldRegionId = matchedRoom?.regionId || props.activeRoom?.regionId || props.resumeSession?.room?.regionId || selectedCodes.value[0] || 'TU_LE';
+  const battlefieldRegionId = matchedRoom?.regionId || effectiveRoom?.regionId || selectedCodes.value[0] || 'TU_LE';
   return {
-    controlMode: controlMode.value,
-    observerMode: controlMode.value === 'AI_VS_AI',
+    controlMode: effectiveRoom ? 'PVE_1P' : controlMode.value,
+    observerMode: !effectiveRoom && controlMode.value === 'AI_VS_AI',
     battlefieldRegionId,
     regions: bootstrap.value.regions,
     factions,
@@ -527,24 +535,9 @@ function resetAll() {
 }
 
 function setSlotRegion(slotIdx, code) {
-  if (slotIdx === 0) {
-    // Khi chọn vùng xuất quân (Phe 1) -> TỰ ĐỘNG sắp đặt sẵn các vùng giáp ranh liền kề hợp lý!
-    const n = Number(factionCount.value) || 2;
-    const auto = pickAutoSurroundingOpponents(code, n);
-    selectedCodes.value = auto.codes;
-    if (n >= 3) applyAutoBalancedTeams(n >= 5 ? 3 : 2);
-    notice.value = auto.suggestedNames.length
-      ? t('cv.autoSelected', { name: regionsByCode.value[code]?.name || code, list: auto.suggestedNames.join(', ') })
-      : '';
-    return true;
-  }
-  const allowed = allowedRegionsForSlot(slotIdx);
-  if (!allowed.has(code)) {
-    notice.value = t('cv.cantSelect', { name: regionsByCode.value[code]?.name || code });
-    return false;
-  }
+  const n = Number(factionCount.value) || 2;
   const next = [...selectedCodes.value];
-  const existingIdx = next.slice(0, factionCount.value).indexOf(code);
+  const existingIdx = next.slice(0, n).indexOf(code);
   if (existingIdx >= 0 && existingIdx !== slotIdx) {
     const old = next[slotIdx];
     next[slotIdx] = code;
@@ -552,14 +545,134 @@ function setSlotRegion(slotIdx, code) {
   } else {
     next[slotIdx] = code;
   }
-  const check = validateClientMatchup(mp.season, next.slice(0, factionCount.value), regionsByCode.value, regionRecords.value);
+
+  // Cho phép chọn BẤT KỲ vùng khởi đầu nào (giữ nguyên luật không 2 phe thuộc trọn vẹn cùng 1 Đế chế!)
+  const check = validateClientMatchup(mp.season, next.slice(0, n), regionsByCode.value, regionRecords.value, { allowAnyStart: true });
   if (!check.ok) {
+    if (slotIdx === 0) {
+      const auto = pickAutoSurroundingOpponents(code, n);
+      selectedCodes.value = auto.codes;
+      notice.value = auto.suggestedNames.length
+        ? t('cv.autoSelected', { name: regionsByCode.value[code]?.name || code, list: auto.suggestedNames.join(', ') })
+        : '';
+      if (mp.currentRoom && mp.currentRoom.status === 'WAITING') mp.selectRegion(code);
+      return true;
+    }
     notice.value = check.reason;
     return false;
   }
+
   selectedCodes.value = next;
   notice.value = '';
+  // Nếu đang mở phòng Đấu Tự Do cùng bạn bè -> đồng bộ vùng khởi đầu của mình lên phòng ngay!
+  if (slotIdx === 0 && mp.currentRoom && mp.currentRoom.status === 'WAITING') {
+    mp.selectRegion(code);
+  }
   return true;
+}
+
+const isFreeRoomHost = computed(() => Boolean(mp.currentRoom && mp.currentRoom.hostUserId === auth.user?.id));
+const activeFreeWaitingRoom = computed(() => (
+  mp.currentRoom && mp.currentRoom.status === 'WAITING' && !String(mp.currentRoom.code || '').startsWith('RK')
+    ? mp.currentRoom
+    : null
+));
+
+async function loadFreeFriends() {
+  loadingFriends.value = true;
+  try {
+    const { data } = await api.get('/friends');
+    freeFriends.value = data.friends || [];
+  } catch { /* ignore */ }
+  finally {
+    loadingFriends.value = false;
+  }
+}
+
+async function openFriendCoopPanel() {
+  showFriendCoop.value = !showFriendCoop.value;
+  if (showFriendCoop.value) {
+    await loadFreeFriends();
+  }
+}
+
+async function ensureAndInviteFriend(friend) {
+  notice.value = '';
+  try {
+    let roomId = activeFreeWaitingRoom.value?.id || null;
+    if (!roomId) {
+      creatingFriendRoom.value = true;
+      const created = await mp.createRoom({
+        name: t('cv.freeRoomName', { name: auth.user?.displayName || t('cv.governor') }),
+        isPrivate: false,
+        maxPlayers: Math.max(2, Number(factionCount.value) || 2),
+      });
+      roomId = created?.id || null;
+      if (roomId && selectedCodes.value[0]) {
+        mp.selectRegion(selectedCodes.value[0]);
+      }
+    }
+    if (roomId) {
+      mp.sendFriendInvite({
+        targetUserId: friend.userId,
+        kind: 'pk',
+        roomId,
+        mode: 'team',
+        teamSize: Math.max(2, Number(factionCount.value) || 2),
+      });
+      notice.value = t('mp.inviteSent', { name: friend.displayName });
+    }
+  } catch (err) {
+    notice.value = err?.response?.data?.message || t('ranked.errCreateInvite');
+  } finally {
+    creatingFriendRoom.value = false;
+  }
+}
+
+async function createFreeFriendRoomNow() {
+  if (activeFreeWaitingRoom.value) return;
+  creatingFriendRoom.value = true;
+  try {
+    const created = await mp.createRoom({
+      name: t('cv.freeRoomName', { name: auth.user?.displayName || t('cv.governor') }),
+      isPrivate: false,
+      maxPlayers: Math.max(2, Number(factionCount.value) || 2),
+    });
+    if (created?.id && selectedCodes.value[0]) {
+      mp.selectRegion(selectedCodes.value[0]);
+    }
+    await loadFreeFriends();
+  } catch (err) {
+    notice.value = err?.response?.data?.message || t('ranked.errCreateInvite');
+  } finally {
+    creatingFriendRoom.value = false;
+  }
+}
+
+function startFreeFriendRoomBattle() {
+  const room = activeFreeWaitingRoom.value;
+  if (!room || !isFreeRoomHost.value) return;
+  const n = Math.max(room.players?.length || 2, Number(factionCount.value) || 2);
+  // Ghép vùng khởi đầu từng bạn bè đã chọn + các vùng AI còn lại chủ phòng chọn
+  const merged = [];
+  for (const p of room.players || []) {
+    if (p.regionCode && !merged.includes(p.regionCode)) merged.push(p.regionCode);
+  }
+  for (const c of selectedCodes.value) {
+    if (merged.length >= n) break;
+    if (c && !merged.includes(c)) merged.push(c);
+  }
+  const check = validateClientMatchup(mp.season, merged.slice(0, n), regionsByCode.value, regionRecords.value, { allowAnyStart: true });
+  if (!check.ok) {
+    notice.value = check.reason;
+    return;
+  }
+  mp.startRoom({
+    preserveSelections: true,
+    factionCount: n,
+    factionRegions: merged.slice(0, n),
+    slotTeams: slotTeams.value.slice(0, n),
+  });
 }
 
 function onMapRegionClick(code) {
@@ -669,7 +782,7 @@ function startBattle() {
     notice.value = t('cv.pickDistinct');
     return;
   }
-  const matchupCheck = validateClientMatchup(mp.season, activeRegionCodes.value, regionsByCode.value, regionRecords.value);
+  const matchupCheck = validateClientMatchup(mp.season, activeRegionCodes.value, regionsByCode.value, regionRecords.value, { allowAnyStart: true });
   if (!matchupCheck.ok) {
     notice.value = matchupCheck.reason;
     return;
@@ -955,8 +1068,9 @@ function onMatchEnd(result) {
   // Ghi nhận tổng kết trận ngay (hoặc bỏ qua nếu đã lưu từ sự kiện @match-recorded)
   recordMatchHistoryOnce(result);
 
-  if (props.campaignStage) {
-    const cs = props.campaignStage;
+  const effectiveCampaign = props.campaignStage || props.resumeSession?.campaignStage || null;
+  if (effectiveCampaign) {
+    const cs = effectiveCampaign;
     const playerF = result.factions?.find((f) => f.id === 'F1');
     const playerWon = Boolean(playerF?.won);
     if (playerWon) {
@@ -1072,6 +1186,47 @@ async function recordToChronicle() {
   }
 }
 
+function applyActiveRoomAndLaunch(room) {
+  if (!room || !bootstrap.value) return;
+  const matched = mp.lastMatched?.roomId === room.id ? mp.lastMatched : null;
+  const totalCount = Math.min(6, Math.max(2, Number(matched?.targetPlayers || room.factionCount || room.players?.length || room.maxPlayers || 2)));
+  factionCount.value = totalCount;
+  const serverRegions = Array.isArray(matched?.factionRegions) && matched.factionRegions.length
+    ? [...matched.factionRegions]
+    : (Array.isArray(room.factionRegions) && room.factionRegions.length
+      ? [...room.factionRegions]
+      : (matched?.participants || room.players || []).map((p) => p.regionCode).filter(Boolean));
+  const codes = [...serverRegions];
+  const defaults = ['TU_LE', 'KINH_CHAU', 'DUONG_CHAU', 'KY_CHAU', 'ICH_CHAU', 'LUONG_CHAU'];
+  for (let i = 0; i < 6; i += 1) {
+    if (!codes[i]) codes[i] = defaults.find((d) => !codes.includes(d)) || defaults[i];
+  }
+  selectedCodes.value = codes.slice(0, 6);
+  const serverTeams = Array.isArray(matched?.slotTeams) && matched.slotTeams.length >= 2
+    ? matched.slotTeams
+    : (Array.isArray(room.slotTeams) ? room.slotTeams : null);
+  if (serverTeams) {
+    slotTeams.value = [...serverTeams, 'FFA', 'FFA', 'FFA', 'FFA', 'FFA', 'FFA'].slice(0, 6);
+  }
+  if (room.status === 'PLAYING') {
+    controlMode.value = 'PVE_1P';
+    localSeasonRecorded = false;
+    matchHistoryRecorded = false;
+    resumeSnapshot.value = null;
+    battleKey.value += 1;
+    stage.value = 'BATTLE';
+  }
+}
+
+watch(
+  () => [props.activeRoom?.id, props.activeRoom?.status],
+  ([id, st]) => {
+    if (id && st === 'PLAYING' && bootstrap.value && stage.value !== 'BATTLE') {
+      applyActiveRoomAndLaunch(props.activeRoom);
+    }
+  },
+);
+
 onMounted(async () => {
   preloadBattleAssets();
   await loadBootstrap(false);
@@ -1085,12 +1240,40 @@ onMounted(async () => {
   }).catch(() => {});
   if (props.resumeSession && bootstrap.value) {
     const rs = props.resumeSession;
-    if (rs.factionCount) factionCount.value = Math.min(6, Math.max(2, Number(rs.factionCount)));
-    if (Array.isArray(rs.selectedCodes) && rs.selectedCodes.length >= 2) {
-      selectedCodes.value = [...rs.selectedCodes, ...selectedCodes.value].slice(0, 6);
+    const rsRoom = rs.room || props.activeRoom || null;
+    const rsMatched = rs.matched || (rsRoom?.id && mp.lastMatched?.roomId === rsRoom.id ? mp.lastMatched : null);
+    const inferredCount = Number(
+      rs.factionCount
+      || rsMatched?.targetPlayers
+      || rsRoom?.factionCount
+      || rsRoom?.players?.length
+      || rsRoom?.maxPlayers
+      || 2,
+    );
+    factionCount.value = Math.min(6, Math.max(2, inferredCount));
+    const inferredCodes = Array.isArray(rs.selectedCodes) && rs.selectedCodes.length >= 2
+      ? [...rs.selectedCodes]
+      : (Array.isArray(rsMatched?.factionRegions) && rsMatched.factionRegions.length >= 2
+        ? [...rsMatched.factionRegions]
+        : (Array.isArray(rsRoom?.factionRegions) && rsRoom.factionRegions.length >= 2
+          ? [...rsRoom.factionRegions]
+          : (rsRoom?.players || []).map((p) => p.regionCode).filter(Boolean)));
+    if (inferredCodes.length >= 2) {
+      const defaults = ['TU_LE', 'KINH_CHAU', 'DUONG_CHAU', 'KY_CHAU', 'ICH_CHAU', 'LUONG_CHAU'];
+      const merged = [...inferredCodes];
+      for (const d of defaults) {
+        if (merged.length >= 6) break;
+        if (!merged.includes(d)) merged.push(d);
+      }
+      selectedCodes.value = merged.slice(0, 6);
     }
-    if (Array.isArray(rs.slotTeams) && rs.slotTeams.length >= 2) {
-      slotTeams.value = [...rs.slotTeams, ...slotTeams.value].slice(0, 6);
+    const inferredTeams = Array.isArray(rs.slotTeams) && rs.slotTeams.length >= 2
+      ? rs.slotTeams
+      : (Array.isArray(rsMatched?.slotTeams) && rsMatched.slotTeams.length >= 2
+        ? rsMatched.slotTeams
+        : (Array.isArray(rsRoom?.slotTeams) ? rsRoom.slotTeams : null));
+    if (inferredTeams) {
+      slotTeams.value = [...inferredTeams, 'FFA', 'FFA', 'FFA', 'FFA', 'FFA', 'FFA'].slice(0, 6);
     }
     controlMode.value = rs.controlMode || 'PVE_1P';
     resumeSnapshot.value = rs.snapshot || null;
@@ -1104,27 +1287,18 @@ onMounted(async () => {
     battleKey.value += 1;
     stage.value = 'BATTLE';
   } else if (props.activeRoom && bootstrap.value) {
-    const matched = mp.lastMatched?.roomId === props.activeRoom.id ? mp.lastMatched : null;
-    const totalCount = Math.min(6, Math.max(2, Number(matched?.targetPlayers || props.activeRoom.players?.length || props.activeRoom.maxPlayers || 2)));
-    factionCount.value = totalCount;
-    const serverRegions = Array.isArray(matched?.factionRegions) && matched.factionRegions.length
-      ? [...matched.factionRegions]
-      : (Array.isArray(props.activeRoom.factionRegions) && props.activeRoom.factionRegions.length
-        ? [...props.activeRoom.factionRegions]
-        : (matched?.participants || props.activeRoom.players || []).map((p) => p.regionCode).filter(Boolean));
-    const codes = [...serverRegions];
-    const defaults = ['TU_LE', 'KINH_CHAU', 'DUONG_CHAU', 'KY_CHAU', 'ICH_CHAU', 'LUONG_CHAU'];
-    for (let i = 0; i < 6; i += 1) {
-      if (!codes[i]) codes[i] = defaults.find((d) => !codes.includes(d)) || defaults[i];
-    }
-    selectedCodes.value = codes.slice(0, 6);
-    if (props.activeRoom.status === 'PLAYING') {
-      controlMode.value = 'PVE_1P';
-      matchHistoryRecorded = false;
-      battleKey.value += 1;
-      stage.value = 'BATTLE';
-    }
+    applyActiveRoomAndLaunch(props.activeRoom);
   }
+
+  unsubRoomStart = mp.onRoomStarted((room) => {
+    if (stage.value === 'LOBBY') {
+      emit('enter-room-game', room || mp.currentRoom);
+    }
+  });
+});
+
+onBeforeUnmount(() => {
+  if (unsubRoomStart) unsubRoomStart();
 });
 </script>
 
@@ -1361,7 +1535,7 @@ onMounted(async () => {
                     :value="r.code"
                     :disabled="i > 1 && selectedCodes[i - 1] !== r.code && !allowedRegionsForSlot(i - 1).has(r.code)"
                   >
-                    {{ (i > 1 && allowedRegionsForSlot(i - 1).has(r.code)) ? '⚔️ ' : (i > 1 && selectedCodes[i - 1] !== r.code ? '⛔ ' : '') }}{{ r.name }} ({{ (r.cities || []).length }} {{ t('stm.citiesUnit') }} · ★{{ regionRecords[r.code]?.militaryScore || 0 }}){{ (i > 1 && selectedCodes[i - 1] !== r.code && !allowedRegionsForSlot(i - 1).has(r.code)) ? ' [' + t('cv.notAdjTag') + ']' : '' }}
+                    {{ (i > 1 && attackableRegionSet.has(r.code)) ? '⚔️ ' : '' }}{{ r.name }} ({{ (r.cities || []).length }} {{ t('stm.citiesUnit') }} · ★{{ regionRecords[r.code]?.militaryScore || 0 }})
                   </option>
                 </select>
               </div>
@@ -1393,6 +1567,76 @@ onMounted(async () => {
                 <Bot :size="15" /><b>{{ t('cv.pmObs', { n: factionCount }) }}</b>
                 <small>{{ t('cv.pmObsSub') }}</small>
               </button>
+              <button type="button" :class="{ active: showFriendCoop || Boolean(activeFreeWaitingRoom) }" @click="openFriendCoopPanel">
+                <Users :size="15" /><b>{{ t('cv.pmFriends') }}</b>
+                <small>{{ t('cv.pmFriendsSub') }}</small>
+              </button>
+            </div>
+          </div>
+
+          <!-- PHÒNG ĐẤU TỰ DO CÙNG BẠN BÈ (MỜI BẠN TRỰC TIẾP + CHỌN BẤT KỲ VÙNG KHỞI ĐẦU + GIỮ LOGIC ĐẤT CHIẾM ĐƯỢC) -->
+          <div v-if="showFriendCoop || activeFreeWaitingRoom" class="selector-group friend-coop-box">
+            <div class="ctrl-quick-head">
+              <label>👥 {{ t('cv.friendCoopTitle') }}</label>
+              <div style="display:flex;gap:6px;align-items:center">
+                <button v-if="!activeFreeWaitingRoom" type="button" class="tiny-cfg-btn" :disabled="creatingFriendRoom" @click="createFreeFriendRoomNow">
+                  + {{ t('cv.createFriendRoom') }}
+                </button>
+                <button v-else type="button" class="tiny-cfg-btn" @click="mp.leaveRoom()">{{ t('ranked.leave') }}</button>
+                <button type="button" class="tiny-cfg-btn" @click="loadFreeFriends">{{ t('common.refresh') }}</button>
+              </div>
+            </div>
+
+            <div v-if="activeFreeWaitingRoom" class="fc-room-info">
+              <div class="fc-room-head">
+                <span><b>{{ activeFreeWaitingRoom.name }}</b> (#{{ activeFreeWaitingRoom.code }}) · {{ activeFreeWaitingRoom.playerCount }}/{{ activeFreeWaitingRoom.maxPlayers }}</span>
+              </div>
+              <div class="fc-players">
+                <div v-for="p in activeFreeWaitingRoom.players" :key="p.userId" class="fc-player-row">
+                  <span>
+                    <b>{{ p.displayName }}</b>
+                    <small v-if="p.userId === activeFreeWaitingRoom.hostUserId"> (👑)</small>
+                  </span>
+                  <select
+                    v-if="p.userId === auth.user?.id"
+                    :value="p.regionCode"
+                    class="fc-region-sel"
+                    @change="mp.selectRegion($event.target.value); setSlotRegion(0, $event.target.value)"
+                  >
+                    <option v-for="r in regionsList" :key="r.code" :value="r.code">{{ r.name }}</option>
+                  </select>
+                  <span v-else class="fc-region-tag">{{ regionsByCode[p.regionCode]?.name || p.regionCode }}</span>
+                </div>
+              </div>
+              <button
+                v-if="isFreeRoomHost"
+                type="button"
+                class="button button-primary button-full"
+                style="margin-top:6px"
+                @click="startFreeFriendRoomBattle"
+              >
+                <Swords :size="16" /> {{ t('cv.startWithFriends') }}
+              </button>
+              <small v-else class="fc-wait-note">{{ t('cv.waitHostStart') }}</small>
+            </div>
+
+            <div class="fc-friends-list">
+              <small v-if="loadingFriends">{{ t('common.loading') }}...</small>
+              <small v-else-if="!freeFriends.length" class="fc-wait-note">{{ t('cv.noFriendsYet') }}</small>
+              <div v-for="fr in freeFriends" :key="fr.userId" class="fc-friend-chip">
+                <span>
+                  <i class="fc-dot" :class="{ on: fr.isOnline }" />
+                  <b>{{ fr.displayName }}</b>
+                </span>
+                <button
+                  type="button"
+                  class="tiny-cfg-btn"
+                  :disabled="!fr.isOnline && !fr.isBot"
+                  @click="ensureAndInviteFriend(fr)"
+                >
+                  {{ t('ranked.invite') }}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1849,6 +2093,19 @@ onMounted(async () => {
 .preset-pills button{padding:5px 9px;border-radius:7px;border:1px solid #594b34;background:#201a13;color:#d6c8ad;font-size:.72rem;font-weight:700;cursor:pointer}
 .preset-pills button.active{border-color:#f0c457;background:#3a2b10;color:#fff2bd}
 .custom-tag{padding:4px 8px;border-radius:7px;border:1px solid #75b8ff;background:#152c40;color:#bfe4ff;font-size:.7rem;font-weight:700}
+
+.friend-coop-box{padding:11px 12px;border-radius:10px;background:#17130d;border:1px solid #6b5431;display:grid;gap:8px}
+.fc-room-info{padding:9px 10px;border-radius:8px;background:#1e1810;border:1px solid #524228;display:grid;gap:6px}
+.fc-room-head{font-size:.78rem;color:#fce4a6}
+.fc-players{display:grid;gap:5px}
+.fc-player-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.76rem;color:#efe1c4}
+.fc-region-sel{padding:4px 7px;border-radius:6px;border:1px solid #7c633b;background:#14100b;color:#ffeab5;font-size:.74rem}
+.fc-region-tag{padding:3px 7px;border-radius:6px;background:#261e14;color:#e7cf98;font-size:.72rem}
+.fc-wait-note{color:#b9a788;font-size:.74rem}
+.fc-friends-list{display:flex;flex-wrap:wrap;gap:6px}
+.fc-friend-chip{display:inline-flex;align-items:center;gap:8px;padding:5px 8px;border-radius:8px;background:#201a12;border:1px solid #493c28;font-size:.75rem;color:#f3e3c2}
+.fc-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#6b7280;margin-right:4px}
+.fc-dot.on{background:#4ade80;box-shadow:0 0 6px #4ade80}
 
 @media(max-width:1050px){.lobby-top-grid,.trait-grid,.participants-grid{grid-template-columns:1fr}.slot-selects,.quick-presets{grid-template-columns:1fr}}
 </style>

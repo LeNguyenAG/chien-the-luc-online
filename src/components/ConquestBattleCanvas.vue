@@ -282,6 +282,18 @@ let state = null;
 let bgCanvas = null;
 let staticSceneCanvas = null;
 let staticSceneKey = '';
+let atlasCropRect = null;
+let zoomedStaticTile = { canvas: null, key: '', baseKey: '', z: 1, tx: 0, ty: 0 };
+let lastCameraMoveMs = 0;
+const minimapRef = ref(null);
+const showMinimap = ref(typeof window !== 'undefined' ? window.innerWidth > 960 : true);
+let lastMinimapDrawMs = 0;
+let minimapDragging = false;
+const endOverlay = ref(null);
+let endCinematicElapsed = 0;
+let endFireworkAccum = 0;
+let endTransitionTimer = null;
+let endDeferredRecordTimer = null;
 let atlasPaintVersion = 0;
 let lastVisEvalAt = -1;
 const stationedMapCache = Object.create(null);
@@ -414,10 +426,10 @@ function computeOptimalCanvasMetrics() {
   const cssH = canvasRef.value?.clientHeight || window.innerHeight || 900;
   // Đồng bộ tỉ lệ chuẩn 5400:3040 theo đúng khung hiển thị thực tế (object-fit: contain) trên cả màn dọc điện thoại lẫn màn rộng PC!
   const fittedCssW = Math.min(cssW, cssH * (W / H));
-  const maxW = mobile ? 1440 : 2560;
-  const minW = mobile ? 900 : 1440;
+  const maxW = mobile ? 1620 : 2880;
+  const minW = mobile ? 960 : 1600;
   const targetW = Math.min(maxW, Math.max(minW, Math.round(fittedCssW * dpr)));
-  const nextScale = Math.min(mobile ? 0.27 : 0.48, Math.max(mobile ? 0.18 : 0.28, Math.round((targetW / W) * 100) / 100));
+  const nextScale = Math.min(mobile ? 0.32 : 0.54, Math.max(mobile ? 0.2 : 0.3, Math.round((targetW / W) * 100) / 100));
   return {
     nextScale,
     nextW: Math.round(W * nextScale),
@@ -447,6 +459,8 @@ function syncCanvasDpr(rebuildBg = false, forceRebuild = false) {
   releaseCanvas(staticSceneCanvas);
   staticSceneCanvas = null;
   staticSceneKey = '';
+  releaseCanvas(zoomedStaticTile.canvas);
+  zoomedStaticTile = { canvas: null, key: '', baseKey: '', z: 1, tx: 0, ty: 0 };
   renderDirty = true;
 
   if (rebuildBg && state) {
@@ -488,6 +502,8 @@ function handleCanvasContextLost(e) {
   releaseCanvas(staticSceneCanvas);
   staticSceneCanvas = null;
   staticSceneKey = '';
+  releaseCanvas(zoomedStaticTile.canvas);
+  zoomedStaticTile = { canvas: null, key: '', baseKey: '', z: 1, tx: 0, ty: 0 };
   clearConquestRendererCaches();
 }
 
@@ -506,6 +522,10 @@ function scheduleDprSync() {
   isMobileDevice.value = typeof window !== 'undefined' && (window.innerWidth <= 960 || 'ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0);
   isCompactViewport.value = typeof window !== 'undefined' && (window.innerHeight < 550 || isMobileDevice.value);
   clearTimeout(resizeDprTimer);
+  if (endTransitionTimer) { clearTimeout(endTransitionTimer); endTransitionTimer = null; }
+  if (endDeferredRecordTimer) { clearTimeout(endDeferredRecordTimer); endDeferredRecordTimer = null; }
+  releaseCanvas(zoomedStaticTile.canvas);
+  zoomedStaticTile = { canvas: null, key: '', baseKey: '', z: 1, tx: 0, ty: 0 };
   resizeDprTimer = setTimeout(() => {
     syncCanvasDpr(true);
   }, 150);
@@ -765,10 +785,13 @@ function paintOfficialAtlasOntoBg(geoProjection, terrainFeatures) {
     const sy = Math.max(0, Math.min(imgH - 4, v0 * imgH));
     const sw = Math.max(4, Math.min(imgW - sx, (u1 - u0) * imgW));
     const sh = Math.max(4, Math.min(imgH - sy, (v1 - v0) * imgH));
+    atlasCropRect = { sx, sy, sw, sh };
 
     bctx.save();
     // Reset transform về ma trận đơn vị (1,0,0,1,0,0) — tránh kế thừa ctx.scale(pixelScale) từ renderLivingBiomeBackground làm bản đồ bị co nhỏ vào góc trên trái!
     bctx.setTransform(1, 0, 0, 1, 0, 0);
+    bctx.imageSmoothingEnabled = true;
+    bctx.imageSmoothingQuality = 'high';
     bctx.fillStyle = '#2a2217';
     bctx.fillRect(0, 0, bgCanvas.width, bgCanvas.height);
     // Luôn phủ kín 100% khung canvas (0, 0, width, height) để KHÔNG BAO GIỜ hở góc đen hình vuông!
@@ -2780,24 +2803,100 @@ function buildConquestMatchResult({ winningSideKey = null, outcome = 'FULL_CONQU
   };
 }
 
-function finalizeCeasefireDraw() {
-  if (matchEnded.value || !state) return;
+function proceedFromEndOverlay() {
+  if (!endOverlay.value?.result) return;
+  const res = endOverlay.value.result;
+  if (endTransitionTimer) {
+    clearTimeout(endTransitionTimer);
+    endTransitionTimer = null;
+  }
+  endOverlay.value = null;
+  emit('match-end', res);
+}
+
+function triggerMatchEndCinematic(matchResult, { broadcastHost = false, recordLocal = true } = {}) {
+  if (!matchResult) return;
   matchEnded.value = true;
-  clearActiveMatchState();
   incomingDrawOffer.value = null;
   outgoingDrawPending.value = false;
-  const outcome = 'DRAW';
-  bannerText.value = t('cb.ban.draw');
-  playArenaSfx('drum', muted.value);
+  endCinematicElapsed = 0;
+  endFireworkAccum = 0;
+  bannerText.value = '';
 
-  const matchResult = buildConquestMatchResult({ winningSideKey: null, outcome });
-  emit('match-recorded', matchResult);
-  if (isOnline.value && props.onlineCtx?.isHost) {
-    mp.sendPacket('MP_MATCH_END', { roomId: props.onlineCtx.roomId, result: matchResult });
+  const isDraw = matchResult.outcome === 'DRAW';
+  const myFid = isObserver.value ? null : (primaryMobileFid.value || (isOnline.value ? props.onlineCtx?.myFactionId : 'F1'));
+  const myFactionRes = myFid ? (matchResult.factions || []).find((f) => f.id === myFid) : null;
+  const type = isDraw
+    ? 'DRAW'
+    : isObserver.value || !myFactionRes
+      ? 'FINISHED'
+      : myFactionRes.won
+        ? 'VICTORY'
+        : 'DEFEAT';
+
+  const winnerFac = (matchResult.factions || []).find((f) => f.won) || (matchResult.factions || [])[0];
+  endOverlay.value = {
+    type,
+    title: type === 'VICTORY'
+      ? t('cb.end.victory')
+      : type === 'DEFEAT'
+        ? t('cb.end.defeat')
+        : type === 'DRAW'
+          ? t('cb.end.draw')
+          : t('cb.end.finished'),
+    stamp: type === 'VICTORY'
+      ? t('cb.end.stampWin')
+      : type === 'DEFEAT'
+        ? t('cb.end.stampLose')
+        : t('cb.end.stampDraw'),
+    subtitle: isDraw
+      ? t('cb.ban.draw')
+      : t('cb.ban.win', { n: matchResult.winnerName || '' }),
+    winnerName: matchResult.winnerName || '',
+    winnerColor: winnerFac?.color || '#f5c242',
+    result: matchResult,
+  };
+
+  // Pháo hoa / sóng xung kích tức thì ngay trên bản đồ (không khựng 1 frame!)
+  if (state) {
+    const cx = W * 0.5 + camPanX;
+    const cy = H * 0.5 + camPanY;
+    if (type === 'VICTORY' || type === 'FINISHED') {
+      spawnRing(cx, cy, '#ffe066', 420);
+      spawnParticles(cx, cy, '#ffd859', 26, 1.8, false);
+      spawnParticles(cx - 260, cy - 120, '#ff9c42', 18, 1.5, false);
+      spawnParticles(cx + 260, cy - 100, '#7dffb2', 18, 1.5, false);
+    } else if (type === 'DEFEAT') {
+      spawnRing(cx, cy, '#d94538', 360);
+      spawnParticles(cx, cy, '#ff5c42', 20, 1.5, false);
+    } else {
+      spawnRing(cx, cy, '#9ec9ff', 340);
+    }
   }
-  setTimeout(() => {
-    emit('match-end', matchResult);
-  }, 1500);
+  playArenaSfx(type === 'DEFEAT' ? 'wall_break' : 'drum', muted.value);
+  scheduleNextFrame();
+
+  // Trì hoãn nhẹ 90ms cho các tác vụ lưu localStorage / API / socket để frame kết liễu không bị khựng
+  if (endDeferredRecordTimer) clearTimeout(endDeferredRecordTimer);
+  endDeferredRecordTimer = setTimeout(() => {
+    endDeferredRecordTimer = null;
+    clearActiveMatchState();
+    if (recordLocal) emit('match-recorded', matchResult);
+    if (broadcastHost && isOnline.value && props.onlineCtx?.isHost) {
+      mp.sendPacket('MP_MATCH_END', { roomId: props.onlineCtx.roomId, result: matchResult });
+    }
+  }, 90);
+
+  if (endTransitionTimer) clearTimeout(endTransitionTimer);
+  endTransitionTimer = setTimeout(() => {
+    proceedFromEndOverlay();
+  }, 2900);
+}
+
+function finalizeCeasefireDraw() {
+  if (matchEnded.value || !state) return;
+  const matchResult = buildConquestMatchResult({ winningSideKey: null, outcome: 'DRAW' });
+  triggerMatchEndCinematic(matchResult, { broadcastHost: true, recordLocal: true });
 }
 
 function declareCeasefireDraw() {
@@ -2938,26 +3037,11 @@ function checkVictory() {
   const aliveSideKeys = new Set(aliveFactions.map((f) => (f.teamId && f.teamId !== 'FFA' ? f.teamId : f.id)));
 
   if (aliveSideKeys.size <= 1) {
-    matchEnded.value = true;
-    clearActiveMatchState();
-    incomingDrawOffer.value = null;
-    outgoingDrawPending.value = false;
     const winningSideKey = Array.from(aliveSideKeys)[0] || (state.factions[0].teamId !== 'FFA' ? state.factions[0].teamId : state.factions[0].id);
     const anySurrendered = state.factions.some((f) => f.surrendered);
     const outcome = anySurrendered ? 'SURRENDER' : 'FULL_CONQUEST';
     const matchResult = buildConquestMatchResult({ winningSideKey, outcome });
-
-    bannerText.value = t('cb.ban.win', { n: matchResult.winnerName.toUpperCase() });
-    playArenaSfx('drum', muted.value);
-
-    // Báo kết quả ngay lập tức để Bản đồ Mùa Giải đổi màu tức thì (không bị lỡ nếu người chơi bấm Thoát sớm!)
-    emit('match-recorded', matchResult);
-    if (isOnline.value && props.onlineCtx?.isHost) {
-      mp.sendPacket('MP_MATCH_END', { roomId: props.onlineCtx.roomId, result: matchResult });
-    }
-    setTimeout(() => {
-      emit('match-end', matchResult);
-    }, 1800);
+    triggerMatchEndCinematic(matchResult, { broadcastHost: true, recordLocal: true });
   }
 }
 
@@ -3302,6 +3386,50 @@ function applyOnlineSnapshot(snap) {
 
 function updateSimulation(dt) {
   if (!state || isModalBlocking()) return;
+  if (matchEnded.value) {
+    // Slow-motion cinematic cuối trận: chỉ chạy hiệu ứng hạt, sóng, cờ bay mượt 60 FPS — không chạy giao tranh
+    const slowDt = dt * 0.32;
+    state.elapsed += slowDt;
+    endCinematicElapsed += dt;
+    endFireworkAccum += dt;
+    updateAmbientLife(state.ambient, W, H, state.elapsed, slowDt);
+    if (endOverlay.value?.type === 'VICTORY' && endFireworkAccum >= 0.45 && endCinematicElapsed < 2.5) {
+      endFireworkAccum = 0;
+      const fx = W * 0.5 + camPanX + (Math.random() - 0.5) * (W / Math.max(1, zoomLevel.value)) * 0.65;
+      const fy = H * 0.5 + camPanY + (Math.random() - 0.5) * (H / Math.max(1, zoomLevel.value)) * 0.55;
+      const cols = ['#ffe066', '#ff9f43', '#7dffb2', '#fff3c4'];
+      const c = cols[Math.floor(Math.random() * cols.length)];
+      spawnRing(fx, fy, c, 210);
+      spawnParticles(fx, fy, c, 14, 1.4, false);
+    }
+    for (let i = state.rings.length - 1; i >= 0; i -= 1) {
+      const r = state.rings[i];
+      r.life -= dt * 0.7;
+      r.r += (r.maxR - r.r) * Math.min(1, dt * 4.5);
+      if (r.life <= 0) state.rings.splice(i, 1);
+    }
+    for (let i = state.explosions.length - 1; i >= 0; i -= 1) {
+      const ex = state.explosions[i];
+      ex.life -= dt * 0.7;
+      ex.r += (ex.maxR - ex.r) * Math.min(1, dt * 5);
+      if (ex.life <= 0) state.explosions.splice(i, 1);
+    }
+    for (let i = state.particles.length - 1; i >= 0; i -= 1) {
+      const pt = state.particles[i];
+      pt.x += pt.vx * slowDt;
+      pt.y += pt.vy * slowDt;
+      pt.vx *= 0.96;
+      pt.vy *= 0.96;
+      pt.life -= dt * 0.55;
+      if (pt.life <= 0) state.particles.splice(i, 1);
+    }
+    for (let i = state.floats.length - 1; i >= 0; i -= 1) {
+      state.floats[i].y -= 14 * dt;
+      state.floats[i].life -= dt * 0.6;
+      if (state.floats[i].life <= 0) state.floats.splice(i, 1);
+    }
+    return;
+  }
   if (isOnlineGuest.value) {
     // Máy khách (điện thoại/PC Guest) chạy nội suy mượt 60fps ĐẦY ĐỦ: lính chạy, đạn bay, nổ, rung cục bộ, khói lửa!
     state.elapsed += dt;
@@ -5383,6 +5511,7 @@ function drawBarricade(ctx, b) {
 function clampCamera() {
   const z = Math.max(1, Math.min(4.0, zoomLevel.value));
   zoomLevel.value = Number(z.toFixed(2));
+  lastCameraMoveMs = performance.now();
   if (z <= 1.001) {
     camPanX = 0;
     camPanY = 0;
@@ -5566,6 +5695,200 @@ function ensureStaticSceneCache() {
   staticSceneKey = key;
 }
 
+function ensureZoomedStaticTile(z, tx, ty) {
+  if (!state || z <= 1.04) return null;
+  const zKey = `${staticSceneKey}|z:${z.toFixed(2)}|tx:${Math.round(tx / 4)}|ty:${Math.round(ty / 4)}`;
+  if (zoomedStaticTile.canvas && zoomedStaticTile.key === zKey) {
+    return zoomedStaticTile;
+  }
+  // Khi đang kéo pan / pinch liên tục, chờ dừng tay 90ms mới bake lại tile siêu nét để giữ mượt 60 FPS
+  const isInteracting = panPointerId !== null || activePointers.size >= 2 || minimapDragging;
+  const sinceMove = performance.now() - lastCameraMoveMs;
+  if (isInteracting || (sinceMove < 90 && zoomedStaticTile.canvas && zoomedStaticTile.baseKey === staticSceneKey)) {
+    return zoomedStaticTile.canvas && zoomedStaticTile.baseKey === staticSceneKey ? zoomedStaticTile : null;
+  }
+
+  if (!zoomedStaticTile.canvas || zoomedStaticTile.canvas.width !== bufW || zoomedStaticTile.canvas.height !== bufH) {
+    releaseCanvas(zoomedStaticTile.canvas);
+    const zc = document.createElement('canvas');
+    zc.width = bufW;
+    zc.height = bufH;
+    zoomedStaticTile.canvas = zc;
+  }
+  const zctx = zoomedStaticTile.canvas.getContext('2d', { alpha: false });
+  if (!zctx) return null;
+
+  // Vẽ lại lớp nền bản đồ + địa hình vector + biên giới lãnh thổ + quan đạo ở đúng độ phân giải pixelScale * z
+  zctx.setTransform(1, 0, 0, 1, 0, 0);
+  zctx.fillStyle = '#18130d';
+  zctx.fillRect(0, 0, bufW, bufH);
+  zctx.imageSmoothingEnabled = true;
+  zctx.imageSmoothingQuality = 'high';
+  zctx.setTransform(pixelScale * z, 0, 0, pixelScale * z, tx, ty);
+
+  if (cachedOfficialAtlasImg?.naturalWidth && atlasCropRect) {
+    const { sx, sy, sw, sh } = atlasCropRect;
+    zctx.drawImage(cachedOfficialAtlasImg, sx, sy, sw, sh, 0, 0, W, H);
+    zctx.fillStyle = 'rgba(14, 11, 7, 0.14)';
+    zctx.fillRect(0, 0, W, H);
+  } else if (bgCanvas) {
+    zctx.drawImage(bgCanvas, 0, 0, W, H);
+  }
+
+  drawTacticalTerrainOverlay(zctx, state.terrainFeatures, state.weather, 0, W, H, state.nodes, state.factionById);
+  drawLiveFactionTerritoryTint(zctx, state.nodes, state.factionById, W, H);
+  if (state.customRoads.length) {
+    for (let i = 0; i < state.customRoads.length; i += 1) {
+      const cr = state.customRoads[i];
+      const na = state.nodeByCode[cr.aCode];
+      const nb = state.nodeByCode[cr.bCode];
+      if (!na || !nb) continue;
+      zctx.strokeStyle = 'rgba(42, 28, 12, 0.78)';
+      zctx.lineWidth = 14;
+      zctx.setLineDash([]);
+      zctx.beginPath(); zctx.moveTo(na.x, na.y); zctx.lineTo(nb.x, nb.y); zctx.stroke();
+      zctx.strokeStyle = '#c4934d';
+      zctx.lineWidth = 8;
+      zctx.setLineDash([14, 5]);
+      zctx.beginPath(); zctx.moveTo(na.x, na.y); zctx.lineTo(nb.x, nb.y); zctx.stroke();
+    }
+    zctx.setLineDash([]);
+  }
+  drawCurvedRoadNetwork(zctx, {
+    edgeMeta: state.edgeMeta,
+    edgeWaypoints: state.edgeWaypoints,
+    edgeSeaFlags: state.edgeSeaFlags,
+    junctions: state.junctions,
+    nodeByCode: state.nodeByCode,
+    staticOnly: true,
+  });
+
+  zoomedStaticTile.key = zKey;
+  zoomedStaticTile.baseKey = staticSceneKey;
+  zoomedStaticTile.z = z;
+  zoomedStaticTile.tx = tx;
+  zoomedStaticTile.ty = ty;
+  return zoomedStaticTile;
+}
+
+function jumpCameraFromMinimap(e) {
+  const mc = minimapRef.value;
+  if (!mc) return;
+  const rect = mc.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+  if (zoomLevel.value <= 1.05) {
+    zoomLevel.value = 1.9;
+  }
+  camPanX = nx * W - W * 0.5;
+  camPanY = ny * H - H * 0.5;
+  clampCamera();
+  renderDirty = true;
+}
+
+function onMinimapPointerDown(e) {
+  minimapDragging = true;
+  e.currentTarget?.setPointerCapture?.(e.pointerId);
+  jumpCameraFromMinimap(e);
+}
+
+function onMinimapPointerMove(e) {
+  if (!minimapDragging) return;
+  jumpCameraFromMinimap(e);
+}
+
+function onMinimapPointerUp(e) {
+  if (!minimapDragging) return;
+  minimapDragging = false;
+  e.currentTarget?.releasePointerCapture?.(e.pointerId);
+  lastCameraMoveMs = performance.now() - 95; // bake nét ngay khi thả tay
+}
+
+function drawMinimap() {
+  if (!showMinimap.value || !state) return;
+  const mc = minimapRef.value;
+  if (!mc) return;
+  const nowMs = performance.now();
+  if (nowMs - lastMinimapDrawMs < 115) return; // Khóa ~8–9 FPS cho minimap -> siêu nhẹ CPU
+  lastMinimapDrawMs = nowMs;
+
+  const mctx = mc.getContext('2d');
+  if (!mctx) return;
+  const mw = mc.width;
+  const mh = mc.height;
+  const sx = mw / W;
+  const sy = mh / H;
+
+  mctx.clearRect(0, 0, mw, mh);
+  if (staticSceneCanvas) {
+    mctx.drawImage(staticSceneCanvas, 0, 0, mw, mh);
+  } else {
+    mctx.fillStyle = '#1b1610';
+    mctx.fillRect(0, 0, mw, mh);
+  }
+  // Làm tối rất nhẹ nền minimap để chấm thành, quân và cảnh báo chiến sự nổi bật ngay
+  mctx.fillStyle = 'rgba(10, 8, 5, 0.28)';
+  mctx.fillRect(0, 0, mw, mh);
+
+  // Vẽ các thành trì theo màu chủ sở hữu + cảnh báo đỏ nhấp nháy tại nơi đang bị công thành
+  const pulse = 0.5 + 0.5 * Math.sin((state.elapsed || 0) * 9);
+  for (let i = 0; i < state.nodes.length; i += 1) {
+    const n = state.nodes[i];
+    const nx = n.x * sx;
+    const ny = n.y * sy;
+    const isBandit = n.ownerId === CONQUEST_CONSTANTS.BANDIT_FACTION_ID;
+    const fac = !isBandit && n.ownerId ? state.factionById[n.ownerId] : null;
+    const col = isBandit ? '#d98c2b' : (fac?.color || '#9a8e7a');
+    const isMajor = n.tier === 'DO_THANH' || n.tier === 'TRONG_TRAN';
+    const dotR = isMajor ? 4.2 : 2.8;
+
+    if (n.burnTimer > 0 || n.siegeShake > 0.05 || n.flash > 0.12) {
+      mctx.strokeStyle = `rgba(255, 78, 42, ${0.55 + pulse * 0.45})`;
+      mctx.lineWidth = 2;
+      mctx.beginPath();
+      mctx.arc(nx, ny, dotR + 4 + pulse * 5, 0, Math.PI * 2);
+      mctx.stroke();
+    }
+    mctx.fillStyle = col;
+    mctx.beginPath();
+    mctx.arc(nx, ny, dotR, 0, Math.PI * 2);
+    mctx.fill();
+    if (isMajor) {
+      mctx.strokeStyle = '#fff3c4';
+      mctx.lineWidth = 1;
+      mctx.stroke();
+    }
+  }
+
+  // Vẽ các đạo quân đang hành quân trên bản đồ
+  for (let i = 0; i < state.convoys.length; i += 1) {
+    const c = state.convoys[i];
+    mctx.fillStyle = c.isSupplyWagon ? '#fde047' : (c.color || '#ffffff');
+    mctx.fillRect(c.x * sx - 1.5, c.y * sy - 1.5, 3, 3);
+  }
+
+  // Vòng sáng báo điểm giao tranh giữa đường (nổ pháo / đụng độ)
+  for (let i = 0; i < state.explosions.length; i += 1) {
+    const ex = state.explosions[i];
+    mctx.strokeStyle = 'rgba(255, 196, 66, 0.9)';
+    mctx.lineWidth = 1.6;
+    mctx.beginPath();
+    mctx.arc(ex.x * sx, ex.y * sy, 5 + pulse * 3, 0, Math.PI * 2);
+    mctx.stroke();
+  }
+
+  // Khung camera hiện tại khi đang phóng to
+  const z = Math.max(1, zoomLevel.value);
+  const viewW = (W / z) * sx;
+  const viewH = (H / z) * sy;
+  const vx = (W * 0.5 + camPanX - W / (2 * z)) * sx;
+  const vy = (H * 0.5 + camPanY - H / (2 * z)) * sy;
+  mctx.strokeStyle = z > 1.02 ? '#ffe585' : 'rgba(255, 229, 133, 0.45)';
+  mctx.lineWidth = z > 1.02 ? 1.8 : 1;
+  mctx.strokeRect(vx, vy, viewW, viewH);
+}
+
 function render() {
   const ctx = cachedCtx;
   if (!ctx || !state) return;
@@ -5574,17 +5897,36 @@ function render() {
   const tx = bufW / 2 - (W / 2 + camPanX) * pixelScale * z;
   const ty = bufH / 2 - (H / 2 + camPanY) * pixelScale * z;
 
-  // 1. Dán TOÀN BỘ LỚP NỀN TĨNH ĐÃ BAKE (Atlas + Địa hình + Màu thế lực + Quan Đạo nền) bằng ĐÚNG 1 LỆNH drawImage (<0.3ms!)
+  // 1. Dán LỚP NỀN TĨNH: zoom=1 dùng staticSceneCanvas (<0.3ms); zoom>1 dùng tile siêu nét ở đúng tỉ lệ pixelScale*z (KHÔNG bị bể/nhòe!)
   const baseLayer = staticSceneCanvas || bgCanvas;
-  ctx.imageSmoothingQuality = isMobileDevice.value ? 'low' : 'high';
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  if (z <= 1.001) {
+  if (z <= 1.04) {
     if (baseLayer) ctx.drawImage(baseLayer, 0, 0, bufW, bufH);
   } else {
     ctx.fillStyle = '#0c0a07';
     ctx.fillRect(0, 0, bufW, bufH);
-    ctx.setTransform(z, 0, 0, z, tx, ty);
-    if (baseLayer) ctx.drawImage(baseLayer, 0, 0, bufW, bufH);
+    const zTile = ensureZoomedStaticTile(z, tx, ty);
+    if (zTile?.canvas) {
+      if (Math.abs(zTile.z - z) < 0.005 && Math.abs(zTile.tx - tx) < 1 && Math.abs(zTile.ty - ty) < 1) {
+        ctx.drawImage(zTile.canvas, 0, 0, bufW, bufH);
+      } else {
+        // Khi đang kéo/zoom mượt: chiếu lại tile nét gần nhất theo ma trận tương đối rồi tự bake nét lại sau 90ms
+        const relScale = z / zTile.z;
+        const relTx = tx - zTile.tx * relScale;
+        const relTy = ty - zTile.ty * relScale;
+        if (baseLayer) {
+          ctx.setTransform(z, 0, 0, z, tx, ty);
+          ctx.drawImage(baseLayer, 0, 0, bufW, bufH);
+        }
+        ctx.setTransform(relScale, 0, 0, relScale, relTx, relTy);
+        ctx.drawImage(zTile.canvas, 0, 0, bufW, bufH);
+      }
+    } else if (baseLayer) {
+      ctx.setTransform(z, 0, 0, z, tx, ty);
+      ctx.drawImage(baseLayer, 0, 0, bufW, bufH);
+    }
   }
   ctx.setTransform(pixelScale * z, 0, 0, pixelScale * z, tx, ty);
 
@@ -6122,6 +6464,7 @@ function render() {
     ctx.fillText(fl.text, fl.x, fl.y);
   }
   ctx.globalAlpha = 1;
+  drawMinimap();
 }
 
 let isUnmounted = false;
@@ -6178,7 +6521,7 @@ function loop(ts) {
       console.error('[BATTLE RENDER]', err);
     }
   }
-  if (matchEnded.value) {
+  if (matchEnded.value && !endOverlay.value) {
     if (renderDirty) {
       render();
       renderDirty = false;
@@ -7054,11 +7397,9 @@ onMounted(() => {
         }
         syncHud();
       } else if (type === 'MP_MATCH_END' && payload?.result) {
-        matchEnded.value = true;
-        clearActiveMatchState();
-        incomingDrawOffer.value = null;
-        outgoingDrawPending.value = false;
-        emit('match-end', payload.result);
+        if (!matchEnded.value) {
+          triggerMatchEndCinematic(payload.result, { broadcastHost: false, recordLocal: true });
+        }
       }
     });
   }
@@ -7089,6 +7430,10 @@ onBeforeUnmount(() => {
   // Lưu ngay snapshot mới nhất lên server (cả WS lẫn keepalive HTTP + sessionStorage) để vào lại y nguyên!
   flushSnapshotBeforeUnload();
   clearTimeout(resizeDprTimer);
+  if (endTransitionTimer) { clearTimeout(endTransitionTimer); endTransitionTimer = null; }
+  if (endDeferredRecordTimer) { clearTimeout(endDeferredRecordTimer); endDeferredRecordTimer = null; }
+  releaseCanvas(zoomedStaticTile.canvas);
+  zoomedStaticTile = { canvas: null, key: '', baseKey: '', z: 1, tx: 0, ty: 0 };
   if (unsubAudioState) { unsubAudioState(); unsubAudioState = null; }
   if (unsubMpConnect) { unsubMpConnect(); unsubMpConnect = null; }
   if (unsubMp) { unsubMp(); unsubMp = null; }
@@ -7281,6 +7626,7 @@ onBeforeUnmount(() => {
           <button class="ctrl-btn zoom-btn" tabindex="-1" @click="zoomLevel > 1.01 ? resetZoom() : zoomBy(0.5)">{{ Math.round(zoomLevel * 100) }}%</button>
           <button class="ctrl-btn z-step" tabindex="-1" :disabled="zoomLevel >= 3.99" @click="zoomBy(0.3)">+</button>
         </div>
+        <button class="ctrl-btn" :class="{ gold: showMinimap }" tabindex="-1" :title="t('cb.u.minimapTip')" @click="showMinimap = !showMinimap">🗺️</button>
         <button class="ctrl-btn gold" tabindex="-1" :title="t('cb.u.fsTip')" @click="toggleFullscreen"><component :is="(isBrowserFullscreen || isPseudoFullscreen) ? Minimize2 : Maximize2" :size="13" /></button>
         <button class="ctrl-btn" tabindex="-1" :title="muted ? t('cb.u.unmute') : t('cb.u.mute')" @click="toggleMute"><component :is="muted ? VolumeX : Volume2" :size="13" /></button>
         <button v-if="!isObserver && !matchEnded" class="ctrl-btn" tabindex="-1" :disabled="outgoingDrawPending" :title="t('battle.drawTip')" @click="declareCeasefireDraw">🤝 {{ t('battle.drawBtn') }}</button>
@@ -7464,7 +7810,55 @@ onBeforeUnmount(() => {
         <button type="button" class="spb-cancel" @pointerdown.stop.prevent="cancelSupplyTargetMode" @click.stop.prevent>{{ t('cb.u.supplyPickCancel') }}</button>
       </div>
 
-      <div v-if="bannerText" class="stage-banner">{{ bannerText }}</div>
+      <div v-if="bannerText && !endOverlay" class="stage-banner">{{ bannerText }}</div>
+
+      <!-- MINIMAP CHIẾN SỰ (ẨN/HIỆN LINH HOẠT, BẤM ĐỂ NHẢY CAMERA KHI PHÓNG TO!) -->
+      <aside v-if="showMinimap && !endOverlay" class="battle-minimap" @pointerdown.stop @touchstart.stop>
+        <header class="mm-bar">
+          <span>🗺️ {{ t('cb.u.minimapTitle') }}</span>
+          <button type="button" class="mm-hide-btn" :title="t('cb.u.minimapHide')" @click="showMinimap = false">✕</button>
+        </header>
+        <canvas
+          ref="minimapRef"
+          width="240"
+          height="135"
+          class="mm-canvas"
+          @pointerdown.stop.prevent="onMinimapPointerDown"
+          @pointermove.stop.prevent="onMinimapPointerMove"
+          @pointerup.stop="onMinimapPointerUp"
+          @pointercancel.stop="onMinimapPointerUp"
+        />
+      </aside>
+      <button
+        v-else-if="!showMinimap && !endOverlay && zoomLevel > 1.05"
+        type="button"
+        class="mm-restore-pill"
+        @pointerdown.stop
+        @click="showMinimap = true"
+      >
+        🗺️ {{ t('cb.u.minimapShow') }}
+      </button>
+
+      <!-- HIỆU ỨNG KẾT THÚC TRẬN MƯỢT MÀ (CHIẾN THẮNG / THẤT BẠI / ĐÌNH CHIẾN) -->
+      <transition name="end-cinematic">
+        <div
+          v-if="endOverlay"
+          class="match-end-overlay"
+          :class="endOverlay.type.toLowerCase()"
+          @pointerdown.stop
+        >
+          <div class="meo-backdrop" />
+          <div class="meo-card" :style="{ '--wc': endOverlay.winnerColor }">
+            <div class="meo-burst" />
+            <div class="meo-seal">{{ endOverlay.stamp }}</div>
+            <h2 class="meo-title">{{ endOverlay.title }}</h2>
+            <p class="meo-sub">{{ endOverlay.subtitle }}</p>
+            <button type="button" class="meo-btn" @click="proceedFromEndOverlay">
+              {{ t('cb.end.viewSummary') }} →
+            </button>
+          </div>
+        </div>
+      </transition>
 
       <!-- THẺ SOI THÀNH & ĐỊA HÌNH · LƯƠNG THỰC · TƯỚNG (CHỈ HIỆN KHI ẤN 3 LẦN LIÊN TIẾP VÀO THÀNH, CÓ NÚT ✕ TẮT!) -->
       <aside v-if="hud.inspectedNode" class="node-intel-card" :style="{ '--nc': hud.inspectedNode.ownerColor }" @pointerdown.stop>
@@ -8119,4 +8513,195 @@ kbd{display:inline-block;padding:1px 6px;margin:0 1px;border:1px solid #7d6842;b
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.35; transform: scale(0.75); }
 }
+
+/* === MINIMAP CHIẾN SỰ === */
+.battle-minimap {
+  position: absolute;
+  right: max(10px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 36;
+  width: 224px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(218, 178, 102, 0.72);
+  background: rgba(16, 12, 8, 0.9);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  user-select: none;
+}
+.conquest-fullscreen.mobile-compact .battle-minimap {
+  width: 158px;
+  bottom: calc(50px + env(safe-area-inset-bottom));
+}
+.mm-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 8px;
+  background: rgba(34, 24, 14, 0.92);
+  border-bottom: 1px solid rgba(218, 178, 102, 0.35);
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #f4dfae;
+}
+.mm-hide-btn {
+  border: none;
+  background: transparent;
+  color: #d7c39a;
+  cursor: pointer;
+  font-size: 0.72rem;
+  padding: 0 3px;
+}
+.mm-hide-btn:hover { color: #fff; }
+.mm-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  cursor: crosshair;
+  touch-action: none;
+}
+.mm-restore-pill {
+  position: absolute;
+  right: max(10px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 36;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(234, 179, 8, 0.7);
+  background: rgba(20, 14, 9, 0.88);
+  color: #fde68a;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+.conquest-fullscreen.mobile-compact .mm-restore-pill {
+  bottom: calc(50px + env(safe-area-inset-bottom));
+}
+
+/* === HIỆU ỨNG KẾT THÚC TRẬN (VICTORY / DEFEAT CINEMATIC) === */
+.match-end-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 95;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+.meo-backdrop {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at center, rgba(16, 11, 6, 0.35), rgba(8, 5, 3, 0.82));
+  animation: meo-fade 0.45s ease-out both;
+}
+.match-end-overlay.victory .meo-backdrop {
+  background: radial-gradient(circle at center, rgba(120, 74, 14, 0.28), rgba(10, 7, 4, 0.8));
+}
+.match-end-overlay.defeat .meo-backdrop {
+  background: radial-gradient(circle at center, rgba(110, 16, 16, 0.34), rgba(10, 4, 4, 0.86));
+}
+.meo-card {
+  position: relative;
+  z-index: 2;
+  min-width: min(460px, 90vw);
+  padding: 30px 36px 26px;
+  border-radius: 16px;
+  border: 2px solid rgba(235, 194, 108, 0.78);
+  background: linear-gradient(165deg, rgba(44, 30, 16, 0.94), rgba(18, 12, 8, 0.96));
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.82), inset 0 0 28px rgba(245, 198, 92, 0.16);
+  text-align: center;
+  overflow: hidden;
+  animation: meo-pop 0.52s cubic-bezier(0.2, 0.9, 0.25, 1.05) both;
+}
+.match-end-overlay.defeat .meo-card {
+  border-color: rgba(235, 86, 72, 0.72);
+  background: linear-gradient(165deg, rgba(48, 16, 14, 0.95), rgba(16, 8, 8, 0.97));
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85), inset 0 0 28px rgba(220, 58, 48, 0.18);
+}
+.meo-burst {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: 260px;
+  height: 260px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 224, 118, 0.28), transparent 68%);
+  pointer-events: none;
+  animation: meo-pulse 2.2s ease-in-out infinite;
+}
+.match-end-overlay.defeat .meo-burst {
+  background: radial-gradient(circle, rgba(239, 68, 68, 0.24), transparent 68%);
+}
+.meo-seal {
+  display: inline-block;
+  padding: 4px 14px;
+  margin-bottom: 10px;
+  border: 1.5px solid #e6be68;
+  border-radius: 4px;
+  font-family: 'Noto Serif', 'Times New Roman', Georgia, serif;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  color: #fde68a;
+  background: rgba(145, 34, 24, 0.78);
+  animation: meo-stamp 0.4s 0.15s cubic-bezier(0.2, 1.2, 0.3, 1) both;
+}
+.match-end-overlay.defeat .meo-seal {
+  border-color: #f87171;
+  color: #fecaca;
+  background: rgba(90, 18, 18, 0.85);
+}
+.meo-title {
+  margin: 0;
+  font-family: 'Noto Serif', 'Times New Roman', Georgia, serif;
+  font-size: clamp(2rem, 5vw, 3.1rem);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #fff2c2;
+  text-shadow: 0 4px 18px rgba(245, 180, 48, 0.55), 0 2px 4px rgba(0, 0, 0, 0.9);
+}
+.match-end-overlay.defeat .meo-title {
+  color: #fca5a5;
+  text-shadow: 0 4px 18px rgba(220, 38, 38, 0.5), 0 2px 4px rgba(0, 0, 0, 0.9);
+}
+.meo-sub {
+  margin: 10px 0 20px;
+  font-size: 0.98rem;
+  color: #e9dcc0;
+  font-weight: 700;
+}
+.meo-btn {
+  padding: 10px 24px;
+  border-radius: 10px;
+  border: 1.5px solid #f2cc72;
+  background: linear-gradient(135deg, #c28524, #9b5b14);
+  color: #fff8e4;
+  font-weight: 800;
+  font-size: 0.92rem;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+.match-end-overlay.defeat .meo-btn {
+  border-color: #f87171;
+  background: linear-gradient(135deg, #991b1b, #6b1414);
+}
+.meo-btn:hover { filter: brightness(1.12); }
+
+@keyframes meo-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes meo-pop {
+  from { opacity: 0; transform: scale(0.84) translateY(16px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes meo-stamp {
+  from { opacity: 0; transform: scale(1.7); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes meo-pulse {
+  0%, 100% { transform: translate(-50%, -50%) scale(0.95); opacity: 0.7; }
+  50% { transform: translate(-50%, -50%) scale(1.18); opacity: 1; }
+}
+.end-cinematic-enter-active { transition: opacity 0.35s ease; }
+.end-cinematic-leave-active { transition: opacity 0.25s ease; }
+.end-cinematic-enter-from, .end-cinematic-leave-to { opacity: 0; }
 </style>

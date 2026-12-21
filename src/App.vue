@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, ref, watch } from 'vue';
-import { ArrowLeft, Flag, LogOut, Play, Users } from '@lucide/vue';
+import { ArrowLeft, Bell, Flag, LogOut, Play, Users } from '@lucide/vue';
 import api from './api/axios.js';
 import { clearActiveMatchState, loadActiveMatchState } from './utils/activeMatchStorage.js';
 import { t } from './i18n/index.js';
@@ -66,7 +66,11 @@ async function checkActiveMatch() {
 function handleResumeMatch() {
   const sess = pendingResume.value;
   if (!sess) return;
-  if (sess.room) mp.currentRoom = sess.room;
+  if (sess.room) {
+    mp.currentRoom = sess.room;
+    mp.connect();
+    mp.subscribeRoom(sess.room.id);
+  }
   if (sess.matched) mp.lastMatched = sess.matched;
   activeRoom.value = sess.room || null;
   activeCampaignStage.value = sess.campaignStage || null;
@@ -241,8 +245,29 @@ onMounted(() => {
         :campaign-stage="activeCampaignStage"
         :resume-session="resumeSession"
         @open-lobby="handleOpenLobby"
+        @enter-room-game="handleEnterRoomGame"
       />
     </template>
+
+    <!-- TOAST LỜI MỜI CHƠI GAME TOÀN CỤC (NHẬN ĐƯỢC KỂ CẢ KHI Ở SẢNH CHÍNH HAY ĐẤU TỰ DO) -->
+    <div v-if="mp.incomingInvites.length" class="global-invite-stack">
+      <article v-for="inv in mp.incomingInvites" :key="inv.inviteId" class="global-invite-toast">
+        <div class="git-ico"><Bell :size="18" /></div>
+        <div class="git-body">
+          <span class="git-eyebrow">{{ t('ranked.inviteEyebrow') }}</span>
+          <b>{{ inv.fromUser?.rankIcon }} {{ inv.fromUser?.displayName }}</b>
+          <small v-if="inv.roomName">{{ t('ranked.invitedTo', { name: inv.roomName, code: inv.roomCode }) }}</small>
+        </div>
+        <div class="git-actions">
+          <button type="button" class="button button-primary" @click="mp.acceptInvite(inv.inviteId)">
+            {{ t('ranked.accept') }}
+          </button>
+          <button type="button" class="button button-ghost" @click="mp.declineInvite(inv.inviteId)">
+            {{ t('ranked.decline') }}
+          </button>
+        </div>
+      </article>
+    </div>
   </main>
 </template>
 
@@ -347,6 +372,77 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.global-invite-stack {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 320;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: min(390px, 92vw);
+}
+
+.global-invite-toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(250, 204, 21, 0.7);
+  background: linear-gradient(145deg, rgba(44, 28, 14, 0.96), rgba(18, 12, 8, 0.98));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+  color: #f8eed8;
+}
+
+.git-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(250, 204, 21, 0.16);
+  color: #fde047;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.git-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.git-eyebrow {
+  display: block;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #facc15;
+}
+
+.git-body b {
+  display: block;
+  font-size: 13px;
+  color: #fff6dc;
+}
+
+.git-body small {
+  display: block;
+  font-size: 11px;
+  color: #d6c4a4;
+}
+
+.git-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.git-actions .button {
+  padding: 5px 10px;
+  font-size: 12px;
 }
 
 .rb-resume-btn {

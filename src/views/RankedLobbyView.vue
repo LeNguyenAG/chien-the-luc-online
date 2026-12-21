@@ -77,12 +77,15 @@ const isRoomHost = computed(() => mp.currentRoom?.hostUserId === auth.user?.id);
 
 const queueHint = computed(() => {
   if (!isSearchingMatch.value) {
+    if (mp.currentRoom && mp.currentRoom.playerCount >= 2) {
+      return t('ranked.hintPartyReady', { cur: mp.currentRoom.playerCount, target: Math.max(4, teamSize.value) });
+    }
     return matchMode.value === 'solo'
       ? t('ranked.hintSolo')
       : t('ranked.hintTeam', { n: teamSize.value });
   }
-  if (waitSeconds.value < 5) return t('ranked.hintWait1');
-  if (waitSeconds.value < 9) return t('ranked.hintWait2');
+  if (waitSeconds.value < 6) return t('ranked.hintWait1');
+  if (waitSeconds.value < 13) return t('ranked.hintWait2');
   return t('ranked.hintWait3');
 });
 
@@ -149,29 +152,51 @@ function toggleFindMatch() {
     mp.leaveMatchmaking();
     return;
   }
+  const hasPartyRoom = Boolean(mp.currentRoom?.id && mp.currentRoom.status === 'WAITING');
+  if (hasPartyRoom && !isRoomHost.value) {
+    localError.value = t('ranked.onlyHostQueue');
+    return;
+  }
   waitSeconds.value = 0;
-  mp.joinMatchmaking(matchMode.value, matchMode.value === 'solo' ? 2 : teamSize.value);
+  if (hasPartyRoom) {
+    const pCount = mp.currentRoom.playerCount || 1;
+    let target = matchMode.value === 'solo' ? 2 : teamSize.value;
+    if (pCount >= 2 && target <= pCount) {
+      target = Math.min(6, Math.max(4, pCount + 1));
+      matchMode.value = 'team';
+      teamSize.value = target;
+    }
+    const qMode = pCount >= 2 || target > 2 ? 'team' : 'solo';
+    mp.joinMatchmaking(qMode, target, mp.currentRoom.id);
+    return;
+  }
+  mp.joinMatchmaking(matchMode.value, matchMode.value === 'solo' ? 2 : teamSize.value, null);
 }
 
 async function inviteFriendToPlay(friend) {
   localError.value = '';
   try {
-    // Nếu chưa ở trong phòng nào -> tạo nhanh 1 phòng PK công khai rồi mời ngay
+    // Nếu chưa ở trong phòng nào -> tạo phòng tổ đội/PK rồi mời bạn bè ngay
     let roomId = mp.currentRoom?.id || null;
     if (!roomId) {
+      const cap = matchMode.value === 'solo' ? 4 : Math.max(2, teamSize.value);
+      if (matchMode.value === 'solo') {
+        matchMode.value = 'team';
+        teamSize.value = 4;
+      }
       const created = await mp.createRoom({
         name: t('ranked.defaultMatchRoomName', { name: auth.user?.displayName || t('app.defaultGovernor') }),
         isPrivate: false,
-        maxPlayers: matchMode.value === 'solo' ? 2 : teamSize.value,
+        maxPlayers: cap,
       });
       roomId = created?.id || null;
     }
     mp.sendFriendInvite({
       targetUserId: friend.userId,
-      kind: 'pk',
+      kind: 'party',
       roomId,
-      mode: matchMode.value,
-      teamSize: matchMode.value === 'solo' ? 2 : teamSize.value,
+      mode: 'team',
+      teamSize: Math.max(4, teamSize.value),
     });
   } catch (err) {
     localError.value = apiError(err, t('ranked.errCreateInvite'));
@@ -392,9 +417,18 @@ onBeforeUnmount(() => {
                 v-if="isRoomHost"
                 type="button"
                 class="button button-primary"
+                @click="toggleFindMatch"
+              >
+                <Swords :size="15" /> {{ isSearchingMatch ? t('ranked.cancelFind') : t('ranked.queuePartyBtn') }}
+              </button>
+              <button
+                v-if="isRoomHost"
+                type="button"
+                class="button button-secondary"
+                :disabled="isSearchingMatch"
                 @click="mp.startRoom()"
               >
-                <Play :size="15" /> {{ t('ranked.startNow') }}
+                <Play :size="15" /> {{ t('ranked.startPkBtn') }}
               </button>
               <button type="button" class="button button-ghost" @click="mp.leaveRoom()">{{ t('ranked.leave') }}</button>
             </div>
@@ -549,26 +583,6 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </aside>
-    </div>
-
-    <!-- TOAST / POPUP REALTIME KHI CÓ LỜI MỜI CHƠI GAME TỚI -->
-    <div v-if="mp.incomingInvites.length" class="invite-toast-stack">
-      <article v-for="inv in mp.incomingInvites" :key="inv.inviteId" class="invite-toast">
-        <div class="it-icon"><Bell :size="18" /></div>
-        <div class="it-body">
-          <span class="it-eyebrow">{{ t('ranked.inviteEyebrow') }}</span>
-          <b>{{ inv.fromUser?.rankIcon }} {{ inv.fromUser?.displayName }} ({{ inv.fromUser?.rankTier ? getRankTier(inv.fromUser.rankTier).name : inv.fromUser?.rankName }})</b>
-          <small v-if="inv.roomName">{{ t('ranked.invitedTo', { name: inv.roomName, code: inv.roomCode }) }}</small>
-        </div>
-        <div class="it-actions">
-          <button type="button" class="button button-primary xs" @click="mp.acceptInvite(inv.inviteId)">
-            {{ t('ranked.accept') }}
-          </button>
-          <button type="button" class="button button-ghost xs" @click="mp.declineInvite(inv.inviteId)">
-            {{ t('ranked.decline') }}
-          </button>
-        </div>
-      </article>
     </div>
 
     <!-- MODAL TẠO PHÒNG PK RIÊNG -->

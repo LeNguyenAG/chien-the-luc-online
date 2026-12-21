@@ -11,6 +11,7 @@ import {
   pickNextSlot,
 } from '../services/room.service.js';
 import {
+  attachLiveSnapshotGetter,
   attachMatchmakingIO,
   finalizeRankedMatch,
   getActiveMatchForUser,
@@ -55,6 +56,7 @@ async function notifyFriendsPresence(io, userId, isOnline) {
 
 export function setupSocket(io) {
   attachMatchmakingIO(io);
+  attachLiveSnapshotGetter((rid) => roomSnapshots.get(rid) || null);
 
   io.use(async (socket, next) => {
     try {
@@ -99,7 +101,12 @@ export function setupSocket(io) {
     socket.on('disconnect', () => {
       const discUid = socket.user?.id || uid;
       if (!discUid) return;
-      leaveQueue(discUid);
+      const leftRes = leaveQueue(discUid);
+      if (leftRes?.left) {
+        for (const mUid of leftRes.memberUserIds || []) {
+          io.to(`user:${mUid}`).emit('mm:left', { ok: true, reason: 'member_disconnected' });
+        }
+      }
       const remaining = io.sockets.adapter.rooms.get(userChannel);
       if (!remaining || remaining.size === 0) {
         pool.query('UPDATE users SET is_online = 0, last_seen = NOW(3) WHERE id = ?', [discUid]).catch(() => {});
@@ -134,13 +141,42 @@ export function setupSocket(io) {
     });
 
     // ========================================================================
-    // 1. HÀNG ĐỢI GHÉP TRẬN RANK (MATCHMAKING)
+    // 1. HÀNG ĐỢI GHÉP TRẬN RANK (MATCHMAKING — HỖ TRỢ CẢ ĐƠN & TỔ ĐỘI BẠN BÈ)
     // ========================================================================
-    socket.on('mm:join', async ({ mode = 'solo', teamSize = 2 } = {}) => {
+    socket.on('mm:join', async ({ mode = 'solo', teamSize = 2, roomId = null } = {}) => {
       try {
-        const info = await joinQueue({ user: socket.user, socketId: socket.id, mode, teamSize });
-        socket.emit('mm:queued', info);
-        // Thử ghép ngay lập tức nếu đã có người thật đang chờ
+        let partyUsers = null;
+        let sourceRoomId = null;
+        if (roomId) {
+          const room = await getRoomById(roomId);
+          if (room && room.status === 'WAITING') {
+            if (room.hostUserId !== socket.user.id) {
+              socket.emit('mm:error', { message: 'Chỉ chủ phòng mới có thể bắt đầu ghép trận cho tổ đội.' });
+              return;
+            }
+            const realPlayers = (room.players || []).filter((p) => !p.isBot);
+            if (realPlayers.length > 0) {
+              partyUsers = realPlayers.map((p) => ({
+                id: p.userId,
+                username: p.username,
+                displayName: p.displayName,
+              }));
+              sourceRoomId = room.id;
+            }
+          }
+        }
+        const info = await joinQueue({
+          user: socket.user,
+          socketId: socket.id,
+          mode,
+          teamSize,
+          partyUsers,
+          sourceRoomId,
+        });
+        for (const mUid of info.memberUserIds || [socket.user.id]) {
+          io.to(`user:${mUid}`).emit('mm:queued', info);
+        }
+        // Thử ghép ngay lập tức nếu đã có người thật / tổ đội khác đang chờ
         await runMatchmakingTick();
       } catch (err) {
         console.error('[SOCKET mm:join]', err);
@@ -149,8 +185,10 @@ export function setupSocket(io) {
     });
 
     socket.on('mm:leave', () => {
-      leaveQueue(socket.user.id);
-      socket.emit('mm:left', { ok: true });
+      const res = leaveQueue(socket.user.id);
+      for (const mUid of res?.memberUserIds?.length ? res.memberUserIds : [socket.user.id]) {
+        io.to(`user:${mUid}`).emit('mm:left', { ok: true });
+      }
     });
 
     socket.on('mm:status', () => {
@@ -466,7 +504,7 @@ export function setupSocket(io) {
       saveActiveMatchSnapshot(socket.user.id, { matchId, roomId, snapshot, meta });
     });
 
-    socket.on('room:start', async ({ roomId } = {}) => {
+    socket.on('room:start', async ({ roomId, preserveSelections = false, factionRegions: reqRegions = null, factionCount: reqCount = null, slotTeams: reqTeams = null } = {}) => {
       if (!roomId) return;
       try {
         const raw = await getRoomRawById(roomId);
@@ -475,11 +513,41 @@ export function setupSocket(io) {
         await pool.query("UPDATE rooms SET status = 'PLAYING' WHERE id = ?", [roomId]);
         const room = await getRoomById(roomId);
         if (room) {
-          const playerCnt = Math.min(6, Math.max(2, Number(room.players?.length || room.maxPlayers || 2)));
+          const isRankedRoom = String(room.code || '').startsWith('RK');
+          const playerCnt = Math.min(6, Math.max(2, Number(reqCount || room.players?.length || room.maxPlayers || 2)));
           const humanIds = (room.players || []).map((p) => p.userId);
-          const { regionId, factionRegions } = pickRandomMatchTheater(playerCnt, humanIds);
+          let regionId;
+          let factionRegions;
+          if (!isRankedRoom && (preserveSelections || (Array.isArray(reqRegions) && reqRegions.length >= 2) || (room.players || []).some((p) => p.regionCode))) {
+            // Đấu Tự Do / Phòng Bạn Bè: GIỮ NGUYÊN vùng khởi đầu từng người chơi & chủ phòng đã chọn!
+            const picked = [];
+            const playersList = room.players || [];
+            for (let i = 0; i < playerCnt; i += 1) {
+              const pCode = playersList[i]?.regionCode;
+              const reqCode = Array.isArray(reqRegions) ? reqRegions[i] : null;
+              const chosen = (preserveSelections && reqCode) ? reqCode : (pCode || reqCode);
+              if (chosen && !picked.includes(chosen)) {
+                picked.push(chosen);
+              }
+            }
+            const fallbackTheater = pickRandomMatchTheater(playerCnt, humanIds);
+            for (const fc of fallbackTheater.factionRegions) {
+              if (picked.length >= playerCnt) break;
+              if (!picked.includes(fc)) picked.push(fc);
+            }
+            factionRegions = picked.slice(0, playerCnt);
+            regionId = factionRegions[0] || fallbackTheater.regionId;
+          } else {
+            const theater = pickRandomMatchTheater(playerCnt, humanIds);
+            regionId = theater.regionId;
+            factionRegions = theater.factionRegions;
+          }
           room.regionId = regionId;
           room.factionRegions = factionRegions;
+          room.factionCount = playerCnt;
+          if (Array.isArray(reqTeams) && reqTeams.length >= 2) {
+            room.slotTeams = reqTeams.slice(0, 6);
+          }
           for (let i = 0; i < (room.players || []).length; i += 1) {
             const p = room.players[i];
             const assignedCode = factionRegions[i] || factionRegions[0];
@@ -495,8 +563,8 @@ export function setupSocket(io) {
             matchKey: `mm-${roomId}`,
             mode: 'multiplayer',
             title: room.name,
-            isRanked: String(room.code || '').startsWith('RK'),
-            teamSize: room.maxPlayers || room.playerCount || 2,
+            isRanked: isRankedRoom,
+            teamSize: playerCnt,
             room,
             humanUserIds: humanIds,
           });
@@ -534,7 +602,7 @@ export function setupSocket(io) {
           return;
         }
         const prevSaveTs = prev?.saveTs || 0;
-        const shouldSave = !prev || now - prevSaveTs >= 12000;
+        const shouldSave = !prev || now - prevSaveTs >= 5000;
         roomSnapshots.set(roomId, {
           kind: 'CONQUEST',
           data: payload.snapshot,

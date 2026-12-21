@@ -230,9 +230,9 @@ const state = reactive({
     state.incomingInvites = [];
   },
 
-  joinMatchmaking(mode = 'solo', teamSize = 2) {
+  joinMatchmaking(mode = 'solo', teamSize = 2, roomId = null) {
     if (!socket) state.connect();
-    socket?.emit('mm:join', { mode, teamSize });
+    socket?.emit('mm:join', { mode, teamSize, roomId: roomId || null });
   },
 
   leaveMatchmaking() {
@@ -330,9 +330,9 @@ const state = reactive({
     socket.emit('room:chat', { roomId: state.currentRoom.id, text });
   },
 
-  startRoom() {
+  startRoom(opts = {}) {
     if (!state.currentRoom?.id || !socket) return;
-    socket.emit('room:start', { roomId: state.currentRoom.id });
+    socket.emit('room:start', { roomId: state.currentRoom.id, ...opts });
   },
 
   onRoomStarted(fn) {

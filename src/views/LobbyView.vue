@@ -50,7 +50,15 @@ const REGION_OPTIONS = [
   { code: 'U_CHAU', get label() { return t('data.map.prov.U_CHAU.name'); } },
   { code: 'TINH_CHAU', get label() { return t('data.map.prov.TINH_CHAU.name'); } },
   { code: 'GIAO_CHAU', get label() { return t('data.map.prov.GIAO_CHAU.name'); } },
-  { code: 'UNG_CHAU', get label() { return t('data.map.prov.UNG_CHAU.name'); } },
+  { code: 'TAY_VUC', get label() { return t('data.map.outer.TAY_VUC.name'); } },
+  { code: 'KHUONG', get label() { return t('data.map.outer.KHUONG.name'); } },
+  { code: 'NAM_MAN', get label() { return t('data.map.outer.NAM_MAN.name'); } },
+  { code: 'LAM_AP', get label() { return t('data.map.outer.LAM_AP.name'); } },
+  { code: 'SON_VIET', get label() { return t('data.map.outer.SON_VIET.name'); } },
+  { code: 'HUNG_NO', get label() { return t('data.map.outer.HUNG_NO.name'); } },
+  { code: 'TIEN_TI', get label() { return t('data.map.outer.TIEN_TI.name'); } },
+  { code: 'O_HOAN', get label() { return t('data.map.outer.O_HOAN.name'); } },
+  { code: 'CAO_CAU_LY', get label() { return t('data.map.outer.CAO_CAU_LY.name'); } },
 ];
 
 const emit = defineEmits(['enter-game', 'enter-room-game', 'start-campaign', 'logout']);
