@@ -126,6 +126,7 @@ import {
   drawAmbushPlacementTargets,
   drawAmbushSquad,
   drawAncientCannon,
+  drawAnimatedWaterRipples,
   drawCurvedRoadNetwork,
   drawDynamicNodeOverlays,
   drawDynamicRoadOverlays,
@@ -551,8 +552,12 @@ function initGame() {
   // Xóa sạch toàn bộ cache nền tĩnh & sprite trước khi dựng bản đồ mới (tránh dính nền của trận trước!)
   releaseCanvas(staticSceneCanvas);
   releaseCanvas(bgCanvas);
+  releaseCanvas(zoomedStaticTile.canvas);
   staticSceneCanvas = null;
   bgCanvas = null;
+  zoomedStaticTile = { canvas: null, key: '', baseKey: '', z: 1, tx: 0, ty: 0 };
+  atlasCropUV = null;
+  atlasCropRect = null;
   staticSceneKey = '';
   staticSceneBaseKey = '';
   previewPathCache.clear();
@@ -768,60 +773,108 @@ function initGame() {
 }
 
 let cachedOfficialAtlasImg = null;
+const ATLAS_TILE_SPECS = [
+  { key: 'nw', col: 0, row: 0, url: '/assets/atlas-tiles/atlas_nw.jpg' },
+  { key: 'ne', col: 1, row: 0, url: '/assets/atlas-tiles/atlas_ne.jpg' },
+  { key: 'sw', col: 0, row: 1, url: '/assets/atlas-tiles/atlas_sw.jpg' },
+  { key: 'se', col: 1, row: 1, url: '/assets/atlas-tiles/atlas_se.jpg' },
+];
+const cachedAtlasTiles = {}; // key -> HTMLImageElement
+let atlasCropUV = null; // { u0, v0, u1, v1 }
+
+function drawTiledAtlasOntoCtx(ctx, uv, destX, destY, destW, destH) {
+  if (!uv) return false;
+  const { u0, v0, u1, v1 } = uv;
+  const spanU = Math.max(0.001, u1 - u0);
+  const spanV = Math.max(0.001, v1 - v0);
+  let drewAnyTile = false;
+  let allNeededReady = true;
+
+  for (let i = 0; i < ATLAS_TILE_SPECS.length; i += 1) {
+    const spec = ATLAS_TILE_SPECS[i];
+    const tu0 = spec.col * 0.5;
+    const tv0 = spec.row * 0.5;
+    const iu0 = Math.max(u0, tu0);
+    const iv0 = Math.max(v0, tv0);
+    const iu1 = Math.min(u1, tu0 + 0.5);
+    const iv1 = Math.min(v1, tv0 + 0.5);
+    if (iu1 <= iu0 || iv1 <= iv0) continue;
+
+    const tileImg = cachedAtlasTiles[spec.key];
+    if (!tileImg?.complete || !tileImg.naturalWidth) {
+      allNeededReady = false;
+      continue;
+    }
+    const tsx = ((iu0 - tu0) / 0.5) * tileImg.naturalWidth;
+    const tsy = ((iv0 - tv0) / 0.5) * tileImg.naturalHeight;
+    const tsw = ((iu1 - iu0) / 0.5) * tileImg.naturalWidth;
+    const tsh = ((iv1 - iv0) / 0.5) * tileImg.naturalHeight;
+    const tdx = destX + ((iu0 - u0) / spanU) * destW;
+    const tdy = destY + ((iv0 - v0) / spanV) * destH;
+    const tdw = ((iu1 - iu0) / spanU) * destW;
+    const tdh = ((iv1 - iv0) / spanV) * destH;
+    ctx.drawImage(tileImg, tsx, tsy, tsw, tsh, tdx, tdy, tdw, tdh);
+    drewAnyTile = true;
+  }
+  return drewAnyTile && allNeededReady;
+}
+
 function paintOfficialAtlasOntoBg(geoProjection, terrainFeatures) {
   if (!bgCanvas || !geoProjection?.unproject) return;
-  const drawAtlas = (img) => {
-    if (!bgCanvas || !img?.naturalWidth || !img?.naturalHeight) return;
+  const tl = geoProjection.unproject(0, 0);
+  const br = geoProjection.unproject(W, H);
+  let u0 = (tl.geoX - ATLAS_MAP_BOUNDS.minX) / ATLAS_MAP_BOUNDS.width;
+  let v0 = (tl.svgY - ATLAS_MAP_BOUNDS.minY) / ATLAS_MAP_BOUNDS.height;
+  let u1 = (br.geoX - ATLAS_MAP_BOUNDS.minX) / ATLAS_MAP_BOUNDS.width;
+  let v1 = (br.svgY - ATLAS_MAP_BOUNDS.minY) / ATLAS_MAP_BOUNDS.height;
+
+  const isInlandOnly = !terrainFeatures?.sea;
+  const maxU = isInlandOnly ? 0.72 : 0.99;
+  const maxV = isInlandOnly ? 0.76 : 0.99;
+  const minBound = 0.01;
+  const spanU = Math.max(0.16, Math.min(maxU - minBound, u1 - u0));
+  const spanV = Math.max(0.16, Math.min(maxV - minBound, v1 - v0));
+  u0 = Math.max(minBound, Math.min(maxU - spanU, u0));
+  u1 = u0 + spanU;
+  v0 = Math.max(minBound, Math.min(maxV - spanV, v0));
+  v1 = v0 + spanV;
+  atlasCropUV = { u0, v0, u1, v1 };
+
+  const drawAtlasComposite = () => {
+    if (!bgCanvas || !atlasCropUV) return;
     const bctx = bgCanvas.getContext('2d');
     if (!bctx) return;
-    const tl = geoProjection.unproject(0, 0);
-    const br = geoProjection.unproject(W, H);
-    const imgW = img.naturalWidth;
-    const imgH = img.naturalHeight;
-    let u0 = (tl.geoX - ATLAS_MAP_BOUNDS.minX) / ATLAS_MAP_BOUNDS.width;
-    let v0 = (tl.svgY - ATLAS_MAP_BOUNDS.minY) / ATLAS_MAP_BOUNDS.height;
-    let u1 = (br.geoX - ATLAS_MAP_BOUNDS.minX) / ATLAS_MAP_BOUNDS.width;
-    let v1 = (br.svgY - ATLAS_MAP_BOUNDS.minY) / ATLAS_MAP_BOUNDS.height;
-
-    const isInlandOnly = !terrainFeatures?.sea;
-    const maxU = isInlandOnly ? 0.72 : 0.99;
-    const maxV = isInlandOnly ? 0.76 : 0.99;
-    const minBound = 0.01;
-    const spanU = Math.max(0.16, Math.min(maxU - minBound, u1 - u0));
-    const spanV = Math.max(0.16, Math.min(maxV - minBound, v1 - v0));
-    u0 = Math.max(minBound, Math.min(maxU - spanU, u0));
-    u1 = u0 + spanU;
-    v0 = Math.max(minBound, Math.min(maxV - spanV, v0));
-    v1 = v0 + spanV;
-
-    const sx = Math.max(0, Math.min(imgW - 4, u0 * imgW));
-    const sy = Math.max(0, Math.min(imgH - 4, v0 * imgH));
-    const sw = Math.max(4, Math.min(imgW - sx, (u1 - u0) * imgW));
-    const sh = Math.max(4, Math.min(imgH - sy, (v1 - v0) * imgH));
-    atlasCropRect = { sx, sy, sw, sh };
 
     bctx.save();
-    // Reset transform về ma trận đơn vị (1,0,0,1,0,0) — tránh kế thừa ctx.scale(pixelScale) từ renderLivingBiomeBackground làm bản đồ bị co nhỏ vào góc trên trái!
     bctx.setTransform(1, 0, 0, 1, 0, 0);
     bctx.imageSmoothingEnabled = true;
     bctx.imageSmoothingQuality = 'high';
     bctx.fillStyle = '#2a2217';
     bctx.fillRect(0, 0, bgCanvas.width, bgCanvas.height);
-    // Luôn phủ kín 100% khung canvas (0, 0, width, height) để KHÔNG BAO GIỜ hở góc đen hình vuông!
-    const destX = 0;
-    const destY = 0;
-    const destW = bgCanvas.width;
-    const destH = bgCanvas.height;
-    bctx.drawImage(img, sx, sy, sw, sh, destX, destY, destW, destH);
-    // Phủ tối rất nhẹ (14%) để giữ nguyên độ sắc nét bản đồ gốc mà thành trì & quân lính vẫn nổi bật
-    bctx.fillStyle = 'rgba(14, 11, 7, 0.14)';
+
+    // Ưu tiên dán từ 4 mảnh HD 2048x2048 (tổng 4096x4096 đã làm mịn & sắc nét), fallback về bản gốc nếu mảnh đang tải
+    const tilesReady = drawTiledAtlasOntoCtx(bctx, atlasCropUV, 0, 0, bgCanvas.width, bgCanvas.height);
+    if (!tilesReady && cachedOfficialAtlasImg?.complete && cachedOfficialAtlasImg.naturalWidth > 0) {
+      const imgW = cachedOfficialAtlasImg.naturalWidth;
+      const imgH = cachedOfficialAtlasImg.naturalHeight;
+      const sx = Math.max(0, Math.min(imgW - 4, atlasCropUV.u0 * imgW));
+      const sy = Math.max(0, Math.min(imgH - 4, atlasCropUV.v0 * imgH));
+      const sw = Math.max(4, Math.min(imgW - sx, (atlasCropUV.u1 - atlasCropUV.u0) * imgW));
+      const sh = Math.max(4, Math.min(imgH - sy, (atlasCropUV.v1 - atlasCropUV.v0) * imgH));
+      atlasCropRect = { sx, sy, sw, sh };
+      bctx.drawImage(cachedOfficialAtlasImg, sx, sy, sw, sh, 0, 0, bgCanvas.width, bgCanvas.height);
+    }
+
+    // Phủ tối cực nhẹ (8%) để giữ trọn nét vẽ giấy cổ sơn thủy mà thành trì & quân vẫn nổi bật
+    bctx.fillStyle = 'rgba(14, 11, 7, 0.08)';
     bctx.fillRect(0, 0, bgCanvas.width, bgCanvas.height);
     bctx.restore();
     atlasPaintVersion += 1;
     staticSceneKey = '';
+    renderDirty = true;
 
     // CHỈ trích Water Mask biển khi trận đấu THỰC SỰ CÓ BIỂN (terrainFeatures.sea != null)!
-    if (terrainFeatures?.sea) {
+    if (terrainFeatures?.sea && (tilesReady || cachedOfficialAtlasImg?.naturalWidth)) {
       try {
         const cols = 180;
         const rows = 100;
@@ -829,7 +882,9 @@ function paintOfficialAtlasOntoBg(geoProjection, terrainFeatures) {
         sampleC.width = cols;
         sampleC.height = rows;
         const sctx = sampleC.getContext('2d', { willReadFrequently: true });
-        sctx.drawImage(img, sx, sy, sw, sh, (destX / bgCanvas.width) * cols, (destY / bgCanvas.height) * rows, (destW / bgCanvas.width) * cols, (destH / bgCanvas.height) * rows);
+        if (!drawTiledAtlasOntoCtx(sctx, atlasCropUV, 0, 0, cols, rows) && cachedOfficialAtlasImg?.naturalWidth && atlasCropRect) {
+          sctx.drawImage(cachedOfficialAtlasImg, atlasCropRect.sx, atlasCropRect.sy, atlasCropRect.sw, atlasCropRect.sh, 0, 0, cols, rows);
+        }
         const px = sctx.getImageData(0, 0, cols, rows).data;
         const mask = new Uint8Array(cols * rows);
         for (let i = 0; i < cols * rows; i += 1) {
@@ -848,17 +903,52 @@ function paintOfficialAtlasOntoBg(geoProjection, terrainFeatures) {
     }
   };
 
-  if (cachedOfficialAtlasImg?.complete && cachedOfficialAtlasImg.naturalWidth > 0) {
-    drawAtlas(cachedOfficialAtlasImg);
+  // Chỉ tải các mảnh HD 2048x2048 giao với khung chiến trường hiện tại (1–4 mảnh) -> nhanh & sắc nét gấp ~10x!
+  let pendingTiles = 0;
+  for (let i = 0; i < ATLAS_TILE_SPECS.length; i += 1) {
+    const spec = ATLAS_TILE_SPECS[i];
+    const tu0 = spec.col * 0.5;
+    const tv0 = spec.row * 0.5;
+    if (Math.min(u1, tu0 + 0.5) <= Math.max(u0, tu0) || Math.min(v1, tv0 + 0.5) <= Math.max(v0, tv0)) {
+      continue;
+    }
+    const existing = cachedAtlasTiles[spec.key];
+    if (existing?.complete && existing.naturalWidth > 0) continue;
+    pendingTiles += 1;
+    if (!existing) {
+      const tImg = new Image();
+      tImg.crossOrigin = 'anonymous';
+      cachedAtlasTiles[spec.key] = tImg;
+      tImg.onload = () => {
+        drawAtlasComposite();
+      };
+      tImg.src = spec.url;
+    } else {
+      const prevOnload = existing.onload;
+      existing.onload = () => {
+        if (typeof prevOnload === 'function') prevOnload();
+        drawAtlasComposite();
+      };
+    }
+  }
+
+  if (pendingTiles === 0) {
+    drawAtlasComposite();
     return;
   }
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onload = () => {
-    cachedOfficialAtlasImg = img;
-    drawAtlas(img);
-  };
-  img.src = '/assets/han-imperial-atlas-v1.5.1.png';
+
+  // Trong lúc chờ mảnh HD tải (~150ms), vẽ trước bản gốc nếu đã có cache để không bị nháy khung nền
+  if (cachedOfficialAtlasImg?.complete && cachedOfficialAtlasImg.naturalWidth > 0) {
+    drawAtlasComposite();
+  } else {
+    const fallbackImg = new Image();
+    fallbackImg.crossOrigin = 'anonymous';
+    fallbackImg.onload = () => {
+      cachedOfficialAtlasImg = fallbackImg;
+      drawAtlasComposite();
+    };
+    fallbackImg.src = '/assets/han-imperial-atlas-v1.5.1.png';
+  }
 }
 
 function getOrientedWaypoints(fromCode, toCode) {
@@ -6040,10 +6130,13 @@ function ensureZoomedStaticTile(z, tx, ty) {
   zctx.imageSmoothingQuality = 'high';
   zctx.setTransform(pixelScale * z, 0, 0, pixelScale * z, tx, ty);
 
-  if (cachedOfficialAtlasImg?.naturalWidth && atlasCropRect) {
+  if (atlasCropUV && drawTiledAtlasOntoCtx(zctx, atlasCropUV, 0, 0, W, H)) {
+    zctx.fillStyle = 'rgba(14, 11, 7, 0.08)';
+    zctx.fillRect(0, 0, W, H);
+  } else if (cachedOfficialAtlasImg?.naturalWidth && atlasCropRect) {
     const { sx, sy, sw, sh } = atlasCropRect;
     zctx.drawImage(cachedOfficialAtlasImg, sx, sy, sw, sh, 0, 0, W, H);
-    zctx.fillStyle = 'rgba(14, 11, 7, 0.14)';
+    zctx.fillStyle = 'rgba(14, 11, 7, 0.08)';
     zctx.fillRect(0, 0, W, H);
   } else if (bgCanvas) {
     zctx.drawImage(bgCanvas, 0, 0, W, H);
@@ -6243,6 +6336,11 @@ function render() {
     }
   }
   ctx.setTransform(pixelScale * z, 0, 0, pixelScale * z, tx, ty);
+
+  // 1a. Vân sóng biển, dòng chảy sông & gợn mặt hồ cổ điển động siêu nhẹ (<0.12ms/frame)
+  if (avgFrameMs < 24) {
+    drawAnimatedWaterRipples(ctx, state.terrainFeatures, state.elapsed || 0, isMobileDevice.value);
+  }
 
   // 1b. Hố pháo & vết cháy xém tàn tích giao tranh trên mặt đất
   for (let i = 0; i < state.scorchMarks.length; i += 1) {
@@ -6523,40 +6621,158 @@ function render() {
 
   // 8. Vòng con trỏ P1 / P2 trượt mượt mà + Hộp hiển thị % QUÂN SỐ XUẤT QUÂN SIÊU TO RÕ, KHÔNG BỊ ĐÈ!
   const drawCursorRing = (cur, color, label) => {
-    const n = state.nodeByCode[cur.focusCode];
-    if (!n) return;
-    const rr = (CITY_TIER_RULES[n.tier]?.radius || 62) + 22;
-    const cx = cur.rx ?? n.x;
-    const cy = cur.ry ?? n.y;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 6.5;
-    ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.stroke();
+    const rm = getRadialScaleMetrics();
+    const cssPx = rm.worldPerCssPx;
+    const elapsed = state.elapsed || 0;
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 5.4);
 
-    // Đặt nhãn % quân số phía DƯỚI nhãn tên thành (kẹp trong khung hình, font tiếng Việt chuẩn không vỡ chữ!)
-    const badgeY = Math.max(64, Math.min(H - 54, cy + rr + 96));
-    ctx.font = '900 28px "Segoe UI", Inter, system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const bw = Math.max(176, Math.ceil(ctx.measureText(label).width + 38));
-    ctx.fillStyle = 'rgba(12, 9, 6, 0.94)';
-    ctx.strokeStyle = '#ffe07a';
-    ctx.lineWidth = 3.6;
-    ctx.fillRect(cx - bw / 2, badgeY - 22, bw, 44);
-    ctx.strokeRect(cx - bw / 2, badgeY - 22, bw, 44);
-    ctx.fillStyle = '#fff4c2';
-    ctx.fillText(label, cx, badgeY);
-
+    // 1. VÒNG CHỌN THÀNH NGUỒN (THÀNH ĐANG CHỈ HUY XUẤT QUÂN) — RÕ NÉT, NỔI BẬT Ở MỌI MỨC ZOOM!
     if (cur.sourceCode) {
       const src = state.nodeByCode[cur.sourceCode];
       if (src) {
-        const sr = (CITY_TIER_RULES[src.tier]?.radius || 62) + 18;
-        ctx.strokeStyle = '#ffe67d';
-        ctx.lineWidth = 6;
-        ctx.setLineDash([14, 10]);
-        ctx.beginPath(); ctx.arc(src.x, src.y, sr, 0, Math.PI * 2); ctx.stroke();
+        const baseR = (CITY_TIER_RULES[src.tier]?.radius || 62);
+        const sr = Math.max(baseR + 28, baseR + cssPx * 10);
+
+        ctx.save();
+        // Ánh sáng dẫn đường nhẹ trên các tuyến quan đạo kề cận để nhìn phát biết ngay đi được tới đâu!
+        const adj = state.adjacency?.get(src.code);
+        if (adj) {
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = `rgba(255, 224, 118, ${0.22 + pulse * 0.14})`;
+          ctx.lineWidth = Math.max(10, cssPx * 3.4);
+          for (const nbCode of adj) {
+            const ek = edgeKeyOf(src.code, nbCode);
+            const pts = state.edgeWaypoints?.[ek];
+            if (pts && pts.length >= 2) {
+              ctx.beginPath();
+              ctx.moveTo(pts[0].x, pts[0].y);
+              for (let k = 1; k < pts.length; k += 1) ctx.lineTo(pts[k].x, pts[k].y);
+              ctx.stroke();
+            } else {
+              const nb = state.nodeByCode?.[nbCode];
+              if (nb) {
+                ctx.beginPath();
+                ctx.moveTo(src.x, src.y);
+                ctx.lineTo(nb.x, nb.y);
+                ctx.stroke();
+              }
+            }
+          }
+        }
+
+        // Hào quang hoàng kim lan tỏa mềm quanh thành đang chọn
+        const glowR = sr + cssPx * 18;
+        const glow = ctx.createRadialGradient(src.x, src.y, baseR * 0.4, src.x, src.y, glowR);
+        glow.addColorStop(0, `rgba(255, 224, 118, ${0.14 + pulse * 0.08})`);
+        glow.addColorStop(0.62, `rgba(255, 206, 84, ${0.26 + pulse * 0.14})`);
+        glow.addColorStop(1, 'rgba(255, 206, 84, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(src.x, src.y, glowR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Viền mực tối tương phản cao + vòng vàng rực chuẩn pixel màn hình thật (không bao giờ bị mảnh/mờ!)
+        ctx.strokeStyle = 'rgba(12, 9, 5, 0.88)';
+        ctx.lineWidth = Math.max(12, cssPx * 6.0);
+        ctx.beginPath();
+        ctx.arc(src.x, src.y, sr, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffe678';
+        ctx.lineWidth = Math.max(7, cssPx * 3.4);
+        ctx.beginPath();
+        ctx.arc(src.x, src.y, sr, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Vòng nét đứt la bàn xoay chậm bên ngoài
+        ctx.save();
+        ctx.translate(src.x, src.y);
+        ctx.rotate(elapsed * 0.55);
+        ctx.strokeStyle = 'rgba(255, 245, 194, 0.9)';
+        ctx.lineWidth = Math.max(4.5, cssPx * 2.1);
+        ctx.setLineDash([Math.max(24, cssPx * 11), Math.max(18, cssPx * 9)]);
+        ctx.beginPath();
+        ctx.arc(0, 0, sr + cssPx * 6.5, 0, Math.PI * 2);
+        ctx.stroke();
         ctx.setLineDash([]);
+        ctx.restore();
+
+        // 4 mũi nhọn chỉ huy (4 góc Đông-Tây-Nam-Bắc) nhịp nhẹ chĩa vào thành -> nhìn lướt qua nhận ra ngay!
+        const brkDist = sr + cssPx * (12 + pulse * 4.5);
+        const brkLen = cssPx * 11;
+        const brkHalfW = cssPx * 7.5;
+        ctx.fillStyle = '#ffe57a';
+        ctx.strokeStyle = 'rgba(15, 10, 5, 0.94)';
+        ctx.lineWidth = Math.max(3, cssPx * 1.8);
+        for (let k = 0; k < 4; k += 1) {
+          const ang = k * (Math.PI / 2);
+          ctx.save();
+          ctx.translate(src.x + Math.cos(ang) * brkDist, src.y + Math.sin(ang) * brkDist);
+          ctx.rotate(ang + Math.PI); // Mũi nhọn hướng vào tâm thành
+          ctx.beginPath();
+          ctx.moveTo(brkLen * 0.5, 0);
+          ctx.lineTo(-brkLen * 0.5, -brkHalfW);
+          ctx.lineTo(-brkLen * 0.18, 0);
+          ctx.lineTo(-brkLen * 0.5, brkHalfW);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Nhãn chỉ huy rõ nét bám chuẩn CSS pixel phía trên thành đang chọn (chừa khoảng tránh đè mũi tên Bắc)
+        ctx.save();
+        ctx.translate(src.x, Math.max(cssPx * 22, src.y - sr - cssPx * 36));
+        ctx.scale(cssPx, cssPx);
+        ctx.font = '800 12.5px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const pillText = `⚔️ ${label}`;
+        const pw = Math.max(106, Math.ceil(ctx.measureText(pillText).width + 20));
+        const ph = 24;
+        ctx.fillStyle = 'rgba(14, 18, 30, 0.94)';
+        ctx.strokeStyle = '#ffe275';
+        ctx.lineWidth = 2;
+        ctx.fillRect(-pw / 2, -ph / 2, pw, ph);
+        ctx.strokeRect(-pw / 2, -ph / 2, pw, ph);
+        ctx.fillStyle = '#fff3bf';
+        ctx.fillText(pillText, 0, 0.5);
+        ctx.restore();
+
+        ctx.restore();
       }
     }
+
+    // 2. Vòng con trỏ phụ (focusCode) khi ngắm thành khác — thanh mảnh để không tranh spotlight với thành đang chọn!
+    const n = state.nodeByCode[cur.focusCode];
+    if (!n || n.code === cur.sourceCode) return;
+    const rr = (CITY_TIER_RULES[n.tier]?.radius || 62) + Math.max(18, cssPx * 6);
+    const cx = cur.rx ?? n.x;
+    const cy = cur.ry ?? n.y;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(10, 8, 5, 0.72)';
+    ctx.lineWidth = Math.max(8, cssPx * 4.2);
+    ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(4.5, cssPx * 2.2);
+    ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.stroke();
+
+    if (!cur.sourceCode) {
+      ctx.translate(cx, Math.min(H - cssPx * 24, cy + rr + cssPx * 30));
+      ctx.scale(cssPx, cssPx);
+      ctx.font = '800 11.5px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const bw = Math.max(88, Math.ceil(ctx.measureText(label).width + 18));
+      ctx.fillStyle = 'rgba(12, 16, 26, 0.88)';
+      ctx.strokeStyle = 'rgba(230, 184, 92, 0.72)';
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(-bw / 2, -11, bw, 22);
+      ctx.strokeRect(-bw / 2, -11, bw, 22);
+      ctx.fillStyle = '#f7eedb';
+      ctx.fillText(label, 0, 0.5);
+    }
+    ctx.restore();
   };
   for (const fid of activeHumanFids.value) {
     const cur = state.cursors[fid];
