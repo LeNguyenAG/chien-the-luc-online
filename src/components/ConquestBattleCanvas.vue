@@ -7077,6 +7077,21 @@ function buildRadialItemsForNode(node) {
   ];
 }
 
+function getRadialScaleMetrics() {
+  const z = Math.max(1, zoomLevel.value);
+  const { drawW } = canvasRef.value ? getCanvasDrawBox() : { drawW: 1200 };
+  const worldPerCssPx = W / Math.max(1, drawW * z);
+  const compact = Boolean(isCompactViewport.value || isMobileDevice.value || drawW < 820);
+  return {
+    z,
+    worldPerCssPx,
+    compact,
+    innerR: compact ? 38 : 46,
+    outerR: compact ? 124 : 150,
+    cancelR: compact ? 34 : 42,
+  };
+}
+
 function openRadialMenuForPending() {
   const p = radialHoldPending;
   radialHoldTimer = null;
@@ -7093,11 +7108,20 @@ function openRadialMenuForPending() {
     syncHud();
     return;
   }
+  const m = getRadialScaleMetrics();
+  const padW = (m.outerR + 24) * m.worldPerCssPx;
+  const viewW = W / m.z;
+  const viewH = H / m.z;
+  const drawX = Math.max(camPanX + padW, Math.min(camPanX + viewW - padW, node.x));
+  const drawY = Math.max(camPanY + padW, Math.min(camPanY + viewH - padW, node.y));
   radialMenu = {
     nodeCode: node.code,
+    nodeShort: node.short || node.name,
     ownerId: p.ownerId,
-    x: node.x,
-    y: node.y,
+    x: drawX,
+    y: drawY,
+    originX: node.x,
+    originY: node.y,
     pointerId: p.pointerId,
     activeIdx: -1,
     openedAt: performance.now(),
@@ -7115,18 +7139,18 @@ function openRadialMenuForPending() {
 
 function updateRadialHoverFromWorld(wx, wy) {
   if (!radialMenu) return;
-  const z = Math.max(1, zoomLevel.value);
-  const dx = (wx - radialMenu.x) * z;
-  const dy = (wy - radialMenu.y) * z;
-  const dist = Math.hypot(dx, dy);
-  if (dist < 62) {
+  const m = getRadialScaleMetrics();
+  const dxCss = (wx - radialMenu.x) / Math.max(0.001, m.worldPerCssPx);
+  const dyCss = (wy - radialMenu.y) / Math.max(0.001, m.worldPerCssPx);
+  const distCss = Math.hypot(dxCss, dyCss);
+  if (distCss < m.cancelR) {
     radialMenu.activeIdx = -1;
     return;
   }
   const n = radialMenu.items.length;
   const step = (Math.PI * 2) / n;
   // Góc 0 ở đỉnh trên (-PI/2)
-  let ang = Math.atan2(dy, dx) + Math.PI / 2 + step / 2;
+  let ang = Math.atan2(dyCss, dxCss) + Math.PI / 2 + step / 2;
   while (ang < 0) ang += Math.PI * 2;
   while (ang >= Math.PI * 2) ang -= Math.PI * 2;
   radialMenu.activeIdx = Math.floor(ang / step) % n;
@@ -7180,21 +7204,26 @@ function drawRearGuardBadges(ctx) {
 
 function drawRadialMenuOverlay(ctx) {
   const now = performance.now();
-  const z = Math.max(1, zoomLevel.value);
-  const s = 1 / z;
+  const m = getRadialScaleMetrics();
+  const s = m.worldPerCssPx; // 1 đơn vị vẽ = đúng 1 CSS px thật trên màn hình ở mọi độ phân giải & mức zoom!
 
-  // Vòng nạp nhẹ khi đang đè giữ trên thành (sau 70ms để click thường không bị chớp)
+  // Vòng nạp nhẹ khi đang đè giữ trên thành (sau 65ms để click thường không bị chớp)
   if (radialHoldPending && !radialMenu) {
     const elapsed = now - radialHoldPending.startTs;
-    if (elapsed > 70) {
-      const prog = Math.min(1, (elapsed - 70) / Math.max(1, RADIAL_HOLD_MS - 70));
+    if (elapsed > 65) {
+      const prog = Math.min(1, (elapsed - 65) / Math.max(1, RADIAL_HOLD_MS - 65));
       ctx.save();
       ctx.translate(radialHoldPending.x, radialHoldPending.y);
       ctx.scale(s, s);
       ctx.beginPath();
-      ctx.arc(0, 0, 74, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
-      ctx.strokeStyle = 'rgba(240, 196, 92, 0.92)';
-      ctx.lineWidth = 8;
+      ctx.arc(0, 0, m.compact ? 32 : 38, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, m.compact ? 32 : 38, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+      ctx.strokeStyle = '#f0c45c';
+      ctx.lineWidth = 4.5;
       ctx.lineCap = 'round';
       ctx.stroke();
       ctx.restore();
@@ -7203,23 +7232,40 @@ function drawRadialMenuOverlay(ctx) {
   }
 
   if (!radialMenu) return;
-  const openProg = Math.min(1, (now - radialMenu.openedAt) / 130);
+  const openProg = Math.min(1, (now - radialMenu.openedAt) / 120);
   const ease = 1 - Math.pow(1 - openProg, 3);
   const items = radialMenu.items;
   const n = items.length;
   const step = (Math.PI * 2) / n;
-  const innerR = 66 * ease;
-  const outerR = 228 * ease;
+  const innerR = m.innerR * ease;
+  const outerR = m.outerR * ease;
 
   ctx.save();
   ctx.translate(radialMenu.x, radialMenu.y);
   ctx.scale(s, s);
 
-  // Vòng nền mờ Hoàng Triều Lam Đêm
+  // Đổ bóng mềm & vòng nền Hoàng Triều Lam Đêm
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+  ctx.shadowBlur = 22;
   ctx.beginPath();
-  ctx.arc(0, 0, outerR + 10, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(10, 14, 24, 0.72)';
+  ctx.arc(0, 0, outerR + 8, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(9, 13, 22, 0.84)';
   ctx.fill();
+  ctx.restore();
+
+  // Viền kim đồng bao ngoài
+  ctx.beginPath();
+  ctx.arc(0, 0, outerR + 8, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(230, 184, 92, 0.42)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  const iconBase = m.compact ? 21 : 25;
+  const iconAct = m.compact ? 25 : 29;
+  const lblBase = m.compact ? 11.5 : 13.5;
+  const lblAct = m.compact ? 13 : 15;
+  const subSize = m.compact ? 10 : 11.5;
 
   for (let i = 0; i < n; i += 1) {
     const it = items[i];
@@ -7227,7 +7273,7 @@ function drawRadialMenuOverlay(ctx) {
     const a0 = -Math.PI / 2 - step / 2 + i * step + 0.035;
     const a1 = -Math.PI / 2 - step / 2 + (i + 1) * step - 0.035;
     const midA = (a0 + a1) * 0.5;
-    const rOut = isActive ? outerR + 14 : outerR;
+    const rOut = isActive ? outerR + 12 : outerR;
 
     ctx.beginPath();
     ctx.arc(0, 0, rOut, a0, a1);
@@ -7235,49 +7281,51 @@ function drawRadialMenuOverlay(ctx) {
     ctx.closePath();
 
     if (isActive) {
-      ctx.fillStyle = it.enabled ? 'rgba(34, 48, 74, 0.96)' : 'rgba(42, 32, 36, 0.92)';
+      ctx.fillStyle = it.enabled ? 'rgba(34, 52, 82, 0.98)' : 'rgba(46, 32, 38, 0.94)';
       ctx.strokeStyle = it.enabled ? it.accent : '#94a3b8';
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 2.8;
     } else {
-      ctx.fillStyle = it.enabled ? 'rgba(18, 25, 39, 0.90)' : 'rgba(18, 20, 28, 0.78)';
-      ctx.strokeStyle = 'rgba(230, 184, 92, 0.36)';
-      ctx.lineWidth = 2.5;
+      ctx.fillStyle = it.enabled ? 'rgba(18, 26, 42, 0.94)' : 'rgba(16, 19, 28, 0.82)';
+      ctx.strokeStyle = 'rgba(230, 184, 92, 0.34)';
+      ctx.lineWidth = 1.4;
     }
     ctx.fill();
     ctx.stroke();
 
-    const tx = Math.cos(midA) * ((innerR + rOut) * 0.51);
-    const ty = Math.sin(midA) * ((innerR + rOut) * 0.51);
-    ctx.globalAlpha = it.enabled ? 1 : 0.45;
+    const midR = (innerR + rOut) * 0.52;
+    const tx = Math.cos(midA) * midR;
+    const ty = Math.sin(midA) * midR;
+    ctx.globalAlpha = it.enabled ? 1 : 0.48;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `700 ${isActive ? 42 : 36}px system-ui, sans-serif`;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(it.icon, tx, ty - 22);
 
-    ctx.font = `800 ${isActive ? 24 : 21}px system-ui, sans-serif`;
-    ctx.fillStyle = isActive ? it.accent : '#f7eedb';
-    ctx.fillText(it.label, tx, ty + 14);
+    ctx.font = `700 ${isActive ? iconAct : iconBase}px system-ui, "Segoe UI Emoji", sans-serif`;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(it.icon, tx, ty - (m.compact ? 15 : 18));
+
+    ctx.font = `800 ${isActive ? lblAct : lblBase}px system-ui, -apple-system, sans-serif`;
+    ctx.fillStyle = isActive ? it.accent : '#fbf3e0';
+    ctx.fillText(it.label, tx, ty + (m.compact ? 4 : 5));
 
     if (it.sub) {
-      ctx.font = '700 18px system-ui, sans-serif';
-      ctx.fillStyle = '#cbd5e1';
-      ctx.fillText(it.sub, tx, ty + 38);
+      ctx.font = `700 ${subSize}px system-ui, -apple-system, sans-serif`;
+      ctx.fillStyle = isActive ? '#f8fafc' : '#cbd5e1';
+      ctx.fillText(it.sub, tx, ty + (m.compact ? 18 : 21));
     }
     ctx.globalAlpha = 1;
   }
 
   // Tâm vòng tròn (Thả ở tâm = Hủy)
   ctx.beginPath();
-  ctx.arc(0, 0, innerR - 4, 0, Math.PI * 2);
-  ctx.fillStyle = radialMenu.activeIdx === -1 ? 'rgba(30, 41, 59, 0.94)' : 'rgba(14, 19, 31, 0.9)';
+  ctx.arc(0, 0, Math.max(8, innerR - 3), 0, Math.PI * 2);
+  ctx.fillStyle = radialMenu.activeIdx === -1 ? 'rgba(28, 39, 58, 0.96)' : 'rgba(12, 17, 29, 0.95)';
   ctx.fill();
-  ctx.strokeStyle = radialMenu.activeIdx === -1 ? '#e6b85c' : 'rgba(230, 184, 92, 0.45)';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = radialMenu.activeIdx === -1 ? '#f0c45c' : 'rgba(230, 184, 92, 0.52)';
+  ctx.lineWidth = 2;
   ctx.stroke();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '800 20px system-ui, sans-serif';
+  ctx.font = `800 ${m.compact ? 11 : 12.5}px system-ui, sans-serif`;
   ctx.fillStyle = radialMenu.activeIdx === -1 ? '#fde68a' : '#94a3b8';
   ctx.fillText(radialMenu.activeIdx === -1 ? t('cb.rad.cancel') : '✓', 0, 1);
 
