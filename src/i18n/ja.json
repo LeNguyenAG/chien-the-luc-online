@@ -2538,7 +2538,24 @@
       "front": "前線",
       "demob": "屯田",
       "inspect": "詳細",
-      "cancel": "中止"
+      "cancel": "中止",
+      "reqSupply": "兵糧要請",
+      "reqSub": "ここへ輸送"
+    },
+    "req": {
+      "btn": "兵糧要請",
+      "eyebrow": "緊急兵糧輸送の要請",
+      "title": "兵糧を要請",
+      "sortSmart": "近場＆豊富",
+      "sortGrain": "兵糧が多い順",
+      "sortFast": "最短到着",
+      "callBest": "{c}から即要請 (50%)",
+      "liUnit": "里",
+      "dayUnit": "日",
+      "sentBadge": "{n} kg 出発済",
+      "noDonors": "{c}へ兵糧を送れる接続城がありません！",
+      "donorEmpty": "この城には送れる兵糧がありません！",
+      "sentToast": "🚚 {from}から{to}へ兵糧 {amt} kg を要請しました！"
     }
   },
   "geo": {

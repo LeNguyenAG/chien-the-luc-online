@@ -2538,7 +2538,24 @@
       "front": "Front",
       "demob": "Démob.",
       "inspect": "Détails",
-      "cancel": "Annuler"
+      "cancel": "Annuler",
+      "reqSupply": "Appeler Grain",
+      "reqSub": "Vers ici"
+    },
+    "req": {
+      "btn": "Appeler Grain",
+      "eyebrow": "DEMANDE URGENTE DE GRAIN",
+      "title": "Appeler du Ravitaillement",
+      "sortSmart": "Optimal",
+      "sortGrain": "Plus de Grain",
+      "sortFast": "Plus Rapide",
+      "callBest": "Appel rapide {c} (50%)",
+      "liUnit": "li",
+      "dayUnit": "jours",
+      "sentBadge": "Envoyé {n} kg",
+      "noDonors": "Aucune cité reliée n’a assez de grain pour {c} !",
+      "donorEmpty": "Cette cité n’a plus de grain disponible !",
+      "sentToast": "🚚 {amt} kg de grain appelés de {from} → {to} !"
     }
   },
   "geo": {

@@ -2538,7 +2538,24 @@
       "front": "전선",
       "demob": "둔전",
       "inspect": "상세",
-      "cancel": "취소"
+      "cancel": "취소",
+      "reqSupply": "군량 요청",
+      "reqSub": "이곳으로"
+    },
+    "req": {
+      "btn": "군량 요청",
+      "eyebrow": "긴급 군량 수송 요청",
+      "title": "군량 요청",
+      "sortSmart": "최적 추천",
+      "sortGrain": "군량 많은 순",
+      "sortFast": "가장 빠름",
+      "callBest": "{c} 즉시 호출 (50%)",
+      "liUnit": "리",
+      "dayUnit": "일",
+      "sentBadge": "{n} kg 출발",
+      "noDonors": "{c}(으)로 군량을 보낼 수 있는 연결 성이 없습니다!",
+      "donorEmpty": "이 성에는 보낼 군량이 부족합니다!",
+      "sentToast": "🚚 {from} → {to} 군량 {amt} kg 긴급 요청 완료!"
     }
   },
   "geo": {

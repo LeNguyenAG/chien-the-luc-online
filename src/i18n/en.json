@@ -2538,7 +2538,24 @@
       "front": "Front",
       "demob": "Demob",
       "inspect": "Inspect",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "reqSupply": "Call Grain",
+      "reqSub": "Request in"
+    },
+    "req": {
+      "btn": "Call Grain",
+      "eyebrow": "URGENT GRAIN REQUEST",
+      "title": "Request Supply Wagons",
+      "sortSmart": "Best Match",
+      "sortGrain": "Most Grain",
+      "sortFast": "Fastest",
+      "callBest": "Quick Call {c} (50%)",
+      "liUnit": "li",
+      "dayUnit": "days",
+      "sentBadge": "Sent {n} kg",
+      "noDonors": "No connected city has enough grain to supply {c}!",
+      "donorEmpty": "This city has no spare grain left!",
+      "sentToast": "🚚 Called {amt} kg grain from {from} → {to}!"
     }
   },
   "geo": {

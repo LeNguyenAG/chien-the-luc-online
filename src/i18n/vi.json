@@ -2538,7 +2538,24 @@
       "front": "Tiền tuyến",
       "demob": "Đồn điền",
       "inspect": "Chi tiết",
-      "cancel": "Hủy"
+      "cancel": "Hủy",
+      "reqSupply": "Kêu lương",
+      "reqSub": "Gọi về đây"
+    },
+    "req": {
+      "btn": "Kêu lương",
+      "eyebrow": "KÊU GỌI VẬN LƯƠNG KHẨN CẤP",
+      "title": "Kêu gọi vận lương",
+      "sortSmart": "Gần & Giàu",
+      "sortGrain": "Nhiều lương",
+      "sortFast": "Nhanh nhất",
+      "callBest": "Gọi nhanh {c} (50%)",
+      "liUnit": "dặm",
+      "dayUnit": "ngày",
+      "sentBadge": "Đã xuất {n} kg",
+      "noDonors": "Chưa có thành kết nối nào đủ lương để tiếp viện cho {c}!",
+      "donorEmpty": "Thành này đã hết lương khả dụng!",
+      "sentToast": "🚚 Đã gọi {amt} kg lương từ {from} → {to}!"
     }
   },
   "geo": {

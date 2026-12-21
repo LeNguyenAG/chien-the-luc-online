@@ -2538,7 +2538,24 @@
       "front": "Frente",
       "demob": "Desmov.",
       "inspect": "Detalles",
-      "cancel": "Cancelar"
+      "cancel": "Cancelar",
+      "reqSupply": "Pedir Grano",
+      "reqSub": "Traer aquí"
+    },
+    "req": {
+      "btn": "Pedir Grano",
+      "eyebrow": "SOLICITUD URGENTE DE GRANO",
+      "title": "Solicitar Suministro",
+      "sortSmart": "Óptimo",
+      "sortGrain": "Más Grano",
+      "sortFast": "Más Rápido",
+      "callBest": "Llamar {c} (50%)",
+      "liUnit": "li",
+      "dayUnit": "días",
+      "sentBadge": "Enviado {n} kg",
+      "noDonors": "¡Ninguna ciudad conectada tiene suficiente grano para {c}!",
+      "donorEmpty": "¡Esta ciudad ya no tiene grano disponible!",
+      "sentToast": "🚚 ¡Solicitados {amt} kg de grano de {from} → {to}!"
     }
   },
   "geo": {

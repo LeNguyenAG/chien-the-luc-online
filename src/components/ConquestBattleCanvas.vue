@@ -90,6 +90,8 @@ import {
   evaluateGrainStatus,
   evaluateNodeVisibility,
   grainPerSecToPerDay,
+  pxToBattleLi,
+  secondsToBattleDays,
   evaluateRegionLegacyBuffs,
   findAlliedRoadPath,
   findReachableAlliedNodes,
@@ -168,6 +170,8 @@ function toggleHudPopover(key) {
 }
 const pendingDeploy = ref(null);
 const pendingSupply = ref(null);
+const pendingRequestSupply = ref(null);
+const requestSupplySort = ref('smart'); // 'smart' | 'grain' | 'fast'
 const selectedConvoyId = ref(null);
 const selectedConvoyPopup = ref(null);
 let wasPausedBeforeDeploy = false;
@@ -367,7 +371,7 @@ const boundKeySet = computed(() => {
 });
 
 function isModalBlocking() {
-  return paused.value || showHelp.value || showHistory.value || showControls.value || matchEnded.value;
+  return paused.value || showHelp.value || showHistory.value || showControls.value || Boolean(pendingRequestSupply.value) || matchEnded.value;
 }
 
 function formatTime(sec) {
@@ -1349,9 +1353,136 @@ function openSupplyModal(fromCode = null, initialTargetCode = '') {
 
 function closeSupplyModal() {
   pendingSupply.value = null;
-  if (!isOnline.value && !pendingDeploy.value) {
+  if (!isOnline.value && !pendingDeploy.value && !pendingRequestSupply.value) {
     paused.value = wasPausedBeforeDeploy;
   }
+}
+
+function buildRequestSupplyDonors(targetNode, fid) {
+  if (!state || !targetNode) return [];
+  const wagonSpeed = Math.round(CONQUEST_CONSTANTS.BASE_MARCH_SPEED * SUPPLY_WAGON_RULES.SPEED_MULT * 10) / 10;
+  const donors = [];
+  for (let i = 0; i < state.nodes.length; i += 1) {
+    const n = state.nodes[i];
+    if (n.code === targetNode.code || n.ownerId !== fid) continue;
+    const avail = Math.floor(Number(n.localGrain ?? 0));
+    if (avail < SUPPLY_WAGON_RULES.MIN_GRAIN) continue;
+    const route = findAlliedRoadPath(n.code, targetNode.code, fid, state.nodeByCode, state.adjacency, isAllyOwner);
+    if (!route || route.length < 2) continue;
+    let distPx = 0;
+    for (let j = 0; j < route.length - 1; j += 1) {
+      const a = state.nodeByCode[route[j]];
+      const b = state.nodeByCode[route[j + 1]];
+      if (a && b) distPx += Math.hypot(b.x - a.x, b.y - a.y);
+    }
+    const etaSec = Math.max(1, Math.round(distPx / Math.max(10, wagonSpeed)));
+    const etaDays = secondsToBattleDays(etaSec);
+    const distLi = pxToBattleLi(distPx);
+    const distKm = Math.max(0.5, Math.round(distLi * 0.5 * 10) / 10);
+    const maxG = Math.max(1, Number(n.localGrainMax || (n.tier === 'KHO_LUONG' ? 2400 : 1400)));
+    const rearMult = n.isDeepRear ? 1.35 : (n.frontlineDist === 1 ? 1.12 : 0.9);
+    const score = (avail / Math.max(2, etaSec)) * rearMult;
+    donors.push({
+      code: n.code,
+      name: n.name,
+      short: n.short || n.name,
+      localGrain: avail,
+      localGrainMax: maxG,
+      grainPct: Math.min(100, Math.round((avail / maxG) * 100)),
+      distPx: Math.round(distPx),
+      distLi,
+      distKm,
+      etaSec,
+      etaDays,
+      isDeepRear: Boolean(n.isDeepRear),
+      frontlineDist: Number(n.frontlineDist || 0),
+      supplyLocked: Boolean(n.supplyLocked),
+      sentAmount: 0,
+      score,
+    });
+  }
+  return donors;
+}
+
+const sortedRequestDonors = computed(() => {
+  const list = pendingRequestSupply.value?.donors ? [...pendingRequestSupply.value.donors] : [];
+  if (requestSupplySort.value === 'grain') {
+    list.sort((a, b) => b.localGrain - a.localGrain || a.etaSec - b.etaSec);
+  } else if (requestSupplySort.value === 'fast') {
+    list.sort((a, b) => a.etaSec - b.etaSec || b.localGrain - a.localGrain);
+  } else {
+    list.sort((a, b) => b.score - a.score);
+  }
+  return list;
+});
+
+function openRequestSupplyModal(targetCode = null) {
+  if (!state || matchEnded.value || isObserver.value) return false;
+  supplyTargetMode.value = null;
+  const fid = primaryMobileFid.value || 'F1';
+  const cur = state.cursors?.[fid];
+  let target = targetCode ? state.nodeByCode[targetCode] : null;
+  if (!target || target.ownerId !== fid) {
+    const focusCode = cur?.sourceCode || cur?.focusCode;
+    if (focusCode && state.nodeByCode[focusCode]?.ownerId === fid) target = state.nodeByCode[focusCode];
+  }
+  if (!target) {
+    showCmdToast(t('cb.t.noCitySupply'));
+    return false;
+  }
+  const donors = buildRequestSupplyDonors(target, fid);
+  if (donors.length === 0) {
+    showCmdToast(t('cb.req.noDonors', { c: target.short || target.name }));
+    return false;
+  }
+  if (!pendingDeploy.value && !pendingSupply.value) wasPausedBeforeDeploy = paused.value;
+  pendingDeploy.value = null;
+  pendingSupply.value = null;
+  inspectedCityCode.value = null;
+  if (!isOnline.value) paused.value = true;
+  requestSupplySort.value = 'smart';
+  pendingRequestSupply.value = {
+    factionId: fid,
+    targetCode: target.code,
+    targetName: target.name,
+    targetShort: target.short || target.name,
+    targetGrain: Math.floor(Number(target.localGrain ?? 0)),
+    targetGrainMax: Number(target.localGrainMax || (target.tier === 'KHO_LUONG' ? 2400 : 1400)),
+    donors,
+  };
+  return true;
+}
+
+function closeRequestSupplyModal() {
+  pendingRequestSupply.value = null;
+  if (!isOnline.value && !pendingDeploy.value && !pendingSupply.value) {
+    paused.value = wasPausedBeforeDeploy;
+  }
+}
+
+function sendQuickRequestedSupply(donorCode, pct = 50) {
+  const ctx = pendingRequestSupply.value;
+  if (!ctx || !state) return false;
+  const donorNode = state.nodeByCode?.[donorCode];
+  if (!donorNode || donorNode.ownerId !== ctx.factionId) return false;
+  const avail = Math.floor(Number(donorNode.localGrain ?? 0));
+  if (avail < SUPPLY_WAGON_RULES.MIN_GRAIN) {
+    showCmdToast(t('cb.req.donorEmpty'));
+    return false;
+  }
+  const amt = Math.max(SUPPLY_WAGON_RULES.MIN_GRAIN, Math.floor((avail * pct) / 100));
+  const ok = dispatchSupplyWagon(ctx.factionId, donorCode, ctx.targetCode, amt);
+  if (ok) {
+    const item = ctx.donors.find((d) => d.code === donorCode);
+    if (item) {
+      item.localGrain = Math.max(0, Math.floor(Number(donorNode.localGrain ?? avail - amt)));
+      item.grainPct = Math.min(100, Math.round((item.localGrain / Math.max(1, item.localGrainMax)) * 100));
+      item.sentAmount = (item.sentAmount || 0) + amt;
+    }
+    showCmdToast(t('cb.req.sentToast', { from: donorNode.short || donorNode.name, to: ctx.targetShort, amt }));
+    syncHud();
+  }
+  return ok;
 }
 
 function toggleNodeSupplyLock(nodeCode, forceFactionId = null) {
@@ -7070,6 +7201,7 @@ function buildRadialItemsForNode(node) {
   const demobCut = curTroops > minKeep ? Math.max(1, Math.floor((curTroops - minKeep) * POPULATION_RULES.DEMOBILIZE_RATIO)) : 0;
   return [
     { id: 'supply', icon: '🌾', label: t('cb.rad.supply'), sub: `${curGrain}`, accent: '#f0c45c', enabled: curGrain >= SUPPLY_WAGON_RULES.MIN_GRAIN },
+    { id: 'requestSupply', icon: '📢', label: t('cb.rad.reqSupply'), sub: t('cb.rad.reqSub'), accent: '#38bdf8', enabled: true },
     { id: 'upgrade', icon: '⬆️', label: upgCost !== null ? t('cb.rad.upgrade') : t('cb.rad.maxLv'), sub: upgCost !== null ? `${upgCost}🌾` : `Lv.${node.cityLevel || 1}`, accent: '#52c49b', enabled: canUpg },
     { id: 'recruit', icon: rPaused ? '⏸️' : '⚔️', label: rLabel, sub: node.isDeepRear ? t('cb.rad.deepRear') : (node.frontlineDist === 1 ? t('cb.rad.reserve') : t('cb.rad.front')), accent: rPaused ? '#f59e0b' : '#60a5fa', enabled: true },
     { id: 'demobilize', icon: '👥', label: t('cb.rad.demob'), sub: demobCut > 0 ? `-${demobCut}⚔` : `<=${minKeep}`, accent: '#86efac', enabled: demobCut > 0 },
@@ -7160,6 +7292,8 @@ function executeRadialAction(actionId, nodeCode, fid) {
   if (!state || !nodeCode) return;
   if (actionId === 'supply') {
     startSupplyTargetMode(nodeCode);
+  } else if (actionId === 'requestSupply') {
+    openRequestSupplyModal(nodeCode);
   } else if (actionId === 'upgrade') {
     upgradeCityInBattle(nodeCode, fid);
   } else if (actionId === 'recruit') {
@@ -7510,7 +7644,7 @@ function onPointerDown(e) {
     }
     const cur = fid ? state.cursors[fid] : null;
     if (cur) {
-      // 0. Đang bật chế độ CHỌN THÀNH ĐÍCH VẬN LƯƠNG -> bấm trực tiếp vào thành đồng minh phát sáng trên bản đồ!
+      // 0. Đang bật chế độ CHỌN THÀNH ĐÍCH VẬN LƯƠNG -> bấm thành đồng minh để gửi, HOẶC kéo di chuyển bản đồ khi đang phóng to!
       if (supplyTargetMode.value) {
         const sm = supplyTargetMode.value;
         if (hit && sm.targetCodes.has(hit.code) && hit.ownerId && isAllyOwner(hit.ownerId, sm.factionId)) {
@@ -7521,6 +7655,16 @@ function onPointerDown(e) {
         }
         if (hit && hit.code === sm.fromCode) {
           supplyTargetMode.value = null;
+          return;
+        }
+        // Cho phép kéo di chuyển (pan) bản đồ mượt mà khi đang phóng to để tới thành đích ở xa!
+        if (zoomLevel.value > 1.01) {
+          panPointerId = e.pointerId;
+          panStartClientX = e.clientX;
+          panStartClientY = e.clientY;
+          panOriginX = camPanX;
+          panOriginY = camPanY;
+          panMoved = false;
           return;
         }
         showCmdToast(t('cb.t.supplyTapTarget'));
@@ -7715,6 +7859,10 @@ function onPointerUp(e) {
     const wasPan = panMoved;
     panPointerId = null;
     panMoved = false;
+    if (supplyTargetMode.value) {
+      if (!wasPan) showCmdToast(t('cb.t.supplyTapTarget'));
+      return;
+    }
     if (!wasPan && primaryMobileFid.value && state?.cursors?.[primaryMobileFid.value]) {
       state.cursors[primaryMobileFid.value].sourceCode = null;
       inspectedCityCode.value = null;
@@ -8482,6 +8630,14 @@ onBeforeUnmount(() => {
               </button>
               <button
                 type="button"
+                class="nic-supply-btn nic-req-btn"
+                @pointerdown.stop.prevent="openRequestSupplyModal(hud.inspectedNode.code)"
+                @click.stop.prevent
+              >
+                📢 {{ t('cb.req.btn') }}
+              </button>
+              <button
+                type="button"
                 class="nic-supply-btn"
                 :class="{ 'nic-locked-btn': hud.inspectedNode.supplyLocked }"
                 @pointerdown.stop.prevent="toggleNodeSupplyLock(hud.inspectedNode.code)"
@@ -8620,6 +8776,65 @@ onBeforeUnmount(() => {
       @confirm="confirmSupplyModal"
       @cancel="closeSupplyModal"
     />
+
+    <!-- BẢNG KÊU GỌI VẬN LƯƠNG NHANH (GỌI LƯƠNG TỪ CÁC THÀNH GẦN & GIÀU VỀ THÀNH CẦN GẤP) -->
+    <div v-if="pendingRequestSupply" class="req-supply-backdrop" @click.self="closeRequestSupplyModal" @pointerdown.stop>
+      <section class="req-supply-modal panel" role="dialog" aria-modal="true" :aria-label="t('cb.req.title')">
+        <header class="rsm-head">
+          <div>
+            <span class="rsm-eyebrow">📢 {{ t('cb.req.eyebrow') }}</span>
+            <h3>
+              {{ pendingRequestSupply.targetName }}
+              <small>🌾 {{ pendingRequestSupply.targetGrain }} / {{ pendingRequestSupply.targetGrainMax }} kg</small>
+            </h3>
+          </div>
+          <button type="button" class="close-x-btn" :aria-label="t('cb.u.close')" @click="closeRequestSupplyModal">
+            <X :size="16" />
+          </button>
+        </header>
+
+        <div class="rsm-toolbar">
+          <div class="rsm-sorts">
+            <button type="button" :class="{ active: requestSupplySort === 'smart' }" @click="requestSupplySort = 'smart'">⚡ {{ t('cb.req.sortSmart') }}</button>
+            <button type="button" :class="{ active: requestSupplySort === 'grain' }" @click="requestSupplySort = 'grain'">🌾 {{ t('cb.req.sortGrain') }}</button>
+            <button type="button" :class="{ active: requestSupplySort === 'fast' }" @click="requestSupplySort = 'fast'">⏱️ {{ t('cb.req.sortFast') }}</button>
+          </div>
+          <button
+            v-if="sortedRequestDonors.length"
+            type="button"
+            class="rsm-quick-best"
+            :disabled="sortedRequestDonors[0].localGrain < SUPPLY_WAGON_RULES.MIN_GRAIN"
+            @click="sendQuickRequestedSupply(sortedRequestDonors[0].code, 50)"
+          >
+            ⚡ {{ t('cb.req.callBest', { c: sortedRequestDonors[0].short }) }}
+          </button>
+        </div>
+
+        <div class="rsm-list">
+          <article v-for="d in sortedRequestDonors" :key="d.code" class="rsm-row" :class="{ sent: d.sentAmount > 0 }">
+            <div class="rsm-info">
+              <div class="rsm-row-top">
+                <b>{{ d.name }}</b>
+                <span class="nic-zone-pill" :class="d.isDeepRear ? 'rear' : (d.frontlineDist === 1 ? 'res' : 'front')">
+                  {{ d.isDeepRear ? t('cb.rad.deepRear') : (d.frontlineDist === 1 ? t('cb.rad.reserve') : t('cb.rad.front')) }}
+                </span>
+                <span v-if="d.sentAmount > 0" class="rsm-sent-badge">✓ {{ t('cb.req.sentBadge', { n: d.sentAmount }) }}</span>
+              </div>
+              <div class="rsm-meta">
+                <span>🌾 <b>{{ d.localGrain }}</b> / {{ d.localGrainMax }} kg ({{ d.grainPct }}%)</span>
+                <span>📏 <b>{{ d.distKm }} km</b> ({{ d.distLi }} {{ t('cb.req.liUnit') }})</span>
+                <span>🗓️ <b>~{{ d.etaDays }} {{ t('cb.req.dayUnit') }}</b> ({{ d.etaSec }}s)</span>
+              </div>
+            </div>
+            <div class="rsm-acts">
+              <button type="button" :disabled="d.localGrain < SUPPLY_WAGON_RULES.MIN_GRAIN" @click="sendQuickRequestedSupply(d.code, 25)">25%</button>
+              <button type="button" class="primary" :disabled="d.localGrain < SUPPLY_WAGON_RULES.MIN_GRAIN" @click="sendQuickRequestedSupply(d.code, 50)">50%</button>
+              <button type="button" :disabled="d.localGrain < SUPPLY_WAGON_RULES.MIN_GRAIN" @click="sendQuickRequestedSupply(d.code, 75)">75%</button>
+            </div>
+          </article>
+        </div>
+      </section>
+    </div>
 
     <!-- MODAL CÀI ĐẶT 3 KIỂU ĐIỀU KHIỂN & TÙY CHỈNH TỪNG NÚT -->
     <ConquestControlModal
@@ -8817,6 +9032,36 @@ onBeforeUnmount(() => {
 .nic-rec-btn{background:linear-gradient(135deg,#2563eb,#1d4ed8);border-color:#93c5fd;color:#eff6ff}
 .nic-rec-btn.paused{background:linear-gradient(135deg,#b45309,#92400e);border-color:#fcd34d;color:#fef3c7}
 .nic-demob-btn{background:linear-gradient(135deg,#15803d,#166534);border-color:#86efac;color:#ecfdf5}
+.nic-req-btn{background:linear-gradient(135deg,#0284c7,#0369a1);border-color:#7dd3fc;color:#f0f9ff}
+
+.req-supply-backdrop{position:fixed;inset:0;z-index:85;background:rgba(6,10,18,.74);backdrop-filter:blur(4px);display:grid;place-items:center;padding:14px}
+.req-supply-modal{width:min(640px,96vw);max-height:84vh;display:flex;flex-direction:column;gap:10px;padding:16px 18px;border-radius:14px;background:linear-gradient(175deg,rgba(20,28,44,.98),rgba(11,16,28,.98));border:1px solid rgba(230,184,92,.48);box-shadow:0 20px 52px rgba(0,0,0,.68);color:#f7eedb}
+.rsm-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.rsm-eyebrow{display:block;font-size:.7rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#7dd3fc}
+.rsm-head h3{margin:2px 0 0;font-size:1.05rem;color:#fde68a;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.rsm-head h3 small{font-size:.78rem;color:#cbd5e1;font-weight:700}
+.rsm-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.rsm-sorts{display:flex;gap:5px;flex-wrap:wrap}
+.rsm-sorts button{height:28px;padding:0 10px;border-radius:8px;border:1px solid rgba(230,184,92,.25);background:rgba(15,23,42,.82);color:#cbd5e1;font-size:.74rem;font-weight:700;cursor:pointer}
+.rsm-sorts button.active{border-color:#f0c45c;background:rgba(230,184,92,.18);color:#fde68a}
+.rsm-quick-best{height:30px;padding:0 12px;border-radius:8px;border:1px solid #7dd3fc;background:linear-gradient(135deg,#0284c7,#0369a1);color:#f0f9ff;font-size:.75rem;font-weight:800;cursor:pointer}
+.rsm-quick-best:hover{filter:brightness(1.1)}
+.rsm-quick-best:disabled{opacity:.45;cursor:not-allowed}
+.rsm-list{overflow-y:auto;display:grid;gap:7px;padding-right:4px}
+.rsm-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border-radius:10px;background:rgba(15,22,36,.84);border:1px solid rgba(230,184,92,.2);transition:border-color .15s}
+.rsm-row:hover{border-color:rgba(125,211,252,.5)}
+.rsm-row.sent{border-color:rgba(74,214,161,.55);background:rgba(18,36,34,.75)}
+.rsm-info{display:grid;gap:4px;min-width:0}
+.rsm-row-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rsm-row-top b{font-size:.86rem;color:#fbf3e0}
+.rsm-sent-badge{font-size:.68rem;font-weight:800;color:#86efac;background:rgba(21,128,61,.26);border:1px solid rgba(134,239,172,.4);padding:1px 6px;border-radius:999px}
+.rsm-meta{display:flex;gap:10px;flex-wrap:wrap;font-size:.74rem;color:#cbd5e1}
+.rsm-meta b{color:#fde68a}
+.rsm-acts{display:flex;gap:5px;flex-shrink:0}
+.rsm-acts button{height:30px;min-width:44px;padding:0 8px;border-radius:7px;border:1px solid rgba(230,184,92,.35);background:rgba(24,34,54,.92);color:#f7eedb;font-size:.74rem;font-weight:800;cursor:pointer}
+.rsm-acts button:hover{border-color:#f0c45c;background:rgba(230,184,92,.2)}
+.rsm-acts button.primary{border-color:#facc15;background:linear-gradient(135deg,#eab308,#ca8a04);color:#1a1205}
+.rsm-acts button:disabled{opacity:.38;cursor:not-allowed}
 .nic-pros,.nic-cons{margin:0;font-size:.68rem;line-height:1.28}
 .nic-pros{color:#a8f7c0}
 .nic-cons{color:#ffb8a8}

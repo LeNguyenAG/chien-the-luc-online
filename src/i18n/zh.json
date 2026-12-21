@@ -2538,7 +2538,24 @@
       "front": "前线",
       "demob": "屯田",
       "inspect": "详情",
-      "cancel": "取消"
+      "cancel": "取消",
+      "reqSupply": "急调军粮",
+      "reqSub": "调运至此"
+    },
+    "req": {
+      "btn": "急调军粮",
+      "eyebrow": "紧急调拨军粮",
+      "title": "紧急调粮",
+      "sortSmart": "近且富足",
+      "sortGrain": "存粮最多",
+      "sortFast": "最快到达",
+      "callBest": "速调 {c} (50%)",
+      "liUnit": "里",
+      "dayUnit": "天",
+      "sentBadge": "已发 {n} kg",
+      "noDonors": "暂无连通且存粮充足的城池可支援 {c}！",
+      "donorEmpty": "该城可用军粮不足！",
+      "sentToast": "🚚 已从 {from} 急调 {amt} kg 军粮运往 {to}！"
     }
   },
   "geo": {
