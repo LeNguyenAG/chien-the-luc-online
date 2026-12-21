@@ -162,9 +162,100 @@ export function getBattleAssetVersion() {
  * Giữ NGUYÊN tuyệt đối chiều rộng chia đều 6 cột (cellW = naturalWidth / 6) để không bao giờ
  * bị rung/lệch khung animation, đồng thời giúp chân lính/ngựa/bánh xe chạm đúng mặt đất!
  */
+/**
+ * Nâng độ phân giải & khử mờ (Upscale 2x–3x + Unsharp Mask + Làm sắc viền Alpha + Viền mực mảnh 1px)
+ * ĐÚNG 1 LẦN DUY NHẤT khi mỗi sprite .webp tải xong (~2ms tổng, cache vĩnh viễn -> 0ms thêm mỗi frame 60 FPS!).
+ * Giúp các sprite nhỏ (Tướng 171x96, Xe hậu cần 171x96, Đội quân 228x128, Lính 683x384) hiển thị sắc nét và nổi bật trên mọi nền địa hình.
+ */
+function buildSharpenedSpriteCanvas(img, cols) {
+  if (typeof document === 'undefined' || !img?.naturalWidth || !img?.naturalHeight) return img;
+  const srcW = img.naturalWidth;
+  const srcH = img.naturalHeight;
+  const frameW = srcW / Math.max(1, cols);
+  // Sprite rất nhỏ (< 60px/khung: Tướng, Hậu cần, Đội quân) -> upscale 3x; sprite vừa (< 140px/khung: Lính) -> upscale 2x
+  const up = frameW < 60 ? 3 : (frameW < 140 ? 2 : 1);
+  if (up <= 1) return img;
+
+  try {
+    const w = srcW * up;
+    const h = srcH * up;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return img;
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, w, h);
+
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const src = new Uint8ClampedArray(imgData.data);
+    const dst = imgData.data;
+
+    // 1. Unsharp Mask 3x3 + tăng nhẹ độ tương phản vi mô + làm gọn viền alpha mờ
+    const sharpen = up >= 3 ? 0.85 : 0.62;
+    const contrast = 1.09;
+    const stride = w * 4;
+
+    for (let y = 1; y < h - 1; y += 1) {
+      const rowOff = y * stride;
+      for (let x = 1; x < w - 1; x += 1) {
+        const i = rowOff + x * 4;
+        const aRaw = src[i + 3];
+        if (aRaw < 24) {
+          dst[i + 3] = 0;
+          continue;
+        }
+        // Làm gọn viền bán trong suốt để hết cảm giác nhòe bóng ma
+        const aSharp = aRaw >= 188 ? 255 : Math.min(255, Math.round(((aRaw - 24) / 164) * 255));
+        dst[i + 3] = aSharp;
+
+        for (let ch = 0; ch < 3; ch += 1) {
+          const center = src[i + ch];
+          const avgNb = (
+            src[i - 4 + ch]
+            + src[i + 4 + ch]
+            + src[i - stride + ch]
+            + src[i + stride + ch]
+          ) * 0.25;
+          let v = center + (center - avgNb) * sharpen;
+          v = (v - 128) * contrast + 128;
+          dst[i + ch] = v < 0 ? 0 : (v > 255 ? 255 : v);
+        }
+      }
+    }
+
+    // 2. Viền mực trầm siêu mảnh 1px quanh đường bao nhân vật (giúp Tướng, Lính, Xe Lương tách khối rõ trên nền cát/cỏ!)
+    const snap = new Uint8ClampedArray(dst);
+    for (let y = 1; y < h - 1; y += 1) {
+      const rowOff = y * stride;
+      for (let x = 1; x < w - 1; x += 1) {
+        const i = rowOff + x * 4;
+        if (snap[i + 3] > 60) continue;
+        const hasOpaqueNb = snap[i - 4 + 3] > 180
+          || snap[i + 4 + 3] > 180
+          || snap[i - stride + 3] > 180
+          || snap[i + stride + 3] > 180;
+        if (hasOpaqueNb) {
+          dst[i] = 24;
+          dst[i + 1] = 18;
+          dst[i + 2] = 12;
+          dst[i + 3] = 155;
+        }
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    return c;
+  } catch {
+    return img;
+  }
+}
+
 function calibrateSpriteRowMetrics(img, rows, cols) {
-  const w = img.naturalWidth || 1;
-  const h = img.naturalHeight || 1;
+  const w = img.naturalWidth || img.width || 1;
+  const h = img.naturalHeight || img.height || 1;
   const cellW = w / cols;
   const fixedSw = Math.max(1, Math.floor(cellW));
   const fallbackRows = [];
@@ -253,10 +344,12 @@ function ensureSpriteEntry(key) {
   if (!entry) {
     const img = new Image();
     img.decoding = 'async';
-    entry = { key, meta, img, status: 'loading', metrics: null, promise: null };
+    entry = { key, meta, img, source: img, status: 'loading', metrics: null, promise: null };
     entry.promise = new Promise((resolve) => {
       img.onload = () => {
-        entry.metrics = calibrateSpriteRowMetrics(img, meta.rows, meta.cols);
+        const sharpSrc = buildSharpenedSpriteCanvas(img, meta.cols);
+        entry.source = sharpSrc;
+        entry.metrics = calibrateSpriteRowMetrics(sharpSrc, meta.rows, meta.cols);
         entry.status = 'ready';
         battleAssetVersion += 1;
         resolve(entry);
@@ -371,7 +464,8 @@ export function drawSpriteSheetFrame(ctx, {
   const entry = getReadySpriteAsset(spriteKey);
   if (!entry) return { drawn: false, drawW: 0, drawH: 0 };
 
-  const { img, meta, metrics } = entry;
+  const { img, source, meta, metrics } = entry;
+  const drawSrc = source || img;
   const safeRow = Math.max(0, Math.min(metrics.rows - 1, row));
   const col = ((frameIdx % metrics.cols) + metrics.cols) % metrics.cols;
   const rb = metrics.rowBounds[safeRow];
@@ -394,7 +488,7 @@ export function drawSpriteSheetFrame(ctx, {
   ctx.translate(x, y);
   if (facing < 0) ctx.scale(-1, 1);
   // Đặt chân đơn vị sát mốc y (dư 3px cho bóng đổ dưới móng/chân)
-  ctx.drawImage(img, sx, sy, sw, sh, -drawW * 0.5, -drawH + 3 * scale, drawW, drawH);
+  ctx.drawImage(drawSrc, sx, sy, sw, sh, -drawW * 0.5, -drawH + 3 * scale, drawW, drawH);
   ctx.restore();
 
   return { drawn: true, drawW, drawH };
