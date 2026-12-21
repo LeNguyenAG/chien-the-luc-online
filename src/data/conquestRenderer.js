@@ -2639,6 +2639,128 @@ function drawClassicalMapLabel(ctx, text, x, y, size = 28, fill = '#f4ead2', str
   ctx.restore();
 }
 
+// === LỚP VÂN CHẤT LIỆU ĐỊA HÌNH SIÊU NÉT 1:1 PIXEL (BAKE 1 LẦN, 0MS MỖI FRAME 60 FPS) ===
+const terrainDetailPatternCache = new Map();
+
+function getOrCreateTerrainDetailTile(biomeCode = 'TRUNG_NGUYEN') {
+  if (typeof document === 'undefined') return null;
+  const key = biomeCode || 'TRUNG_NGUYEN';
+  const cached = terrainDetailPatternCache.get(key);
+  if (cached) return cached;
+
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const g = c.getContext('2d');
+  if (!g) return null;
+
+  // Nền xám trung tính (#808080) để khi hòa trộn overlay/soft-light không làm tối hay sáng lệch màu bản đồ gốc
+  g.fillStyle = '#808080';
+  g.fillRect(0, 0, size, size);
+
+  // PRNG cố định theo từng biome để vân sắc nét và đồng nhất giữa các lần mở
+  let seed = 1337;
+  for (let i = 0; i < key.length; i += 1) seed = (seed * 31 + key.charCodeAt(i)) >>> 0;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+
+  // 1. Hạt cát / vân giấy cổ 1–2px (tạo độ sắc nét vi mô cực rõ ở mọi mức zoom)
+  const img = g.getImageData(0, 0, size, size);
+  const d = img.data;
+  const isArid = key === 'BAC_CUONG' || key === 'THAO_NGUYEN';
+  const grainAmp = isArid ? 28 : 22;
+  for (let i = 0; i < d.length; i += 4) {
+    const n = (rand() - 0.5) * 2 * grainAmp;
+    const v = Math.max(0, Math.min(255, Math.round(128 + n)));
+    d[i] = v;
+    d[i + 1] = v;
+    d[i + 2] = Math.max(0, Math.min(255, v - (isArid ? 3 : 1)));
+    d[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+
+  // 2. Nét địa hình đặc trưng theo Biome (vẽ lặp không viền — wrap 256px)
+  g.lineCap = 'round';
+  if (isArid) {
+    // Gợn cát gió sa mạc / thảo nguyên khô & hạt sỏi nhỏ sắc nét
+    for (let i = 0; i < 42; i += 1) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const len = 14 + rand() * 26;
+      const curve = (rand() - 0.5) * 5;
+      g.strokeStyle = i % 2 === 0 ? 'rgba(220, 212, 195, 0.24)' : 'rgba(54, 46, 36, 0.22)';
+      g.lineWidth = 1;
+      for (const ox of [-size, 0, size]) {
+        g.beginPath();
+        g.moveTo(x + ox, y);
+        g.quadraticCurveTo(x + ox + len * 0.5, y + curve, x + ox + len, y + 1);
+        g.stroke();
+      }
+    }
+  } else if (key === 'BA_THUC' || key === 'RUNG_RAM') {
+    // Vân đá vôi sơn cước & nét bút thủy mặc sắc cạnh
+    for (let i = 0; i < 48; i += 1) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const len = 8 + rand() * 18;
+      const ang = -0.5 + rand() * 1.0;
+      g.strokeStyle = i % 2 === 0 ? 'rgba(216, 218, 206, 0.20)' : 'rgba(42, 48, 38, 0.22)';
+      g.lineWidth = 1.1;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+      g.stroke();
+    }
+  } else {
+    // Trung Nguyên / Giang Nam: thớ giấy cổ + nét phác địa hình cổ điển mảnh
+    for (let i = 0; i < 44; i += 1) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const len = 10 + rand() * 22;
+      g.strokeStyle = i % 2 === 0 ? 'rgba(224, 218, 202, 0.20)' : 'rgba(52, 46, 38, 0.18)';
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + len, y + (rand() - 0.5) * 3);
+      g.stroke();
+    }
+  }
+
+  // 3. Điểm bắt sáng khoáng chất / cát mịn 1px
+  for (let i = 0; i < 90; i += 1) {
+    const x = Math.floor(rand() * size);
+    const y = Math.floor(rand() * size);
+    g.fillStyle = i % 3 === 0 ? 'rgba(255, 248, 230, 0.22)' : 'rgba(32, 26, 18, 0.18)';
+    g.fillRect(x, y, 1.5, 1.5);
+  }
+
+  terrainDetailPatternCache.set(key, c);
+  return c;
+}
+
+/**
+ * Phủ lớp vân địa hình siêu nét 1:1 buffer pixel (chỉ gọi lúc bake staticSceneCanvas & zoomedStaticTile -> 0ms mỗi frame!).
+ */
+export function drawCrispTerrainDetailOverlay(ctx, biomeCode, bufW, bufH, offsetX = 0, offsetY = 0) {
+  const tile = getOrCreateTerrainDetailTile(biomeCode);
+  if (!tile || !ctx) return;
+  const pat = ctx.createPattern(tile, 'repeat');
+  if (!pat) return;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const ox = ((offsetX % 256) + 256) % 256;
+  const oy = ((offsetY % 256) + 256) % 256;
+  ctx.translate(ox - 256, oy - 256);
+  ctx.globalCompositeOperation = 'overlay';
+  ctx.globalAlpha = 0.34;
+  ctx.fillStyle = pat;
+  ctx.fillRect(0, 0, bufW + 512, bufH + 512);
+  ctx.restore();
+}
+
 export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapsed = 0, W = 3200, H = 1800, liveNodes = null, factionById = null) {
   if (!terrainFeatures) return;
   const isFlood = weather?.code === 'NUOC_LEN';
@@ -3105,13 +3227,13 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
     for (let pi = 0; pi < peaks.length; pi += 1) {
       const pk = peaks[pi];
       const mGrad = ctx.createLinearGradient(pk.ox - pk.w * 0.3, pk.oy - pk.h, pk.ox + pk.w * 0.2, pk.oy + 24);
-      mGrad.addColorStop(0, '#c0b08a');
+      mGrad.addColorStop(0, '#c8b68e');
       mGrad.addColorStop(0.32, pk.col);
-      mGrad.addColorStop(0.85, '#3b372c');
-      mGrad.addColorStop(1, 'rgba(42, 38, 28, 0.18)');
+      mGrad.addColorStop(0.82, '#453e30');
+      mGrad.addColorStop(1, 'rgba(54, 46, 34, 0.04)');
       ctx.fillStyle = mGrad;
-      ctx.strokeStyle = 'rgba(34, 30, 22, 0.78)';
-      ctx.lineWidth = isGiant ? 2.8 : 2.1;
+      ctx.strokeStyle = 'rgba(40, 34, 24, 0.46)';
+      ctx.lineWidth = isGiant ? 2.0 : 1.6;
       // Đường đỉnh đá răng cưa bất đối xứng kiểu tranh sơn thủy thật
       ctx.beginPath();
       ctx.moveTo(pk.ox - pk.w, pk.oy + 24);
@@ -3152,8 +3274,8 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
       ctx.lineTo(pk.ox - pk.w * 0.58, pk.oy + 4);
       ctx.stroke();
 
-      // Ánh sáng sườn đá vôi / đỉnh tuyết cổ điển
-      ctx.fillStyle = (isSnow || m.snowy) ? 'rgba(238, 244, 248, 0.82)' : 'rgba(232, 220, 192, 0.36)';
+      // Ánh sáng sườn đá vôi / đỉnh tuyết cổ điển (ấm dịu tiệp màu nền sa bàn)
+      ctx.fillStyle = (isSnow || m.snowy) ? 'rgba(234, 232, 222, 0.62)' : 'rgba(232, 218, 186, 0.30)';
       ctx.beginPath();
       ctx.moveTo(pk.ox, pk.oy - pk.h);
       ctx.lineTo(pk.ox - pk.w * 0.16, pk.oy - pk.h * 0.72);
@@ -3827,7 +3949,7 @@ export function drawLiveFactionTerritoryTint(ctx, nodes = [], factionById = {}, 
         data[p4] = rgb[0];
         data[p4 + 1] = rgb[1];
         data[p4 + 2] = rgb[2];
-        data[p4 + 3] = nearEdge ? 72 : 34;
+        data[p4 + 3] = nearEdge ? 64 : 20;
       }
     }
   }

@@ -129,6 +129,7 @@ import {
   drawAmbushSquad,
   drawAncientCannon,
   drawAnimatedWaterRipples,
+  drawCrispTerrainDetailOverlay,
   drawCurvedRoadNetwork,
   drawDynamicNodeOverlays,
   drawDynamicRoadOverlays,
@@ -6587,10 +6588,11 @@ function ensureStaticSceneCache() {
   const sctx = staticSceneCanvas.getContext('2d', { alpha: false });
   if (!sctx) return;
 
-  // Bake toàn bộ 5 lớp tĩnh (Bản đồ gốc + Địa hình + Màu lãnh thổ + Quan Đạo nền + Kiến trúc công trình .webp & biển tên)
+  // Bake toàn bộ 5 lớp tĩnh (Bản đồ gốc + Vân địa hình 1:1 sắc nét + Địa hình + Màu lãnh thổ + Quan Đạo nền)
   // Không vẽ lại mỗi frame 60 FPS; khi pan/zoom chỉ cần 1 lệnh drawImage từ staticSceneCanvas!
   sctx.setTransform(1, 0, 0, 1, 0, 0);
   sctx.drawImage(bgCanvas, 0, 0, bufW, bufH);
+  drawCrispTerrainDetailOverlay(sctx, state.biome?.code, bufW, bufH, 0, 0);
   sctx.setTransform(pixelScale, 0, 0, pixelScale, 0, 0);
   drawTacticalTerrainOverlay(sctx, state.terrainFeatures, state.weather, 0, W, H, state.nodes, state.factionById);
   drawLiveFactionTerritoryTint(sctx, state.nodes, state.factionById, W, H);
@@ -6702,6 +6704,9 @@ function ensureZoomedStaticTile(z, tx, ty) {
   } else if (bgCanvas) {
     zctx.drawImage(bgCanvas, 0, 0, W, H);
   }
+  // Phủ lớp vân địa hình 1:1 pixel màn hình ở đúng góc bù (tx, ty) -> zoom 200%-400% mặt đất vẫn nét căng, 0ms mỗi frame!
+  drawCrispTerrainDetailOverlay(zctx, state.biome?.code, bufW, bufH, tx, ty);
+  zctx.setTransform(pixelScale * z, 0, 0, pixelScale * z, tx, ty);
 
   drawTacticalTerrainOverlay(zctx, state.terrainFeatures, state.weather, 0, W, H, state.nodes, state.factionById);
   drawLiveFactionTerritoryTint(zctx, state.nodes, state.factionById, W, H);
