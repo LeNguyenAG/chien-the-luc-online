@@ -556,9 +556,13 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .campaign-shell {
-  padding: 20px;
+  padding: 22px;
   display: grid;
-  gap: 14px;
+  gap: 16px;
+  background:
+    radial-gradient(circle at 10% 8%, rgba(45, 148, 112, 0.16), transparent 42%),
+    radial-gradient(circle at 92% 6%, rgba(232, 176, 68, 0.16), transparent 40%),
+    linear-gradient(165deg, rgba(24, 32, 46, 0.95), rgba(14, 18, 28, 0.98));
 }
 
 .campaign-head {
@@ -577,7 +581,9 @@ onBeforeUnmount(() => {
 
 .campaign-title h2 {
   margin: 4px 0 0;
-  font-size: 24px;
+  font-size: 27px;
+  color: #fce7ad;
+  text-shadow: 0 2px 12px rgba(230, 184, 92, 0.24);
 }
 
 .campaign-stats {
@@ -591,12 +597,13 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 13px;
-  border-radius: 10px;
-  border: 1px solid var(--line-strong);
-  background: rgba(216, 174, 98, 0.12);
-  color: var(--gold-light);
+  padding: 8px 14px;
+  border-radius: 3px 10px 3px 10px;
+  border: 1px solid rgba(244, 206, 124, 0.56);
+  background: linear-gradient(180deg, rgba(164, 116, 36, 0.28), rgba(76, 52, 16, 0.42));
+  color: #fde69e;
   font-size: 13px;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 192, 0.24);
 }
 
 .upgrade-open-btn {

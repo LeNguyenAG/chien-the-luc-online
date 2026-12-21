@@ -417,23 +417,23 @@ onBeforeUnmount(() => {
     <!-- TAB CHUYỂN GIỮA BẢN ĐỒ CHIẾN DỊCH & PHÒNG ĐẤU ONLINE -->
     <template v-else>
       <nav class="lobby-tabs panel">
-        <button type="button" :class="{ active: lobbyTab === 'CAMPAIGN' }" @click="lobbyTab = 'CAMPAIGN'">
+        <button type="button" class="tab-campaign" :class="{ active: lobbyTab === 'CAMPAIGN' }" @click="lobbyTab = 'CAMPAIGN'">
           <MapIcon :size="16" /> {{ t('lobby.tabCampaign') }}
         </button>
         <button type="button" class="ranked-nav-btn" :class="{ active: lobbyTab === 'RANKED' }" @click="lobbyTab = 'RANKED'">
           <Flame :size="16" /> {{ t('lobby.tabRanked') }}
         </button>
-        <button type="button" :class="{ active: lobbyTab === 'ARMY' }" @click="lobbyTab = 'ARMY'">
+        <button type="button" class="tab-army" :class="{ active: lobbyTab === 'ARMY' }" @click="lobbyTab = 'ARMY'">
           <Shield :size="16" /> {{ t('lobby.tabArmy') }}
         </button>
-        <button type="button" :class="{ active: lobbyTab === 'HISTORY' }" @click="lobbyTab = 'HISTORY'">
+        <button type="button" class="tab-history" :class="{ active: lobbyTab === 'HISTORY' }" @click="lobbyTab = 'HISTORY'">
           <Trophy :size="16" /> {{ t('lobby.tabHistory') }}
         </button>
-        <button type="button" :class="{ active: lobbyTab === 'FRIENDS' }" @click="lobbyTab = 'FRIENDS'">
+        <button type="button" class="tab-friends" :class="{ active: lobbyTab === 'FRIENDS' }" @click="lobbyTab = 'FRIENDS'">
           <Users :size="16" /> {{ t('lobby.tabFriends') }}
           <span v-if="pendingFriendCount > 0" class="tab-badge">{{ pendingFriendCount }}</span>
         </button>
-        <button type="button" :class="{ active: lobbyTab === 'ROOMS' }" @click="lobbyTab = 'ROOMS'">
+        <button type="button" class="tab-rooms" :class="{ active: lobbyTab === 'ROOMS' }" @click="lobbyTab = 'ROOMS'">
           <Users :size="16" /> {{ t('lobby.tabRooms', { count: mp.rooms.length }) }}
         </button>
       </nav>
@@ -818,8 +818,36 @@ onBeforeUnmount(() => {
 .lobby-tabs .ranked-nav-btn.active {
   color: #fff6df;
   border-color: #f4b956;
-  background: linear-gradient(180deg, rgba(188, 50, 38, 0.68), rgba(118, 24, 18, 0.8));
-  box-shadow: inset 0 1px 0 rgba(255, 220, 178, 0.35), 0 6px 18px rgba(180, 42, 32, 0.32);
+  background: linear-gradient(180deg, rgba(196, 52, 40, 0.78), rgba(124, 24, 18, 0.88));
+  box-shadow: inset 0 1px 0 rgba(255, 224, 182, 0.38), 0 6px 18px rgba(196, 48, 36, 0.38);
+}
+
+.lobby-tabs .tab-army.active {
+  color: #e4fff3;
+  border-color: #5ee0aa;
+  background: linear-gradient(180deg, rgba(36, 128, 92, 0.72), rgba(20, 74, 54, 0.86));
+  box-shadow: inset 0 1px 0 rgba(180, 252, 220, 0.35), 0 6px 18px rgba(42, 148, 108, 0.34);
+}
+
+.lobby-tabs .tab-history.active {
+  color: #fff7dc;
+  border-color: #f5c962;
+  background: linear-gradient(180deg, rgba(176, 120, 32, 0.72), rgba(102, 64, 14, 0.86));
+  box-shadow: inset 0 1px 0 rgba(255, 238, 184, 0.38), 0 6px 18px rgba(198, 138, 36, 0.34);
+}
+
+.lobby-tabs .tab-friends.active {
+  color: #e6f5ff;
+  border-color: #6bc0f2;
+  background: linear-gradient(180deg, rgba(40, 104, 158, 0.74), rgba(22, 60, 96, 0.88));
+  box-shadow: inset 0 1px 0 rgba(190, 234, 255, 0.35), 0 6px 18px rgba(52, 130, 196, 0.34);
+}
+
+.lobby-tabs .tab-rooms.active {
+  color: #ffe8f2;
+  border-color: #e286b0;
+  background: linear-gradient(180deg, rgba(138, 54, 96, 0.72), rgba(82, 28, 56, 0.86));
+  box-shadow: inset 0 1px 0 rgba(255, 206, 228, 0.32), 0 6px 18px rgba(164, 62, 112, 0.32);
 }
 
 .list-header {
@@ -877,13 +905,13 @@ onBeforeUnmount(() => {
   position: relative;
   overflow: hidden;
   padding: 18px 20px;
-  border: 1px solid rgba(219, 184, 116, 0.24);
-  border-left: 3px solid var(--gold);
+  border: 1px solid rgba(226, 188, 114, 0.28);
+  border-left: 3.5px solid var(--gold);
   border-radius: 3px 14px 3px 14px;
   background:
-    radial-gradient(circle at 94% 12%, rgba(216, 174, 98, 0.08), transparent 42%),
-    linear-gradient(160deg, rgba(36, 28, 19, 0.9), rgba(20, 15, 10, 0.94));
-  box-shadow: inset 0 1px 0 rgba(255, 232, 178, 0.14), 0 10px 24px rgba(0, 0, 0, 0.32);
+    radial-gradient(circle at 94% 12%, rgba(230, 184, 92, 0.12), transparent 44%),
+    linear-gradient(160deg, rgba(30, 38, 54, 0.92), rgba(17, 22, 34, 0.96));
+  box-shadow: inset 0 1px 0 rgba(255, 238, 192, 0.16), 0 10px 26px rgba(4, 6, 12, 0.42);
   display: grid;
   gap: 10px;
   transition: border-color 0.2s ease, transform 0.2s cubic-bezier(0.22, 0.8, 0.28, 1), box-shadow 0.2s ease;

@@ -1962,9 +1962,9 @@ onBeforeUnmount(() => {
 .eb-track{height:7px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden}
 .eb-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#f59e0b,#fde047,#38bdf8);transition:width .35s ease}
 @media (max-width:640px){.grade-rank-showcase{grid-template-columns:1fr}.grade-emblem-box{border-right:0;border-bottom:1px solid rgba(255,255,255,.1);padding-right:0;padding-bottom:10px}}
-.cq-hero{display:flex;justify-content:space-between;align-items:center;gap:18px;padding:20px 22px;border-top:3px solid #63b582;background:radial-gradient(circle at 86% 14%,#2d8c5a2b,transparent 38%),linear-gradient(145deg,#151d17,#100e0b)}
-.cq-hero h1{margin:4px 0 8px;color:#f4e2b8;font:800 clamp(22px,2.6vw,32px) "Segoe UI",Inter,system-ui,sans-serif}
-.cq-hero p{margin:0;max-width:800px;color:#c2cbbd;line-height:1.52;font-size:.88rem}
+.cq-hero{display:flex;justify-content:space-between;align-items:center;gap:18px;padding:22px 24px;border-top:3px solid #52cc99;background:radial-gradient(circle at 86% 14%,rgba(56,173,130,.24),transparent 42%),radial-gradient(circle at 12% 85%,rgba(230,180,82,.16),transparent 42%),linear-gradient(148deg,#162629,#151c29 56%,#121622)}
+.cq-hero h1{margin:4px 0 8px;color:#fce7ad;font:700 clamp(24px,2.8vw,34px) var(--font-display);letter-spacing:.02em}
+.cq-hero p{margin:0;max-width:800px;color:#c3d0dc;line-height:1.52;font-size:.88rem}
 .hero-btns{display:flex;gap:8px;flex-wrap:wrap}
 
 .guide-backdrop{position:fixed;inset:0;z-index:130;background:#070604dd;display:grid;place-items:center;padding:16px}
@@ -1988,7 +1988,7 @@ onBeforeUnmount(() => {
 .slot-indicator button{padding:4px 9px;border-radius:8px;border:1px solid #594c36;border-left:3px solid var(--sc);background:#1b1610;color:#ded0b4;font-size:.73rem;cursor:pointer}
 .slot-indicator button.active{border-color:#f0ca68;background:#352812;color:#fff2c2;font-weight:700}
 
-.svg-map-wrap{border-radius:12px;border:1px solid #524530;background:radial-gradient(circle at 50% 45%,#221c14,#110e0a);padding:8px}
+.svg-map-wrap{border-radius:4px 14px 4px 14px;border:1px solid rgba(226,188,114,.32);background:radial-gradient(circle at 50% 45%,#1d2738,#0e131e);padding:8px}
 .territory-svg{width:100%;height:auto;max-height:360px;display:block}
 .map-region{cursor:pointer}
 .map-region polygon{transition:fill-opacity .15s ease,stroke-width .15s ease}
