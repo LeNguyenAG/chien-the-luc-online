@@ -164,6 +164,8 @@ const paused = ref(false);
 const showHelp = ref(false);
 const showHistory = ref(false);
 const showControls = ref(false);
+const showItemsBag = ref(false);
+const TACTICAL_ITEM_LIST = Object.values(CONQUEST_TACTICAL_ITEMS);
 const hudCollapsed = ref(false);
 const activeHudPopover = ref(null); // null | 'weather' | 'grain' | 'prod'
 function toggleHudPopover(key) {
@@ -2169,33 +2171,112 @@ function useTacticalItem(factionId, preferredIndex = 0) {
     return true;
   }
 
+  if (item.code === 'LUONG_KHO') {
+    const spec = CONQUEST_TACTICAL_ITEMS.LUONG_KHO;
+    const myCities = state.nodes.filter((n) => n.ownerId === factionId);
+    const targetCity = (focusNode.ownerId === factionId ? focusNode : null)
+      || myCities.sort((a, b) => (a.localGrain || 0) - (b.localGrain || 0))[0];
+    if (!targetCity) return false;
+    const cap = Number(targetCity.localGrainMax || (targetCity.tier === 'KHO_LUONG' ? 2400 : 1400));
+    targetCity.localGrain = Math.min(cap, Number(targetCity.localGrain || 0) + spec.localGrainGain);
+    faction.grain = Math.min(GRAIN_LOGISTICS_RULES.MAX_GRAIN, Number(faction.grain || 0) + spec.factionGrainGain);
+    faction.items.splice(idx, 1);
+    spawnRing(targetCity.x, targetCity.y, '#86efac', 95);
+    spawnParticles(targetCity.x, targetCity.y, '#fde047', 14);
+    spawnFloat(targetCity.x, targetCity.y - 44, `🎒 +${spec.localGrainGain}🌾 ${targetCity.short}`, '#bbf7d0');
+    pushFeed(`🎒 ${faction.baseName} phát Lương Khô Cấp Cứu (+${spec.localGrainGain}🌾) cho ${targetCity.name}!`);
+    playArenaSfx('harvest', muted.value);
+    syncHud();
+    return true;
+  }
+
+  if (item.code === 'XUNG_XA') {
+    const spec = CONQUEST_TACTICAL_ITEMS.XUNG_XA;
+    let enemyNode = (focusNode.ownerId && !isAllyOwner(focusNode.ownerId, factionId)) ? focusNode : null;
+    if (!enemyNode) {
+      let bestDist = Infinity;
+      for (let i = 0; i < state.nodes.length; i += 1) {
+        const n = state.nodes[i];
+        if (!n.ownerId || isAllyOwner(n.ownerId, factionId)) continue;
+        const d = Math.hypot(n.x - focusNode.x, n.y - focusNode.y);
+        if (d < bestDist) { bestDist = d; enemyNode = n; }
+      }
+    }
+    if (!enemyNode) return false;
+    const maxWall = Number(enemyNode.wallMaxHp || 60);
+    const dmg = Math.max(spec.wallDamageMin, Math.round(maxWall * spec.wallDamagePct));
+    enemyNode.wallHp = Math.max(0, Number(enemyNode.wallHp ?? maxWall) - dmg);
+    enemyNode.turretCd = Math.max(enemyNode.turretCd || 0, spec.stunSec);
+    enemyNode.siegeShake = 0.5;
+    faction.items.splice(idx, 1);
+    spawnRing(enemyNode.x, enemyNode.y, '#f97316', 105);
+    spawnParticles(enemyNode.x, enemyNode.y, '#d6b48a', 18);
+    spawnSmoke(enemyNode.x, enemyNode.y, 4);
+    spawnFloat(enemyNode.x, enemyNode.y - 44, `🪵 -${dmg}🧱 ${enemyNode.short}!`, '#fdba74');
+    pushFeed(`🪵 ${faction.baseName} đẩy Xung Xa phá ${dmg} độ bền tường thành ${enemyNode.name}!`);
+    playArenaSfx('capture', muted.value);
+    syncHud();
+    return true;
+  }
+
+  if (item.code === 'GIA_CO_TUONG') {
+    const spec = CONQUEST_TACTICAL_ITEMS.GIA_CO_TUONG;
+    const myCities = state.nodes.filter((n) => n.ownerId === factionId);
+    const targetCity = (focusNode.ownerId === factionId ? focusNode : null)
+      || myCities.sort((a, b) => ((a.wallHp ?? a.wallMaxHp ?? 60) / Math.max(1, a.wallMaxHp || 60)) - ((b.wallHp ?? b.wallMaxHp ?? 60) / Math.max(1, b.wallMaxHp || 60)))[0];
+    if (!targetCity) return false;
+    const maxWall = Number(targetCity.wallMaxHp || 60);
+    const heal = Math.round(maxWall * spec.wallHealPct);
+    targetCity.wallHp = Math.min(maxWall, Number(targetCity.wallHp ?? maxWall) + heal);
+    if (!targetCity.units) targetCity.units = createUnitMix(targetCity.troops);
+    targetCity.units.INFANTRY = (targetCity.units.INFANTRY || 0) + spec.militiaBonus;
+    targetCity.troops = sumUnitMix(targetCity.units);
+    faction.items.splice(idx, 1);
+    spawnRing(targetCity.x, targetCity.y, '#60a5fa', 95);
+    spawnParticles(targetCity.x, targetCity.y, '#93c5fd', 14);
+    spawnFloat(targetCity.x, targetCity.y - 44, `🧱 +${heal} tường · +${spec.militiaBonus}⚔`, '#bfdbfe');
+    pushFeed(`🧱 ${faction.baseName} gia cố tường ${targetCity.name} (+${heal}🧱) & huy động +${spec.militiaBonus} nghĩa dũng!`);
+    playArenaSfx('shield', muted.value);
+    syncHud();
+    return true;
+  }
+
+  if (item.code === 'THAM_MA') {
+    const spec = CONQUEST_TACTICAL_ITEMS.THAM_MA;
+    const until = (state.elapsed || 0) + spec.duration;
+    let revealedCount = 0;
+    for (let i = 0; i < state.nodes.length; i += 1) {
+      const n = state.nodes[i];
+      if (isAllyOwner(n.ownerId, factionId)) continue;
+      if (Math.hypot(n.x - focusNode.x, n.y - focusNode.y) <= spec.radius) {
+        const memKey = `${factionId}::${n.code}`;
+        state.intelMemory[memKey] = {
+          revealUntil: Math.max(state.intelMemory[memKey]?.revealUntil || 0, until),
+          reason: 'SCOUT',
+          overwhelmCdUntil: state.intelMemory[memKey]?.overwhelmCdUntil || 0,
+        };
+        revealedCount += 1;
+      }
+    }
+    for (let i = 0; i < (state.ambushCannons || []).length; i += 1) {
+      const ac = state.ambushCannons[i];
+      if (isAllyOwner(ac.ownerId, factionId)) continue;
+      if (Math.hypot(ac.x - focusNode.x, ac.y - focusNode.y) <= spec.radius) {
+        ac.revealedTimer = Math.max(ac.revealedTimer || 0, spec.duration);
+        revealedCount += 1;
+      }
+    }
+    faction.items.splice(idx, 1);
+    lastVisEvalAt = -1;
+    spawnRing(focusNode.x, focusNode.y, '#38bdf8', spec.radius * 0.65);
+    spawnFloat(focusNode.x, focusNode.y - 44, `🐎 Trinh sát lộ ${revealedCount} mục tiêu (${spec.duration}s)`, '#bae6fd');
+    pushFeed(`🐎 ${faction.baseName} tung Đội Thám Mã trinh sát khu vực ${focusNode.name}, phát hiện ${revealedCount} mục tiêu địch!`);
+    playArenaSfx('drum', muted.value);
+    syncHud();
+    return true;
+  }
+
   return false;
-}
-
-function deployGeneralToNode(factionId, targetCode) {
-  const node = state.nodeByCode[targetCode];
-  const faction = state.factionById[factionId];
-  if (!node || !faction || node.ownerId !== factionId) return;
-
-  const ready = (faction.generals || []).filter((g) => g.status === 'SAN_SANG');
-  if (!ready.length) {
-    spawnFloat(node.x, node.y - 34, t('cb.fl.noGen'), '#ffad99');
-    return;
-  }
-  const picked = ready.find((g) => !g.stationedCode) || ready.find((g) => g.stationedCode !== targetCode);
-  if (!picked) {
-    spawnFloat(node.x, node.y - 34, t('cb.fl.allGenHere'), '#ffd98a');
-    return;
-  }
-  picked.stationedCode = targetCode;
-  refreshStationedIcons();
-  spawnParticles(node.x, node.y, '#ffe480', 12);
-  spawnRing(node.x, node.y, '#ffe480', 62);
-  const badge = props.generalsCatalog[picked.role]?.badge || '⚔️';
-  spawnFloat(node.x, node.y - 44, t('cb.fl.genGarr', { b: badge, g: picked.title, c: node.short }), '#ffea9c');
-  pushFeed(t('cb.f.genGarr', { b: badge, g: picked.name, f: faction.baseName, c: node.name }));
-  playArenaSfx('revive', muted.value);
-  refreshCachedRegen();
 }
 
 function massRally(factionId, targetCode) {
@@ -2669,6 +2750,35 @@ function triggerControlAction(factionId, actionId, itemIdx = 0) {
     activateCursorAction(factionId);
     return true;
   }
+  if (actionId === 'toggleItemsBag') {
+    showItemsBag.value = !showItemsBag.value;
+    return true;
+  }
+  if (actionId === 'supplyGrain') {
+    if (supplyTargetMode.value) cancelSupplyTargetMode();
+    else startSupplyTargetMode(cur.sourceCode || cur.focusCode);
+    return true;
+  }
+  if (actionId === 'requestSupply') {
+    openRequestSupplyModal(cur.sourceCode || cur.focusCode);
+    return true;
+  }
+  if (actionId === 'upgradeCity') {
+    upgradeCityInBattle(cur.sourceCode || cur.focusCode, factionId);
+    return true;
+  }
+  if (actionId === 'toggleRecruit') {
+    cycleNodeRecruitMode(cur.sourceCode || cur.focusCode, factionId);
+    return true;
+  }
+  if (actionId === 'demobilize') {
+    demobilizeNodeTroops(cur.sourceCode || cur.focusCode, factionId);
+    return true;
+  }
+  if (actionId === 'toggleAutoRear') {
+    toggleAutoRearGuard(factionId);
+    return true;
+  }
   if (isOnlineGuest.value && factionId === props.onlineCtx?.myFactionId) {
     mp.sendPacket('MP_CONQUEST_CMD', {
       roomId: props.onlineCtx.roomId,
@@ -2681,10 +2791,6 @@ function triggerControlAction(factionId, actionId, itemIdx = 0) {
     const fn = cur.focusCode ? state.nodeByCode[cur.focusCode] : null;
     if (fn) spawnRing(fn.x, fn.y, '#ffe685', 52);
     playArenaSfx(actionId === 'massRally' ? 'march' : 'shoot', muted.value);
-    return true;
-  }
-  if (actionId === 'deployGeneral') {
-    deployGeneralToNode(factionId, cur.focusCode);
     return true;
   }
   if (actionId === 'massRally') {
@@ -4660,11 +4766,19 @@ function updateSimulation(dt) {
             const bonusTroops = CITY_TIER_RULES.TRAI_SON_TAC.farmBonusTroops || 18;
             target.troops += bonusTroops;
             const loot = rollTacticalItemReward();
-            if (attF.items.length < 3) attF.items.push(loot);
+            if (attF.items.length < 5) attF.items.push(loot);
             spawnFloat(target.x, target.y - targetR - 18, t('cb.fl.banditClr', { n: bonusTroops, g: lootGrain, i: loot.icon, it: loot.name }), '#ffe678');
             pushFeed(t('cb.f.banditClr', { f: attF.baseName, c: target.name, n: bonusTroops, g: lootGrain, i: loot.icon, it: loot.name }));
           } else if (['CANH_DONG', 'TRAI_CHAN_NUOI', 'BAI_CA', 'RUNG_SAN'].includes(target.tier)) {
             const tMeta = CITY_TIER_RULES[target.tier];
+            if (!target.farmedOnce) {
+              target.farmedOnce = true;
+              if (attF.items.length < 5 && Math.random() < 0.45) {
+                const farmLoot = rollTacticalItemReward();
+                attF.items.push(farmLoot);
+                pushFeed(`🎒 ${attF.baseName} thu thêm quân nhu ${farmLoot.icon} ${farmLoot.name} tại ${target.name}!`);
+              }
+            }
             spawnFloat(target.x, target.y - targetR - 18, t('cb.fl.capRes', { i: tMeta.icon, c: target.short.toUpperCase(), g: lootGrain, r: tMeta.grainPerSec }), '#9cf7b8');
             pushFeed(t('cb.f.capRes', { i: tMeta.icon, f: attF.baseName, c: target.name, g: lootGrain, r: tMeta.grainPerSec }));
             playSyncSfx('harvest');
@@ -4674,6 +4788,11 @@ function updateSimulation(dt) {
             const bonusR = CITY_TIER_RULES.KHO_LUONG.captureReserveBonus || 10;
             target.troops += bonusT;
             attF.reserveGained = Math.min(CONQUEST_CONSTANTS.MAX_RESERVE_CARRYOVER, attF.reserveGained + bonusR);
+            if (attF.items.length < 5 && Math.random() < 0.45) {
+              const granLoot = rollTacticalItemReward();
+              attF.items.push(granLoot);
+              pushFeed(`🎒 ${attF.baseName} thu giữ quân nhu ${granLoot.icon} ${granLoot.name} từ ${target.name}!`);
+            }
             spawnFloat(target.x, target.y - targetR - 18, t('cb.fl.capGran', { n: bonusT, g: lootGrain }), '#9cf7b8');
             pushFeed(t('cb.f.capGran', { f: attF.baseName, c: target.name, n: bonusT, g: lootGrain, r: bonusR }));
             playSyncSfx('harvest');
@@ -4683,6 +4802,14 @@ function updateSimulation(dt) {
           } else {
             const breachTag = res.wallBroken ? t('cb.breachTag') : '';
             const tierNote = target.tier === 'DO_THANH' ? t('cb.capNote') : '';
+            if (defF && attF.items.length < 5) {
+              const isMajor = ['DO_THANH', 'TRONG_TRAN', 'QUAN_AI_BIEN', 'KHO_LUONG'].includes(target.tier);
+              if (Math.random() < (isMajor ? 0.50 : 0.35)) {
+                const warLoot = rollTacticalItemReward();
+                attF.items.push(warLoot);
+                pushFeed(`🎒 ${attF.baseName} thu chiến lợi phẩm ${warLoot.icon} ${warLoot.name} khi hạ ${target.name}!`);
+              }
+            }
             spawnFloat(target.x, target.y - targetR - 14, t('cb.fl.cap', { b: breachTag, f: attF.baseName, c: target.short, g: lootGrain, n: tierNote }), '#ffe685');
             pushFeed(t('cb.f.cap', { b: breachTag, f: attF.baseName, c: target.name, g: lootGrain }));
           }
@@ -4690,7 +4817,7 @@ function updateSimulation(dt) {
           if (target.huntBuff) {
             attF.huntedBuffs.push(target.huntBuff);
             const bonusItem = rollTacticalItemReward();
-            if (attF.items.length < 3) attF.items.push(bonusItem);
+            if (attF.items.length < 5) attF.items.push(bonusItem);
             spawnFloat(target.x, target.y - targetR - 42, t('cb.fl.claimBuff', { i: target.huntBuff.icon, n: target.huntBuff.name, bi: bonusItem.icon }), '#fff099');
             pushFeed(t('cb.f.claimBuff', { f: attF.baseName, n: target.huntBuff.name, bi: bonusItem.icon, bn: bonusItem.name }));
             target.huntBuff = null;
@@ -8285,7 +8412,6 @@ onMounted(() => {
         else if (payload.cmd === 'DEMOBILIZE_NODE') demobilizeNodeTroops(payload.nodeCode, fid);
         else if (payload.cmd === 'TOGGLE_AUTO_REAR_GUARD') toggleAutoRearGuard(fid, payload.enabled);
         else if (payload.cmd === 'RECALL') recallConvoy(fid, payload.convoyId);
-        else if (payload.cmd === 'deployGeneral') deployGeneralToNode(fid, payload.focusCode);
         else if (payload.cmd === 'massRally') massRally(fid, payload.focusCode);
         else if (payload.cmd === 'useItem') useTacticalItem(fid, Number(payload.itemIdx || 0));
         else if (payload.cmd === 'buildRoad') buildCustomRoad(fid);
@@ -8539,6 +8665,7 @@ onBeforeUnmount(() => {
 
       <div class="hud-controls">
         <span class="clock-pill"><Crown :size="13" /> {{ formatTime(hud.elapsed) }}</span>
+        <button v-if="!isObserver" class="ctrl-btn" :class="{ gold: showItemsBag || (myMobileFactionHud?.items?.length || 0) > 0 }" tabindex="-1" title="Kho Vật Phẩm & Hướng Dẫn (I)" @click="showItemsBag = !showItemsBag; showFactionsDrawer = false">🎒{{ myMobileFactionHud?.items?.length || 0 }}</button>
         <button v-if="!isObserver" class="ctrl-btn" :class="{ gold: showTouchDock }" tabindex="-1" :title="t('cb.u.toggleDock')" @click="showTouchDock = !showTouchDock">🎛️</button>
         <button v-if="!isObserver" class="ctrl-btn gold" tabindex="-1" :title="t('cb.u.ctrlTip')" @click="showControls = true; showHelp = false; showHistory = false"><Sliders :size="13" /></button>
         <button v-if="!isOnline" class="ctrl-btn" tabindex="-1" @click="paused = !paused"><component :is="paused ? Play : Pause" :size="13" /></button>
@@ -8682,7 +8809,9 @@ onBeforeUnmount(() => {
           <button class="fs-chip" tabindex="-1" :title="t('stm.zoomIn')" :disabled="zoomLevel >= 3.99" @click="zoomBy(0.35)">+</button>
           <button v-if="!isObserver" class="fs-chip" :class="{ gold: autoSupplyEnabled }" tabindex="-1" :title="autoSupplyEnabled ? t('cb.u.autoSupplyOn') : t('cb.u.autoSupplyOff')" @click="autoSupplyEnabled = !autoSupplyEnabled">🌾⚡</button>
           <button v-if="!isObserver" class="fs-chip" :class="{ gold: autoRearGuardEnabled }" tabindex="-1" :title="autoRearGuardEnabled ? t('cb.u.autoRearOn') : t('cb.u.autoRearOff')" @click="toggleAutoRearGuard()">🛡️⚡</button>
+          <button v-if="!isObserver" class="fs-chip" :class="{ gold: showItemsBag || (myMobileFactionHud?.items?.length || 0) > 0 }" tabindex="-1" title="Kho Vật Phẩm & Hướng Dẫn (I)" @click="showItemsBag = !showItemsBag; showFactionsDrawer = false">🎒{{ myMobileFactionHud?.items?.length || 0 }}</button>
           <button v-if="!isObserver" class="fs-chip" :class="{ gold: showTouchDock }" tabindex="-1" :title="t('cb.u.toggleDock')" @click="showTouchDock = !showTouchDock">🎛️</button>
+          <button v-if="!isObserver && !isMobileDevice" class="fs-chip gold" tabindex="-1" :title="t('cb.u.ctrlTip')" @click="showControls = true; showHelp = false; showHistory = false"><Sliders :size="13" /></button>
           <button v-if="!isOnline" class="fs-chip" tabindex="-1" @click="paused = !paused"><component :is="paused ? Play : Pause" :size="13" /></button>
           <button class="fs-chip" tabindex="-1" :title="t('cb.u.logTip')" @click="showHistory = !showHistory; showHelp = false; showControls = false"><History :size="13" /></button>
           <button class="fs-chip" tabindex="-1" :title="t('cb.u.rulesKeys')" @click="showHelp = !showHelp; showHistory = false; showControls = false"><BookOpen :size="13" /></button>
@@ -8699,6 +8828,55 @@ onBeforeUnmount(() => {
           <button class="fs-chip" tabindex="-1" :title="t('cb.u.exitLobby')" @click="handleExitToLobby">✕</button>
         </template>
       </div>
+
+      <!-- KHO VẬT PHẨM CHIẾN THUẬT & HƯỚNG DẪN SỬ DỤNG CHI TIẾT -->
+      <aside v-if="showItemsBag && !isObserver" class="items-bag-drawer" @pointerdown.stop @touchstart.stop>
+        <header class="fd-head">
+          <b>🎒 Kho Vật Phẩm &amp; Hướng Dẫn ({{ myMobileFactionHud?.items?.length || 0 }}/5)</b>
+          <button class="close-x-btn" tabindex="-1" :aria-label="t('cb.u.close')" @click="showItemsBag = false"><X :size="16" /></button>
+        </header>
+        <div class="ibd-body">
+          <div class="ibd-section">
+            <div class="ibd-sec-title">📦 Đang có trong kho (bấm để dùng ngay)</div>
+            <div v-if="myMobileFactionHud?.items?.length" class="ibd-owned-list">
+              <button
+                v-for="(it, iIdx) in myMobileFactionHud.items"
+                :key="`${it.code}-${iIdx}`"
+                type="button"
+                class="ibd-owned-item"
+                @click="triggerControlAction(primaryMobileFid || 'F1', 'useItem', iIdx)"
+              >
+                <span class="ibd-ico">{{ it.icon }}</span>
+                <span class="ibd-meta">
+                  <b>{{ it.name }}</b>
+                  <small>{{ it.desc }}</small>
+                </span>
+                <span class="ibd-use-tag">Dùng</span>
+              </button>
+            </div>
+            <p v-else class="ibd-empty">Chưa có vật phẩm nào. Hãy dẹp Trại Sơn Tặc, chiếm thành địch hoặc chiếm Kho Lương / điểm tài nguyên để thu chiến lợi phẩm!</p>
+          </div>
+
+          <div class="ibd-section">
+            <div class="ibd-sec-title">🎯 Nguồn kiếm (Farm) &amp; Tỉ lệ rơi</div>
+            <p class="ibd-farm-note">• Dẹp Trại Sơn Tặc / Săn Buff: <b>100%</b> · Chiếm Thành lớn / Kho Lương địch: <b>50%</b> · Chiếm Thành thường địch: <b>35%</b> · Chiếm Kho / Điểm tài nguyên lần đầu: <b>45%</b> (tối đa mang 5 món).</p>
+          </div>
+
+          <div class="ibd-section">
+            <div class="ibd-sec-title">📜 Hướng dẫn từng loại vật phẩm</div>
+            <div class="ibd-guide-list">
+              <div v-for="item in TACTICAL_ITEM_LIST" :key="item.code" class="ibd-guide-row">
+                <div class="ibd-guide-top">
+                  <b>{{ item.icon }} {{ item.name }}</b>
+                  <span class="ibd-rate">Tỉ lệ {{ item.dropRate }}%</span>
+                </div>
+                <p class="ibd-guide-desc">{{ item.desc }}</p>
+                <p class="ibd-guide-how">👉 <b>Cách dùng:</b> {{ item.guide }}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
 
       <!-- BẢNG THÔNG TIN CÁC THẾ LỰC DẠNG POPUP CÓ NÚT ✕ TẮT (MẶC ĐỊNH TẮT TRONG FULL MAP & IPHONE!) -->
       <aside v-if="showFactionsDrawer" class="factions-drawer">
@@ -8965,7 +9143,6 @@ onBeforeUnmount(() => {
         <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('massRally')" @click.stop.prevent :title="t('cb.d.rallyT')">{{ t('cb.d.rally') }}</button>
         <button type="button" :class="{ active: !!supplyTargetMode }" @pointerdown.stop.prevent="supplyTargetMode ? cancelSupplyTargetMode() : startSupplyTargetMode()" @click.stop.prevent :title="t('cb.d.grainT')">{{ t('cb.d.grain') }}</button>
         <button type="button" :class="{ active: ambushPlaceMode }" @pointerdown.stop.prevent="toggleAmbushMode" @click.stop.prevent :title="t('cb.d.ambT')">{{ t('cb.d.amb') }}</button>
-        <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('deployGeneral')" @click.stop.prevent :title="t('cb.d.genT')">{{ t('cb.d.gen') }}</button>
         <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('buildRoad')" @click.stop.prevent :title="t('cb.d.roadT')">{{ t('cb.d.road') }}</button>
         <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('buildCamp')" @click.stop.prevent :title="t('cb.d.campT')">{{ t('cb.d.camp') }}</button>
         <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('buildCannon')" @click.stop.prevent :title="t('cb.d.canT')">{{ t('cb.d.can') }}</button>
@@ -9148,6 +9325,25 @@ onBeforeUnmount(() => {
 .fs-chip.danger{border-color:#9e443b;background:#361613;color:#ffb4aa}
 
 .factions-drawer{position:absolute;top:calc(48px + env(safe-area-inset-top));left:calc(8px + env(safe-area-inset-left));z-index:25;width:min(340px,calc(100dvw - 16px));max-height:min(58dvh,380px);display:grid;grid-template-rows:auto minmax(0,1fr);border-radius:12px;background:rgba(18,14,10,.96);border:1px solid #b58d46;box-shadow:0 12px 28px rgba(0,0,0,.78);overflow:hidden}
+.items-bag-drawer{position:absolute;top:calc(48px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));z-index:26;width:min(380px,calc(100dvw - 16px));max-height:min(74dvh,540px);display:grid;grid-template-rows:auto minmax(0,1fr);border-radius:12px;background:rgba(16,19,28,.97);border:1.5px solid #c99d4e;box-shadow:0 16px 36px rgba(0,0,0,.84);overflow:hidden;color:#f4e6c7}
+.ibd-body{overflow:auto;padding:10px 12px;display:grid;gap:10px}
+.ibd-section{display:grid;gap:6px}
+.ibd-sec-title{font-size:.74rem;font-weight:800;color:#f3cb72;letter-spacing:.02em;text-transform:uppercase}
+.ibd-owned-list{display:grid;gap:6px}
+.ibd-owned-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:7px 9px;border-radius:9px;border:1px solid #967238;background:rgba(36,28,17,.92);color:#fbf0d6;text-align:left;cursor:pointer}
+.ibd-owned-item:hover{border-color:#ffd76d;background:rgba(56,42,21,.96)}
+.ibd-ico{font-size:1.25rem}
+.ibd-meta{display:grid;gap:2px}
+.ibd-meta b{font-size:.78rem;color:#fff0bd}
+.ibd-meta small{font-size:.69rem;color:#d6c7aa;line-height:1.3}
+.ibd-use-tag{padding:4px 8px;border-radius:6px;background:#d8a33a;color:#171108;font-size:.7rem;font-weight:800}
+.ibd-empty,.ibd-farm-note{margin:0;font-size:.72rem;color:#c9bba0;line-height:1.42}
+.ibd-guide-list{display:grid;gap:7px}
+.ibd-guide-row{padding:8px 9px;border-radius:8px;border:1px solid rgba(201,157,78,.28);background:rgba(11,14,22,.82);display:grid;gap:3px}
+.ibd-guide-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.78rem;color:#ffeab0}
+.ibd-rate{padding:2px 6px;border-radius:999px;background:rgba(240,196,92,.16);border:1px solid rgba(240,196,92,.4);color:#f9d87c;font-size:.66rem;font-weight:700;white-space:nowrap}
+.ibd-guide-desc,.ibd-guide-how{margin:0;font-size:.7rem;line-height:1.38;color:#d7ccb8}
+.ibd-guide-how{color:#b9d8ff}
 .fd-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:#241c13;border-bottom:1px solid #4c3e28;font-size:.82rem;color:#ffe7a3}
 .fd-list{display:grid;gap:6px;padding:8px;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .fd-row{padding:7px 9px;border-radius:8px;background:#16110c;border:1px solid #3f3526;border-left:4px solid var(--fc);display:grid;gap:5px;font-variant-numeric:tabular-nums}

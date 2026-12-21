@@ -1424,13 +1424,13 @@
     "p": {
       "wasdName": "Left Keyboard (WASD)",
       "wasdShort": "⌨️ Left (WASD)",
-      "wasdSum": "WASD move · F/Space march · Q/E ratio % · R general · G rally · T item · C road · V camp",
+      "wasdSum": "WASD move · F/Space march · Q/E % · R supply · G rally · T item · I bag · C road · V camp · B cannon · X ambush",
       "arrowName": "Right Keyboard (Arrows + Num)",
       "arrowShort": "⌨️ Right (↑↓←→)",
-      "arrowSum": "Arrows move · Num0/Enter march · Num7/9 % · Num5 general · Num6 rally · Num8 item · Num1 road · Num3 camp",
+      "arrowSum": "Arrows move · Num0/Enter march · Num7/9 % · Num5 supply · Num6 rally · Num8 item · Num1 road · Num3 camp · Num2 cannon",
       "mouseName": "Full Mouse (Hover + Scroll + Side Buttons)",
       "mouseShort": "🖱️ Mouse",
-      "mouseSum": "Hover aim · Left click/drag march · Right general · Middle rally · Scroll % · Side Fwd item · Side Back road!"
+      "mouseSum": "Hover aim · Left click/drag march · Middle rally · Scroll % · Side Fwd item · Side Back road · R/U/Y/H/J/K logistics & B/V/X tactics!"
     },
     "k": {
       "unbound": "Unbound",

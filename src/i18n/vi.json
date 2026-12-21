@@ -1424,13 +1424,13 @@
     "p": {
       "wasdName": "Bàn Phím Trái (WASD)",
       "wasdShort": "⌨️ Trái (WASD)",
-      "wasdSum": "WASD di chuyển · F/Space xuất quân · Q/E chỉnh % · R tướng · G tổng lực · T vật phẩm · C đường · V trại",
+      "wasdSum": "WASD di chuyển · F/Space xuất quân · Q/E chỉnh % · R vận lương · G tổng lực · T vật phẩm · I kho · C đường · V trại · B pháo · X mai phục",
       "arrowName": "Bàn Phím Phải (Mũi Tên + Num)",
       "arrowShort": "⌨️ Phải (↑↓←→)",
-      "arrowSum": "↑↓←→ di chuyển · Num0/Enter xuất quân · Num7/9 chỉnh % · Num5 tướng · Num6 tổng lực · Num8 vật phẩm · Num1 đường · Num3 trại",
+      "arrowSum": "↑↓←→ di chuyển · Num0/Enter xuất quân · Num7/9 chỉnh % · Num5 vận lương · Num6 tổng lực · Num8 vật phẩm · Num1 đường · Num3 trại · Num2 pháo",
       "mouseName": "Chuột Toàn Năng (Di chuột + Scroll + 2 Nút Hông)",
       "mouseShort": "🖱️ Bàn Chuột",
-      "mouseSum": "Di chuột trỏ thành · Trái kéo/bấm xuất quân · Phải điều Tướng · Giữa Tổng Lực · Cuộn Lên/Xuống chỉnh % · Hông Trên Vật Phẩm · Hông Dưới Mở Đường!"
+      "mouseSum": "Di chuột trỏ thành · Trái kéo/bấm xuất quân · Giữa Tổng Lực · Cuộn chỉnh % · Hông Trên Vật Phẩm · Hông Dưới Mở Đường · R/U/Y/H/J/K hậu cần & B/V/X chiến thuật!"
     },
     "k": {
       "unbound": "Chưa gán",

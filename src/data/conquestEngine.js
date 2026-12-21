@@ -886,7 +886,9 @@ export const CONQUEST_TACTICAL_ITEMS = Object.freeze({
     icon: '🚧',
     duration: CONQUEST_CONSTANTS.ROADBLOCK_DURATION_SEC,
     hp: CONQUEST_CONSTANTS.ROADBLOCK_HP,
+    dropRate: 22,
     get desc() { return tr('ce.it.cmd', "Blocks 1 road for 22s (enemies halted & take heavy losses; allies pass freely)!"); },
+    get guide() { return tr('ce.it.cmg', "Trỏ vào thành đang bị địch tiến đánh (hoặc chọn 2 thành nối nhau) rồi bấm Dùng để dựng chướng ngại gỗ vót nhọn chặn giữa đường."); },
   },
   HOA_CONG: {
     code: 'HOA_CONG',
@@ -894,7 +896,9 @@ export const CONQUEST_TACTICAL_ITEMS = Object.freeze({
     icon: '🔥',
     radius: 290,
     damagePct: 0.32,
+    dropRate: 16,
     get desc() { return tr('ce.it.hcd', "Ignites around selected city, burning 32% of all enemy troops within 290px!"); },
+    get guide() { return tr('ce.it.hcg', "Trỏ vào thành có nhiều đạo quân địch đang áp sát trong bán kính 290px rồi kích hoạt để phóng dầu hỏa đốt cháy 32% quân số địch."); },
   },
   THAN_TOC: {
     code: 'THAN_TOC',
@@ -903,7 +907,50 @@ export const CONQUEST_TACTICAL_ITEMS = Object.freeze({
     duration: 12,
     speedBonus: 0.85,
     attackBonus: 0.2,
+    dropRate: 14,
     get desc() { return tr('ce.it.ttd', "For 12s, all armies gain +85% march speed & +20% attack power!"); },
+    get guide() { return tr('ce.it.ttg', "Kích hoạt lúc đang tổng tiến công hoặc cần chi viện gấp: toàn quân tăng +85% tốc độ hành quân và +20% sức đánh trong 12 giây."); },
+  },
+  LUONG_KHO: {
+    code: 'LUONG_KHO',
+    get name() { return tr('ce.it.lk', "Lương Khô Cấp Cứu"); },
+    icon: '🎒',
+    localGrainGain: 320,
+    factionGrainGain: 80,
+    dropRate: 15,
+    get desc() { return tr('ce.it.lkd', "Tiếp tế khẩn +320 kg lương kho vào thành đang trỏ (hoặc thành đói nhất) & +80 lương tổng cục."); },
+    get guide() { return tr('ce.it.lkg', "Trỏ vào thành đang bị cô lập/thiếu lương rồi kích hoạt để phát khẩu phần lương khô dự trữ, tránh quân sĩ bị đói giảm sĩ khí."); },
+  },
+  XUNG_XA: {
+    code: 'XUNG_XA',
+    get name() { return tr('ce.it.xx', "Xung Xa Công Thành"); },
+    icon: '🪵',
+    wallDamagePct: 0.45,
+    wallDamageMin: 35,
+    stunSec: 4,
+    dropRate: 12,
+    get desc() { return tr('ce.it.xxd', "Đập vỡ ngay 45% độ bền tường (tối thiểu 35 HP) của thành địch đang trỏ & làm choáng chòi canh 4s."); },
+    get guide() { return tr('ce.it.xxg', "Trỏ vào thành địch tường dày (Đô Thành, Trọng Trấn, Quan Ải) ngay trước khi quân ta tới để phá tường và giảm thương vong công thành."); },
+  },
+  GIA_CO_TUONG: {
+    code: 'GIA_CO_TUONG',
+    get name() { return tr('ce.it.gc', "Gỗ Đá Gia Cố Thành"); },
+    icon: '🧱',
+    wallHealPct: 0.55,
+    militiaBonus: 15,
+    dropRate: 11,
+    get desc() { return tr('ce.it.gcd', "Vá ngay +55% độ bền tường thành cho thành ta đang trỏ & huy động thêm +15 lính nghĩa dũng giữ thành."); },
+    get guide() { return tr('ce.it.gcg', "Trỏ vào thành tiền tuyến sắp vỡ tường hoặc bị vây gấp rồi kích hoạt để gia cố tường bằng gỗ đá và bổ sung quân đồn trú tại chỗ."); },
+  },
+  THAM_MA: {
+    code: 'THAM_MA',
+    get name() { return tr('ce.it.tm', "Đội Thám Mã Tiền Tiêu"); },
+    icon: '🐎',
+    radius: 650,
+    duration: 22,
+    dropRate: 10,
+    get desc() { return tr('ce.it.tmd', "Phái kỵ binh trinh sát soi sáng mọi thành địch & phá lộ quân mai phục trong bán kính 650px trong 22s."); },
+    get guide() { return tr('ce.it.tmg', "Trỏ vào vùng đất địch bị che sương mù hoặc tuyến đường nghi có mai phục rồi kích hoạt để xem rõ quân số và vị trí ẩn nấp của địch."); },
   },
 });
 
@@ -1439,9 +1486,13 @@ export function chooseBanditRaidMove(banditNodes = [], allNodes = [], adjacency 
 
 export function rollTacticalItemReward(rng = Math.random) {
   const roll = rng();
-  if (roll < 0.52) return CONQUEST_TACTICAL_ITEMS.CHAN_DUONG; // Ưu tiên cao nhất: Vật phẩm Chặn Đường!
-  if (roll < 0.78) return CONQUEST_TACTICAL_ITEMS.HOA_CONG;
-  return CONQUEST_TACTICAL_ITEMS.THAN_TOC;
+  if (roll < 0.22) return CONQUEST_TACTICAL_ITEMS.CHAN_DUONG;
+  if (roll < 0.38) return CONQUEST_TACTICAL_ITEMS.HOA_CONG;
+  if (roll < 0.52) return CONQUEST_TACTICAL_ITEMS.THAN_TOC;
+  if (roll < 0.67) return CONQUEST_TACTICAL_ITEMS.LUONG_KHO;
+  if (roll < 0.79) return CONQUEST_TACTICAL_ITEMS.XUNG_XA;
+  if (roll < 0.90) return CONQUEST_TACTICAL_ITEMS.GIA_CO_TUONG;
+  return CONQUEST_TACTICAL_ITEMS.THAM_MA;
 }
 
 /**
