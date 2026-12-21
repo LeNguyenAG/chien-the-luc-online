@@ -839,11 +839,19 @@ function paintOfficialAtlasOntoBg(geoProjection, terrainFeatures) {
   const maxU = isInlandOnly ? 0.72 : 0.99;
   const maxV = isInlandOnly ? 0.76 : 0.99;
   const minBound = 0.01;
-  const spanU = Math.max(0.16, Math.min(maxU - minBound, u1 - u0));
-  const spanV = Math.max(0.16, Math.min(maxV - minBound, v1 - v0));
-  u0 = Math.max(minBound, Math.min(maxU - spanU, u0));
+  const centerU = (u0 + u1) * 0.5;
+  const centerV = (v0 + v1) * 0.5;
+  // Khóa tỉ lệ nguồn đúng 16:9 và tối thiểu ~1966×1106 px (trên 4 mảnh 4096×4096) -> nét 1:1 Full HD, không còn phóng mờ hay kéo méo!
+  const targetAspect = W / H;
+  let spanU = Math.max(0.48, Math.min(maxU - minBound, u1 - u0));
+  let spanV = spanU / targetAspect;
+  if (spanV > maxV - minBound) {
+    spanV = maxV - minBound;
+    spanU = Math.min(maxU - minBound, spanV * targetAspect);
+  }
+  u0 = Math.max(minBound, Math.min(maxU - spanU, centerU - spanU * 0.5));
   u1 = u0 + spanU;
-  v0 = Math.max(minBound, Math.min(maxV - spanV, v0));
+  v0 = Math.max(minBound, Math.min(maxV - spanV, centerV - spanV * 0.5));
   v1 = v0 + spanV;
   atlasCropUV = { u0, v0, u1, v1 };
 
