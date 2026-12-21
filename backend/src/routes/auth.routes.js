@@ -172,9 +172,9 @@ async function handleUpdateProfile(req, res) {
     }
 
     if (body.preferredLanguage !== undefined) {
-      const lang = ['vi', 'en'].includes(String(body.preferredLanguage).toLowerCase())
-        ? String(body.preferredLanguage).toLowerCase()
-        : 'vi';
+      const supportedLangs = ['vi', 'en', 'zh', 'ja', 'ko', 'th', 'es', 'fr'];
+      const rawLang = String(body.preferredLanguage).toLowerCase();
+      const lang = supportedLangs.includes(rawLang) ? rawLang : 'vi';
       updates.push('preferred_language = ?');
       params.push(lang);
     }
