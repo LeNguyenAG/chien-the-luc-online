@@ -14,6 +14,7 @@ import matchRoutes from './routes/match.routes.js';
 import rankRoutes from './routes/rank.routes.js';
 import friendRoutes from './routes/friend.routes.js';
 import { seedBotAccounts } from './scripts/seedBots.js';
+import { broadcastRooms, cleanupStaleRooms } from './services/room.service.js';
 import { setupSocket } from './socket/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -75,6 +76,13 @@ async function start() {
   try {
     await initDatabase();
     await seedBotAccounts();
+    const cleaned = await cleanupStaleRooms({ isStartup: true, force: true });
+    if (cleaned > 0) console.log(`[ROOMS] Đã tự động dọn ${cleaned} phòng kẹt cũ khi khởi động.`);
+    setInterval(() => {
+      cleanupStaleRooms({ force: true })
+        .then((n) => { if (n > 0) broadcastRooms(io).catch(() => {}); })
+        .catch(() => {});
+    }, 5 * 60 * 1000);
     console.log(`[DB] Kết nối MySQL thành công (${process.env.DB_NAME || 'chien_the_luc'}).`);
   } catch (err) {
     console.error('[DB] Lỗi kết nối MySQL:', err.message);

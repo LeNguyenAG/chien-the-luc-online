@@ -829,18 +829,39 @@ onBeforeUnmount(() => {
 }
 
 .room-card {
-  padding: 18px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.025);
+  position: relative;
+  overflow: hidden;
+  padding: 18px 20px;
+  border: 1px solid rgba(219, 184, 116, 0.24);
+  border-left: 3px solid var(--gold);
+  border-radius: 3px 14px 3px 14px;
+  background:
+    radial-gradient(circle at 94% 12%, rgba(216, 174, 98, 0.08), transparent 42%),
+    linear-gradient(160deg, rgba(36, 28, 19, 0.9), rgba(20, 15, 10, 0.94));
+  box-shadow: inset 0 1px 0 rgba(255, 232, 178, 0.14), 0 10px 24px rgba(0, 0, 0, 0.32);
   display: grid;
   gap: 10px;
-  transition: border-color 0.16s ease, transform 0.16s ease;
+  transition: border-color 0.2s ease, transform 0.2s cubic-bezier(0.22, 0.8, 0.28, 1), box-shadow 0.2s ease;
+}
+
+.room-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, transparent 30%, rgba(255, 236, 188, 0.06) 50%, transparent 70%);
+  transform: translateX(-130%);
+  transition: transform 0.55s ease;
+  pointer-events: none;
 }
 
 .room-card:hover {
-  border-color: var(--line-strong);
-  transform: translateY(-2px);
+  border-color: rgba(235, 198, 122, 0.58);
+  transform: translateY(-2.5px);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 188, 0.22), 0 14px 30px rgba(0, 0, 0, 0.45), 0 0 18px rgba(216, 174, 98, 0.09);
+}
+
+.room-card:hover::before {
+  transform: translateX(130%);
 }
 
 .room-card-top, .room-badges {
@@ -884,7 +905,10 @@ onBeforeUnmount(() => {
 
 .room-card h3 {
   margin: 2px 0 0;
-  font-size: 18px;
+  font-family: var(--font-display);
+  font-size: 20px;
+  letter-spacing: 0.02em;
+  color: #faecc8;
 }
 
 .room-host {

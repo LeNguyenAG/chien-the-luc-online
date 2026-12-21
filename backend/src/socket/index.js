@@ -9,6 +9,7 @@ import {
   getRoomRawById,
   listOpenRooms,
   pickNextSlot,
+  touchRoomActivity,
 } from '../services/room.service.js';
 import {
   attachLiveSnapshotGetter,
@@ -120,10 +121,18 @@ export function setupSocket(io) {
             || (myPlayer ? `F${Number(myPlayer.slotIndex) + 1}` : null);
           if (!myFactionId) return;
           if (disconnectGraceTimers.has(discUid)) clearTimeout(disconnectGraceTimers.get(discUid));
-          const timer = setTimeout(() => {
+          const timer = setTimeout(async () => {
             disconnectGraceTimers.delete(discUid);
             const stillOnline = io.sockets.adapter.rooms.get(`user:${discUid}`);
             if (stillOnline && stillOnline.size > 0) return;
+            const activeRoomSockets = io.sockets.adapter.rooms.get(`room:${sess.roomId}`);
+            // Nếu không còn ai trong phòng sau 90s -> đóng phòng ngay trong DB để tránh thành phòng ma/zombie
+            if (!activeRoomSockets || activeRoomSockets.size === 0) {
+              roomSnapshots.delete(sess.roomId);
+              await pool.query("UPDATE rooms SET status = 'FINISHED', updated_at = NOW() WHERE id = ? AND status = 'PLAYING'", [sess.roomId]).catch(() => {});
+              broadcastRooms(io).catch(() => {});
+              return;
+            }
             if (!roomSnapshots.has(sess.roomId)) return;
             io.to(`room:${sess.roomId}`).emit('mp:packet', {
               type: 'MP_CONQUEST_CMD',
@@ -612,10 +621,18 @@ export function setupSocket(io) {
         });
         if (shouldSave) {
           saveActiveMatchSnapshot(socket.user.id, { roomId, snapshot: payload.snapshot });
+          if (!prev || now - (prev.touchTs || 0) >= 60000) {
+            const curSnap = roomSnapshots.get(roomId);
+            if (curSnap) curSnap.touchTs = now;
+            touchRoomActivity(roomId);
+          }
         }
       }
       if (type === 'MP_MATCH_END') {
         roomSnapshots.delete(roomId);
+        pool.query("UPDATE rooms SET status = 'FINISHED', updated_at = NOW() WHERE id = ? AND status = 'PLAYING'", [roomId])
+          .then(() => broadcastRooms(io))
+          .catch(() => {});
       }
       if (type === 'MP_SYNC_REQUEST') {
         socket.join(`room:${roomId}`);

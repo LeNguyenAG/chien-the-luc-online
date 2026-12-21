@@ -1,8 +1,66 @@
 import pool from '../config/db.js';
 
 const DEFAULT_REGIONS = ['TU_LE', 'KINH_CHAU', 'DUONG_CHAU', 'KY_CHAU', 'ICH_CHAU', 'LUONG_CHAU'];
+let lastStaleCleanupMs = 0;
+
+/**
+ * Tự động đóng các phòng kẹt / zombie để không bao giờ còn phòng "Đang giao chiến" hàng giờ mà không vào được:
+ * - Khi server vừa khởi động (`isStartup = true`): đóng mọi phòng PLAYING cũ hơn 2 phút (RAM đã reset nên không còn host).
+ * - Khi đang chạy: đóng phòng PLAYING không cập nhật quá 40 phút, phòng WAITING không có người online quá 30 phút, và xóa phòng 0 người.
+ */
+export async function cleanupStaleRooms({ isStartup = false, force = false } = {}) {
+  const now = Date.now();
+  if (!isStartup && !force && now - lastStaleCleanupMs < 120000) return 0;
+  lastStaleCleanupMs = now;
+  let affected = 0;
+  try {
+    const playingCutoffMin = isStartup ? 2 : 40;
+    const [r1] = await pool.query(
+      `UPDATE rooms
+       SET status = 'FINISHED', updated_at = NOW()
+       WHERE status = 'PLAYING'
+         AND COALESCE(updated_at, created_at) < DATE_SUB(NOW(), INTERVAL ? MINUTE)`,
+      [playingCutoffMin],
+    );
+    affected += Number(r1?.affectedRows || 0);
+
+    // Đóng phòng WAITING quá 30 phút mà không còn người chơi thật nào đang online
+    const [r2] = await pool.query(
+      `UPDATE rooms r
+       SET r.status = 'FINISHED', r.updated_at = NOW()
+       WHERE r.status = 'WAITING'
+         AND COALESCE(r.updated_at, r.created_at) < DATE_SUB(NOW(), INTERVAL 30 MINUTE)
+         AND NOT EXISTS (
+           SELECT 1 FROM room_players rp
+           JOIN users u ON u.id = rp.user_id
+           WHERE rp.room_id = r.id AND u.is_bot = 0 AND u.is_online = 1
+         )`,
+    );
+    affected += Number(r2?.affectedRows || 0);
+
+    // Đóng mọi phòng WAITING/PLAYING bị mồ côi (0 người chơi trong room_players)
+    const [r3] = await pool.query(
+      `UPDATE rooms r
+       SET r.status = 'FINISHED', r.updated_at = NOW()
+       WHERE r.status IN ('WAITING', 'PLAYING')
+         AND NOT EXISTS (SELECT 1 FROM room_players rp WHERE rp.room_id = r.id)`,
+    );
+    affected += Number(r3?.affectedRows || 0);
+  } catch (err) {
+    console.warn('[ROOMS CLEANUP]', err?.message || err);
+  }
+  return affected;
+}
+
+export async function touchRoomActivity(roomId) {
+  if (!roomId) return;
+  try {
+    await pool.query('UPDATE rooms SET updated_at = NOW() WHERE id = ?', [roomId]);
+  } catch { /* ignore */ }
+}
 
 export async function listOpenRooms() {
+  await cleanupStaleRooms();
   const [rooms] = await pool.query(`
     SELECT
       r.id, r.code, r.name, r.host_user_id, r.is_private,
@@ -10,7 +68,8 @@ export async function listOpenRooms() {
       u.username AS host_username, u.display_name AS host_display_name
     FROM rooms r
     JOIN users u ON u.id = r.host_user_id
-    WHERE r.status IN ('WAITING', 'PLAYING')
+    WHERE r.status = 'WAITING'
+       OR (r.status = 'PLAYING' AND COALESCE(r.updated_at, r.created_at) >= DATE_SUB(NOW(), INTERVAL 40 MINUTE))
     ORDER BY r.created_at DESC
     LIMIT 60
   `);
