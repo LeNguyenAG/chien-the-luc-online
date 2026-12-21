@@ -169,6 +169,16 @@ export const ENGINEERING_RULES = Object.freeze({
     CANNON_DAMAGE: 4,
     CANNON_SPLASH_RADIUS: 105,
     MAX_AMBUSH_CANNONS_PER_FACTION: 2,
+    TOWER_TROOP_COST: 16,
+    TOWER_MIN_SOURCE_TROOPS: 22,
+    TOWER_HP: 34,
+    TOWER_DURATION_SEC: 110,
+    TOWER_RANGE: 380,
+    TOWER_INTERVAL: 1.05,
+    TOWER_DAMAGE: 2,
+    MAX_ARCHER_TOWERS_PER_FACTION: 4,
+    MAX_ARCHER_TOWERS_PER_EDGE: 2,
+    TOWER_MIN_SPACING_PX: 110,
   },
   ARENA: {
     ROAD_GRAIN_COST: 180,
@@ -208,6 +218,42 @@ export function computeCampBuildCost(biome, baseCost = ENGINEERING_RULES.CONQUES
 
 export function computeCannonBuildCost(biome, baseCost = ENGINEERING_RULES.CONQUEST.CANNON_TROOP_COST) {
   return Math.max(10, Math.round(baseCost * Number(biome?.modifiers?.buildCostMult || 1)));
+}
+
+export function computeTowerBuildCost(biome, baseCost = ENGINEERING_RULES.CONQUEST.TOWER_TROOP_COST) {
+  return Math.max(8, Math.round(baseCost * Number(biome?.modifiers?.buildCostMult || 1)));
+}
+
+export function canBuildArcherTower({ fromNode, toNode, factionId, adjacency, existingTowers = 0, towersOnEdge = 0, tooClose = false, biome }) {
+  if (!fromNode || fromNode.ownerId !== factionId) {
+    return { ok: false, reason: tr('data.eng.towerOwn', 'Chỉ xây được Tháp Cung Thủ trên đoạn đường có thành của mình!') };
+  }
+  if (!toNode || fromNode.code === toNode.code || !adjacency?.get(fromNode.code)?.has(toNode.code)) {
+    return { ok: false, reason: tr('data.eng.towerRoad', 'Hãy chọn vị trí nằm dọc tuyến đường nối với thành của mình!') };
+  }
+  if (tooClose) {
+    return { ok: false, reason: tr('data.eng.towerClose', 'Vị trí này quá sát một Tháp Cung Thủ khác!') };
+  }
+  if (towersOnEdge >= ENGINEERING_RULES.CONQUEST.MAX_ARCHER_TOWERS_PER_EDGE) {
+    return { ok: false, reason: tr('data.eng.towerEdgeMax', 'Mỗi đoạn đường chỉ dựng tối đa {max} Tháp Cung Thủ!', { max: ENGINEERING_RULES.CONQUEST.MAX_ARCHER_TOWERS_PER_EDGE }) };
+  }
+  if (existingTowers >= ENGINEERING_RULES.CONQUEST.MAX_ARCHER_TOWERS_PER_FACTION) {
+    return { ok: false, reason: tr('data.eng.towerMax', 'Mỗi phe chỉ duy trì tối đa {max} Tháp Cung Thủ cùng lúc!', { max: ENGINEERING_RULES.CONQUEST.MAX_ARCHER_TOWERS_PER_FACTION }) };
+  }
+  const cost = computeTowerBuildCost(biome);
+  const minNeed = Math.max(cost + 4, ENGINEERING_RULES.CONQUEST.TOWER_MIN_SOURCE_TROOPS);
+  if (Math.floor(fromNode.troops) < minNeed) {
+    return { ok: false, reason: tr('data.eng.towerMin', 'Thành nguồn cần tối thiểu {min} lính để dựng Tháp Cung Thủ (tốn {cost} lính)!', { min: minNeed, cost }) };
+  }
+  return {
+    ok: true,
+    cost,
+    hp: ENGINEERING_RULES.CONQUEST.TOWER_HP,
+    duration: ENGINEERING_RULES.CONQUEST.TOWER_DURATION_SEC,
+    range: ENGINEERING_RULES.CONQUEST.TOWER_RANGE,
+    interval: ENGINEERING_RULES.CONQUEST.TOWER_INTERVAL,
+    damage: ENGINEERING_RULES.CONQUEST.TOWER_DAMAGE,
+  };
 }
 
 export function canBuildAmbushCannon({ fromNode, toNode, factionId, adjacency, existingCannons = 0, existingCannonOnEdge = false, biome }) {

@@ -43,6 +43,7 @@ import {
 import {
   ENGINEERING_RULES,
   canBuildAmbushCannon,
+  canBuildArcherTower,
   canBuildCustomRoad,
   canBuildTempCamp,
   createAmbientLife,
@@ -253,6 +254,7 @@ const autoRearGuardEnabled = ref(true); // Tự động khóa tuyển quân ở 
 const inspectedCityCode = ref(null);
 const inspectedCannonId = ref(null); // Chạm vào ụ Pháo Mai Phục dọc đường để soi tốc độ bắn (phát/s), tầm & sát thương!
 const ambushPlaceMode = ref(false); // Khi bật: chạm lên đường hoặc thành kề để cử quân đi Mai Phục!
+const towerPlaceMode = ref(false); // Khi bật: chạm bất kỳ vị trí nào dọc đường có thành mình để dựng Tháp Cung Thủ!
 const supplyTargetMode = shallowRef(null); // shallowRef tránh Vue Proxy bọc Set/Array -> không gây lag reactivity!
 const selectedAmbushId = ref(null);
 const cmdFeedback = ref('');
@@ -743,6 +745,7 @@ function initGame() {
     ambushes: [],
     barricades: [],
     ambushCannons: [],
+    archerTowers: [],
     projectiles: [],
     particles: [],
     rings: [],
@@ -1360,6 +1363,7 @@ function startSupplyTargetMode(fromCode = null) {
   const targetCodes = new Set(reachableList);
 
   ambushPlaceMode.value = false;
+  towerPlaceMode.value = false;
   inspectedCityCode.value = null;
   inspectedCannonId.value = null;
   selectedAmbushId.value = null;
@@ -2525,6 +2529,7 @@ function dismantleTempCamp(campNode, evacuated = true) {
   state.edgeMeta = state.edgeMeta.filter((e) => e.a !== code && e.b !== code);
   state.customRoads = state.customRoads.filter((r) => r.aCode !== code && r.bCode !== code);
   state.ambushCannons = state.ambushCannons.filter((ac) => ac.aCode !== code && ac.bCode !== code);
+  state.archerTowers = (state.archerTowers || []).filter((tw) => tw.aCode !== code && tw.bCode !== code);
   for (const fid of ['F1', 'F2']) {
     if (state.cursors[fid]?.focusCode === code) state.cursors[fid].focusCode = state.nodes[0]?.code;
     if (state.cursors[fid]?.sourceCode === code) state.cursors[fid].sourceCode = null;
@@ -2622,6 +2627,120 @@ function buildAmbushCannon(factionId) {
   spawnFloat(px, py - 34, t('cb.fl.can', { c: finalCost, r: check.range, s: check.duration }), '#ffe278');
   pushFeed(t('cb.f.can', { f: faction.baseName, a: sourceNode.short, b: targetNode.short, r: check.range, s: check.duration }));
   showCmdToast(t('cb.t.can', { a: sourceNode.short, b: targetNode.short }));
+  playSyncSfx('build');
+  syncHud();
+  return true;
+}
+
+function buildArcherTower(factionId, customPoint = null) {
+  const faction = state.factionById[factionId];
+  if (!faction || faction.eliminated) return false;
+  const cur = state.cursors[factionId];
+  const focusNode = cur?.focusCode ? state.nodeByCode[cur.focusCode] : null;
+  const minNeed = ENGINEERING_RULES.CONQUEST.TOWER_MIN_SOURCE_TROOPS;
+  const ownedRich = state.nodes.filter((n) => n.ownerId === factionId).sort((a, b) => b.troops - a.troops);
+
+  let sourceNode = null;
+  let targetNode = null;
+  if (customPoint?.fromCode && customPoint?.toCode) {
+    const aN = state.nodeByCode[customPoint.fromCode];
+    const bN = state.nodeByCode[customPoint.toCode];
+    if (aN?.ownerId === factionId && bN) {
+      sourceNode = aN;
+      targetNode = bN;
+    } else if (bN?.ownerId === factionId && aN) {
+      sourceNode = bN;
+      targetNode = aN;
+    }
+  }
+  if (!sourceNode) {
+    sourceNode = (cur?.sourceCode && state.nodeByCode[cur.sourceCode]?.ownerId === factionId)
+      ? state.nodeByCode[cur.sourceCode]
+      : (focusNode?.ownerId === factionId ? focusNode : ownedRich[0]);
+    if (sourceNode && sourceNode.troops < minNeed && ownedRich[0] && ownedRich[0].troops >= minNeed) {
+      sourceNode = ownedRich[0];
+    }
+    if (!sourceNode) return false;
+    if (focusNode && focusNode.code !== sourceNode.code && state.adjacency.get(sourceNode.code)?.has(focusNode.code)) {
+      targetNode = focusNode;
+    } else {
+      const nbs = Array.from(state.adjacency.get(sourceNode.code) || [])
+        .map((c) => state.nodeByCode[c])
+        .filter(Boolean);
+      targetNode = nbs.find((n) => n.ownerId && !isAllyOwner(n.ownerId, factionId))
+        || nbs.find((n) => !n.ownerId)
+        || nbs[0]
+        || null;
+    }
+  }
+  if (!sourceNode || !targetNode) return false;
+
+  const ek = edgeKeyOf(sourceNode.code, targetNode.code);
+  const towers = state.archerTowers || [];
+  const existingTowers = towers.filter((tw) => tw.ownerId === factionId).length;
+  const towersOnEdge = towers.filter((tw) => tw.ownerId === factionId && tw.edgeKey === ek).length;
+
+  const dx = targetNode.x - sourceNode.x;
+  const dy = targetNode.y - sourceNode.y;
+  const dist = Math.max(1, Math.hypot(dx, dy));
+  const nx = -dy / dist;
+  const ny = dx / dist;
+  const sideSign = existingTowers % 2 === 0 ? 1 : -1;
+  const baseX = Number.isFinite(customPoint?.tx) ? customPoint.tx : (sourceNode.x + dx * 0.42);
+  const baseY = Number.isFinite(customPoint?.ty) ? customPoint.ty : (sourceNode.y + dy * 0.42);
+  const px = Math.max(150, Math.min(W - 150, baseX + nx * 36 * sideSign));
+  const py = Math.max(140, Math.min(H - 140, baseY + ny * 36 * sideSign));
+  const tooClose = towers.some((tw) => tw.ownerId === factionId && Math.hypot(tw.x - px, tw.y - py) < ENGINEERING_RULES.CONQUEST.TOWER_MIN_SPACING_PX);
+
+  const check = canBuildArcherTower({
+    fromNode: sourceNode,
+    toNode: targetNode,
+    factionId,
+    adjacency: state.adjacency,
+    existingTowers,
+    towersOnEdge,
+    tooClose,
+    biome: state.biome,
+  });
+  if (!check.ok) {
+    spawnFloat(sourceNode.x, sourceNode.y - 38, `⚠ ${check.reason}`, '#ffad99');
+    showCmdToast(`🏹 ${check.reason}`);
+    return false;
+  }
+
+  const fMods = computeFactionModifiers(faction, state.nodes);
+  const finalCost = Math.max(10, Math.round(check.cost * (1 - Number(fMods.buildDiscountPct || 0))));
+  sourceNode.troops = Math.max(1, sourceNode.troops - finalCost);
+  if (sourceNode.units) sourceNode.units = normalizeUnitMix(sourceNode.units, sourceNode.troops);
+
+  state.archerTowers.push({
+    id: `tw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    ownerId: factionId,
+    color: faction.color,
+    edgeKey: ek,
+    aCode: sourceNode.code,
+    bCode: targetNode.code,
+    x: px,
+    y: py,
+    angle: Math.atan2(dy, dx),
+    recoil: 0,
+    hitShake: 0,
+    fireGlow: 1.5,
+    cd: 0.35,
+    hp: check.hp,
+    maxHp: check.hp,
+    timer: check.duration,
+    maxTimer: check.duration,
+    range: check.range,
+    interval: check.interval,
+    damage: check.damage,
+  });
+  if (cur) cur.sourceCode = null;
+  spawnRing(px, py, '#f5d26b', 82);
+  spawnParticles(px, py, '#d9b06c', 14, 0.9);
+  spawnFloat(px, py - 38, `🏹 Tháp Cung Thủ (-${finalCost}⚔ · ${check.range}px · ${check.duration}s)`, '#ffe78a');
+  pushFeed(`🏹 ${faction.baseName} dựng Vọng Lâu Cung Thủ trên tuyến ${sourceNode.short} ↔ ${targetNode.short} (Tầm ${check.range}px · ${check.duration}s)!`);
+  showCmdToast(`🏹 Đã dựng Tháp Cung Thủ gần ${sourceNode.short} ↔ ${targetNode.short}!`);
   playSyncSfx('build');
   syncHud();
   return true;
@@ -2752,6 +2871,10 @@ function triggerControlAction(factionId, actionId, itemIdx = 0) {
   }
   if (actionId === 'toggleItemsBag') {
     showItemsBag.value = !showItemsBag.value;
+    return true;
+  }
+  if (actionId === 'buildTower') {
+    toggleTowerMode();
     return true;
   }
   if (actionId === 'supplyGrain') {
@@ -3430,6 +3553,9 @@ function cleanupFactionRemnants(factionId) {
   if (Array.isArray(state.ambushCannons) && state.ambushCannons.length) {
     state.ambushCannons = state.ambushCannons.filter((ac) => ac.ownerId !== factionId);
   }
+  if (Array.isArray(state.archerTowers) && state.archerTowers.length) {
+    state.archerTowers = state.archerTowers.filter((tw) => tw.ownerId !== factionId);
+  }
   if (Array.isArray(state.barricades) && state.barricades.length) {
     state.barricades = state.barricades.filter((b) => b.ownerId !== factionId);
   }
@@ -3595,6 +3721,12 @@ function buildOnlineSnapshotPayload(includeFullNodeMeta = false) {
       x: Math.round(ac.x), y: Math.round(ac.y), angle: Number((ac.angle || 0).toFixed(2)),
       hp: ac.hp, maxHp: ac.maxHp, timer: Math.ceil(ac.timer), maxTimer: ac.maxTimer,
       range: ac.range, revealedTimer: Number((ac.revealedTimer || 0).toFixed(1)),
+    })),
+    archerTowers: (state.archerTowers || []).map((tw) => ({
+      id: tw.id, ownerId: tw.ownerId, color: tw.color, edgeKey: tw.edgeKey, aCode: tw.aCode, bCode: tw.bCode,
+      x: Math.round(tw.x), y: Math.round(tw.y), angle: Number((tw.angle || 0).toFixed(2)),
+      hp: tw.hp, maxHp: tw.maxHp, timer: Math.ceil(tw.timer), maxTimer: tw.maxTimer,
+      range: tw.range, fireGlow: Number((tw.fireGlow || 0).toFixed(1)),
     })),
     customRoads: state.customRoads,
     roadProjects: state.roadProjects,
@@ -3782,6 +3914,7 @@ function applyOnlineSnapshot(snap) {
   }
   state.barricades = (snap.barricades || []).map((b) => ({ ...b, hitShake: 0 }));
   state.ambushCannons = (snap.ambushCannons || []).map((ac) => ({ ...ac, recoil: 0, hitShake: 0, cd: ac.cd ?? 0.6 }));
+  state.archerTowers = (snap.archerTowers || []).map((tw) => ({ ...tw, recoil: 0, hitShake: 0, cd: tw.cd ?? 0.5 }));
   state.customRoads = snap.customRoads || [];
   state.roadProjects = snap.roadProjects || [];
   const existingEdges = new Set(state.edgeMeta.map((e) => e.key));
@@ -4193,6 +4326,72 @@ function updateSimulation(dt) {
     }
   }
 
+  // Tháp Cung Thủ (Vọng Lâu Tiễn Tháp) dọc đường: bắn liên châu 2 mũi tên nhanh (1.05s/loạt) tỉa quân địch trong tầm 380px!
+  for (let i = (state.archerTowers || []).length - 1; i >= 0; i -= 1) {
+    const tw = state.archerTowers[i];
+    tw.timer -= dt;
+    if (tw.recoil > 0) tw.recoil = Math.max(0, tw.recoil - dt * 5.5);
+    if (tw.hitShake > 0) tw.hitShake = Math.max(0, tw.hitShake - dt * 5);
+    if (tw.fireGlow > 0) tw.fireGlow = Math.max(0, tw.fireGlow - dt);
+    if (tw.timer <= 0 || tw.hp <= 0) {
+      spawnSmoke(tw.x, tw.y, 4, true);
+      state.archerTowers.splice(i, 1);
+      continue;
+    }
+    tw.cd = (tw.cd || 0) - dt;
+    if (tw.cd <= 0 && state.convoys.length > 0) {
+      let bestTarget = null;
+      let bestDist = tw.range || ENGINEERING_RULES.CONQUEST.TOWER_RANGE;
+      for (let k = 0; k < state.convoys.length; k += 1) {
+        const cv = state.convoys[k];
+        if (isAllyOwner(cv.ownerId, tw.ownerId) || cv.troops <= 0) continue;
+        const d = Math.hypot(cv.x - tw.x, cv.y - tw.y);
+        if (d <= bestDist) {
+          bestDist = d;
+          bestTarget = cv;
+        }
+      }
+      if (bestTarget) {
+        tw.cd = tw.interval || ENGINEERING_RULES.CONQUEST.TOWER_INTERVAL;
+        tw.angle = Math.atan2(bestTarget.y - tw.y, bestTarget.x - tw.x);
+        tw.recoil = 1;
+        tw.fireGlow = 2.2;
+        const cdx = bestTarget.tx - bestTarget.x;
+        const cdy = bestTarget.ty - bestTarget.y;
+        const cLen = Math.max(1, Math.hypot(cdx, cdy));
+        const aimX = bestTarget.x + (cdx / cLen) * bestTarget.speed * 0.22;
+        const aimY = bestTarget.y + (cdy / cLen) * bestTarget.speed * 0.22;
+        const totalDmg = tw.damage || ENGINEERING_RULES.CONQUEST.TOWER_DAMAGE;
+        const volleyCount = 2;
+        for (let v = 0; v < volleyCount; v += 1) {
+          if (state.projectiles.length >= 58) break;
+          const spread = (v === 0 ? -1 : 1) * 10;
+          const pxOff = -Math.sin(tw.angle) * spread;
+          const pyOff = Math.cos(tw.angle) * spread;
+          state.projectiles.push({
+            sx: tw.x + pxOff * 0.6,
+            sy: tw.y - 26 + pyOff * 0.6,
+            tx: aimX + pxOff,
+            ty: aimY + pyOff,
+            t: v * 0.08,
+            duration: 0.30,
+            arc: 34,
+            color: '#ffe078',
+            fire: false,
+            isCannon: false,
+            damage: Math.max(1, Math.round(totalDmg / volleyCount)),
+            splashRadius: 0,
+            ownerId: tw.ownerId,
+            targetId: bestTarget.id,
+          });
+        }
+        playArenaSfx('shoot', muted.value);
+      } else {
+        tw.cd = 0.22;
+      }
+    }
+  }
+
   regenCacheAccum += dt;
   if (regenCacheAccum >= 0.4) {
     regenCacheAccum = 0;
@@ -4542,6 +4741,41 @@ function updateSimulation(dt) {
     if (wipedByCannon) {
       const cvF = c.isBandit ? null : state.factionById[c.ownerId];
       if (cvF && c.general) killGeneralInBattle(cvF, c.general, c.x, c.y, t('cb.r.can'));
+      state.convoys.splice(i, 1);
+      continue;
+    }
+
+    // Nếu đoàn quân địch áp sát trực tiếp Tháp Cung Thủ (< 52px) thì lao vào công phá tháp!
+    let wipedByTower = false;
+    for (let twi = (state.archerTowers || []).length - 1; twi >= 0; twi -= 1) {
+      const tw = state.archerTowers[twi];
+      if (isAllyOwner(tw.ownerId, c.ownerId)) continue;
+      if (Math.hypot(c.x - tw.x, c.y - tw.y) < 52) {
+        const clash = resolveAmbushCannonClash(c, tw);
+        tw.hp = clash.remainingHp;
+        tw.hitShake = 1.1;
+        tw.fireGlow = 3;
+        c.hitShake = 1.0;
+        c.hitFlash = 0.5;
+        spawnClashSlashes(tw.x, tw.y - 12, '#ffe699', 2);
+        spawnParticles(tw.x, tw.y - 8, '#b5844a', 14, 1.1, true);
+        playArenaSfx('knock', muted.value);
+        if (clash.destroyed) {
+          c.troops = clash.remainingTroops;
+          c.units = normalizeUnitMix(c.units, c.troops);
+          spawnFloat(tw.x, tw.y - 32, `🏹 Tháp Cung bị phá! (địch còn ${c.troops}⚔)`, '#ffad70');
+          pushFeed(`🏹 Một Tháp Cung Thủ đã bị quân địch áp sát phá hủy!`);
+          state.archerTowers.splice(twi, 1);
+        } else {
+          spawnFloat(tw.x, tw.y - 32, `🏹 Tháp Cung giữ vững! (${tw.hp} HP)`, '#ffe07a');
+          wipedByTower = true;
+        }
+        break;
+      }
+    }
+    if (wipedByTower) {
+      const cvF = c.isBandit ? null : state.factionById[c.ownerId];
+      if (cvF && c.general) killGeneralInBattle(cvF, c.general, c.x, c.y, 'Tháp Cung Thủ');
       state.convoys.splice(i, 1);
       continue;
     }
@@ -5824,6 +6058,198 @@ function drawCitadel(ctx, node, faction) {
   }
 }
 
+function drawArcherTower(ctx, tw) {
+  const sx = tw.hitShake > 0 ? Math.sin(state.elapsed * 72) * tw.hitShake * 6 : 0;
+  const sy = tw.hitShake > 0 ? Math.cos(state.elapsed * 66) * tw.hitShake * 4 : 0;
+  const x = tw.x + sx;
+  const y = tw.y + sy;
+  const ratio = Math.max(0, tw.timer / Math.max(1, tw.maxTimer || 110));
+  const fCol = tw.color || '#d94d42';
+  const pulse = 0.5 + 0.5 * Math.sin((state.elapsed || 0) * 5.2);
+
+  // Vòng tầm bắn nhẹ khi mới xây hoặc đang khai hỏa
+  if ((tw.fireGlow || 0) > 0) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 224, 120, ${Math.min(0.32, tw.fireGlow * 0.14)})`;
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([12, 10]);
+    ctx.beginPath();
+    ctx.arc(x, y, tw.range || 380, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1.38, 1.38);
+
+  // Bóng đổ nền rộng tạo cảm giác uy nghi
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.46)';
+  ctx.beginPath();
+  ctx.ellipse(4, 13, 30, 15, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Vòng thời gian tồn tại ở chân tháp
+  ctx.strokeStyle = 'rgba(18, 14, 10, 0.72)';
+  ctx.lineWidth = 4.2;
+  ctx.beginPath();
+  ctx.arc(0, 8, 28, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = '#f5d26b';
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.arc(0, 8, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
+  ctx.stroke();
+
+  // Móng đá bậc thang & cọc gỗ chống kỵ binh xung quanh chân tháp
+  ctx.fillStyle = '#5c554c';
+  ctx.strokeStyle = '#241e18';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(-21, 14);
+  ctx.lineTo(21, 14);
+  ctx.lineTo(17, 2);
+  ctx.lineTo(-17, 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Hàng cọc nhọn gỗ phía trước
+  ctx.strokeStyle = '#8b5e34';
+  ctx.lineWidth = 2.2;
+  for (let k = -2; k <= 2; k += 1) {
+    const px = k * 7.5;
+    ctx.beginPath();
+    ctx.moveTo(px, 15);
+    ctx.lineTo(px + k * 1.4, 7);
+    ctx.stroke();
+  }
+
+  // Thân tháp gỗ lim 2 tầng kiên cố
+  const bodyGrad = ctx.createLinearGradient(-14, 0, 14, 0);
+  bodyGrad.addColorStop(0, '#4a311e');
+  bodyGrad.addColorStop(0.5, '#7c5331');
+  bodyGrad.addColorStop(1, '#3a2515');
+  ctx.fillStyle = bodyGrad;
+  ctx.strokeStyle = '#1f140c';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(-14, 4);
+  ctx.lineTo(14, 4);
+  ctx.lineTo(11, -24);
+  ctx.lineTo(-11, -24);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Khung dầm chéo + lỗ châu mai bắn tên
+  ctx.strokeStyle = '#2b1b10';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-11, 2); ctx.lineTo(10, -14);
+  ctx.moveTo(11, 2); ctx.lineTo(-10, -14);
+  ctx.stroke();
+
+  // Sàn chiến đấu (Vọng lâu) nhô ra có lan can & lá chắn sơn màu phe
+  ctx.fillStyle = '#5e3d22';
+  ctx.strokeStyle = '#1c120a';
+  ctx.lineWidth = 1.7;
+  ctx.fillRect(-17, -28, 34, 9);
+  ctx.strokeRect(-17, -28, 34, 9);
+
+  // Dải giáp màu phe + viền kim đồng quanh sàn canh
+  ctx.fillStyle = fCol;
+  ctx.fillRect(-15, -26, 30, 4.5);
+  ctx.strokeStyle = '#f3cc6b';
+  ctx.lineWidth = 1.1;
+  ctx.strokeRect(-15, -26, 30, 4.5);
+
+  // Lỗ bắn tên trên sàn canh
+  ctx.fillStyle = '#15100c';
+  ctx.fillRect(-10, -24, 3, 4);
+  ctx.fillRect(-1.5, -24, 3, 4);
+  ctx.fillRect(7, -24, 3, 4);
+
+  // Nỏ Liên Châu xoay theo góc ngắm địch (giật nhẹ khi bắn)
+  const ang = tw.angle || 0;
+  const kick = (tw.recoil || 0) * 4;
+  ctx.save();
+  ctx.translate(0, -30);
+  ctx.rotate(ang);
+  ctx.strokeStyle = '#f8e096';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(4 - kick, -8);
+  ctx.quadraticCurveTo(11 - kick, 0, 4 - kick, 8);
+  ctx.stroke();
+  ctx.strokeStyle = '#d97706';
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.moveTo(-4 - kick, 0);
+  ctx.lineTo(13 - kick, 0);
+  ctx.stroke();
+  ctx.restore();
+
+  // Mái ngói cong 2 lớp kiểu Vọng Lâu Hán – Tam Quốc (uy lực, sang trọng)
+  const roofGrad = ctx.createLinearGradient(0, -49, 0, -28);
+  roofGrad.addColorStop(0, '#3a4554');
+  roofGrad.addColorStop(0.55, '#242c38');
+  roofGrad.addColorStop(1, '#141922');
+  ctx.fillStyle = roofGrad;
+  ctx.strokeStyle = '#e6b85c';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(0, -49);
+  ctx.quadraticCurveTo(11, -39, 23, -32);
+  ctx.lineTo(18, -28);
+  ctx.lineTo(-18, -28);
+  ctx.lineTo(-23, -32);
+  ctx.quadraticCurveTo(-11, -39, 0, -49);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Đỉnh tháp đồng vàng & cờ hiệu phe bay phấp phới
+  ctx.strokeStyle = '#f5d26b';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(0, -49);
+  ctx.lineTo(0, -64);
+  ctx.stroke();
+  const wave = Math.sin((state.elapsed || 0) * 7 + x * 0.02) * 3;
+  ctx.fillStyle = fCol;
+  ctx.beginPath();
+  ctx.moveTo(0, -63);
+  ctx.quadraticCurveTo(9, -62 + wave, 17, -58 + wave * 0.8);
+  ctx.lineTo(13, -53 + wave * 0.5);
+  ctx.lineTo(0, -54);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#ffe58f';
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+
+  ctx.restore();
+
+  // Nhãn HP & thời gian gọn gàng
+  const txt = `🏹 ${Math.ceil(tw.hp)} · ${Math.ceil(tw.timer)}s`;
+  const badgeTop = Math.max(46, y - 92);
+  ctx.save();
+  ctx.font = '900 18px "Segoe UI", Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const bw = Math.max(108, Math.ceil(ctx.measureText(txt).width + 20));
+  ctx.fillStyle = 'rgba(10, 12, 18, 0.9)';
+  ctx.strokeStyle = tw.fireGlow > 0 ? '#ffe678' : fCol;
+  ctx.lineWidth = 2.2;
+  ctx.fillRect(x - bw / 2, badgeTop - 14, bw, 28);
+  ctx.strokeRect(x - bw / 2, badgeTop - 14, bw, 28);
+  ctx.fillStyle = '#fff3c4';
+  ctx.fillText(txt, x, badgeTop + 1);
+  ctx.restore();
+}
+
 function drawAmbushCannon(ctx, ac) {
   const sx = ac.hitShake > 0 ? Math.sin(state.elapsed * 72) * ac.hitShake * 7 : 0;
   const sy = ac.hitShake > 0 ? Math.cos(state.elapsed * 66) * ac.hitShake * 5 : 0;
@@ -6607,9 +7033,37 @@ function render() {
   }
   ctx.globalAlpha = 1;
 
-  // 6. Rào Cự Mã, Pháo Mai Phục & Đạo Quân Mai Phục Ẩn Mình Ven Đường (chỉ hiện với phe chủ & đồng minh!)
+  // 6. Rào Cự Mã, Pháo Mai Phục, Tháp Cung Thủ & Đạo Quân Mai Phục Ẩn Mình Ven Đường
+  if (towerPlaceMode.value && !isObserver.value) {
+    const myFid = primaryMobileFid.value;
+    if (myFid) {
+      const pulse = 0.5 + 0.5 * Math.sin((state.elapsed || 0) * 6);
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = `rgba(245, 210, 107, ${0.32 + pulse * 0.24})`;
+      ctx.lineWidth = 18;
+      for (let i = 0; i < state.edgeMeta.length; i += 1) {
+        const em = state.edgeMeta[i];
+        const na = state.nodeByCode[em.a];
+        const nb = state.nodeByCode[em.b];
+        if (!na || !nb || (na.ownerId !== myFid && nb.ownerId !== myFid)) continue;
+        const pts = state.edgeWaypoints?.[em.key];
+        ctx.beginPath();
+        if (pts && pts.length >= 2) {
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let k = 1; k < pts.length; k += 1) ctx.lineTo(pts[k].x, pts[k].y);
+        } else {
+          ctx.moveTo(na.x, na.y);
+          ctx.lineTo(nb.x, nb.y);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
   for (let i = 0; i < state.barricades.length; i += 1) drawBarricade(ctx, state.barricades[i]);
   for (let i = 0; i < state.ambushCannons.length; i += 1) drawAmbushCannon(ctx, state.ambushCannons[i]);
+  for (let i = 0; i < (state.archerTowers || []).length; i += 1) drawArcherTower(ctx, state.archerTowers[i]);
   const viewerFid = isObserver.value ? null : primaryMobileFid.value;
   for (let i = 0; i < (state.ambushes || []).length; i += 1) {
     const am = state.ambushes[i];
@@ -7516,7 +7970,32 @@ function toggleAmbushMode() {
   ambushPlaceMode.value = !ambushPlaceMode.value;
   if (ambushPlaceMode.value) {
     supplyTargetMode.value = null;
+    towerPlaceMode.value = false;
     showCmdToast(t('cb.t.ambHint'));
+  }
+}
+
+function sendTowerBuildCommand(extra = {}) {
+  const fid = primaryMobileFid.value;
+  if (!fid || !state) return;
+  if (isOnlineGuest.value && fid === props.onlineCtx?.myFactionId) {
+    mp.sendPacket('MP_CONQUEST_CMD', { roomId: props.onlineCtx.roomId, cmd: 'buildTowerPoint', factionId: fid, ...extra });
+    playArenaSfx('build', muted.value);
+    return;
+  }
+  buildArcherTower(fid, extra);
+}
+
+function toggleTowerMode() {
+  unlockWarAudio();
+  if (isSpectator.value) return;
+  const fid = primaryMobileFid.value;
+  if (!fid) return;
+  towerPlaceMode.value = !towerPlaceMode.value;
+  if (towerPlaceMode.value) {
+    supplyTargetMode.value = null;
+    ambushPlaceMode.value = false;
+    showCmdToast('🏹 Chạm bất kỳ vị trí nào dọc đoạn đường có thành của mình để dựng Tháp Cung Thủ!');
   }
 }
 // ── MENU VÒNG TRÒN ĐÈ & VUỐT (HOLD & DRAG RADIAL MENU) — 0 DOM, 60 FPS ──
@@ -8030,6 +8509,23 @@ function onPointerDown(e) {
         return;
       }
 
+      // 0b. Đang bật chế độ DỰNG THÁP CUNG THỦ -> chạm BẤT KỲ vị trí nào dọc đoạn đường có thành của mình!
+      if (towerPlaceMode.value) {
+        const roadPt = findNearestRoadPoint(pt.x, pt.y, fid, null);
+        towerPlaceMode.value = false;
+        if (roadPt && roadPt.dist <= 320) {
+          sendTowerBuildCommand({
+            fromCode: roadPt.fromNode.code,
+            toCode: roadPt.toNode.code,
+            tx: roadPt.tx,
+            ty: roadPt.ty,
+          });
+        } else {
+          showCmdToast('🏹 Hãy chạm gần đoạn đường nối với thành của mình để dựng Tháp Cung Thủ!');
+        }
+        return;
+      }
+
       // 1. Đang bật chế độ ĐẶT MAI PHỤC -> ưu tiên chạm đúng các DẤU ✕ (hoặc bất kỳ điểm nào dọc quan đạo quanh thành)!
       if (ambushPlaceMode.value) {
         const spots = getActiveAmbushSpots();
@@ -8044,6 +8540,7 @@ function onPointerDown(e) {
           }
         }
         ambushPlaceMode.value = false;
+  towerPlaceMode.value = false;
         if (pickedSpot) {
           sendAmbushCommand('deployAmbushPoint', {
             fromCode: pickedSpot.fromCode,
@@ -8417,6 +8914,8 @@ onMounted(() => {
         else if (payload.cmd === 'buildRoad') buildCustomRoad(fid);
         else if (payload.cmd === 'buildCamp') buildTempCamp(fid);
         else if (payload.cmd === 'buildCannon') buildAmbushCannon(fid);
+        else if (payload.cmd === 'buildTower') buildArcherTower(fid);
+        else if (payload.cmd === 'buildTowerPoint') buildArcherTower(fid, payload);
         else if (payload.cmd === 'deployAmbush') deployAmbushSquad(fid);
         else if (payload.cmd === 'deployAmbushPoint') deployAmbushSquad(fid, payload);
         else if (payload.cmd === 'ambushStrike') triggerAmbushStrike(fid, payload.ambushId);
@@ -8912,6 +9411,11 @@ onBeforeUnmount(() => {
         <button type="button" class="spb-cancel" @pointerdown.stop.prevent="cancelSupplyTargetMode" @click.stop.prevent>{{ t('cb.u.supplyPickCancel') }}</button>
       </div>
 
+      <div v-if="towerPlaceMode && !matchEnded" class="supply-pick-banner" @pointerdown.stop>
+        <span>🏹 Chạm bất kỳ vị trí nào dọc đường có thành ta để dựng Tháp Cung Thủ (16⚔ · Tầm 380px · Tối đa 4)</span>
+        <button type="button" class="spb-cancel" @pointerdown.stop.prevent="towerPlaceMode = false" @click.stop.prevent>Hủy</button>
+      </div>
+
       <div v-if="bannerText && !endOverlay" class="stage-banner">{{ bannerText }}</div>
 
       <!-- MINIMAP CHIẾN SỰ (ẨN/HIỆN LINH HOẠT, BẤM ĐỂ NHẢY CAMERA KHI PHÓNG TO!) -->
@@ -9146,6 +9650,7 @@ onBeforeUnmount(() => {
         <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('buildRoad')" @click.stop.prevent :title="t('cb.d.roadT')">{{ t('cb.d.road') }}</button>
         <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('buildCamp')" @click.stop.prevent :title="t('cb.d.campT')">{{ t('cb.d.camp') }}</button>
         <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('buildCannon')" @click.stop.prevent :title="t('cb.d.canT')">{{ t('cb.d.can') }}</button>
+        <button type="button" :class="{ active: towerPlaceMode }" @pointerdown.stop.prevent="toggleTowerMode" @click.stop.prevent title="Xây Tháp Cung Thủ (16 lính · Tầm 380px · Dựng bất kỳ đâu trên đường có thành ta)">🏹Tháp</button>
         <button
           type="button"
           :class="{ active: (myMobileFactionHud?.items?.length || 0) > 0 }"
