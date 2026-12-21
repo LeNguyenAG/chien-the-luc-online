@@ -110,6 +110,7 @@ const selectedCodes = ref(['TU_LE', 'KINH_CHAU', 'DUONG_CHAU', 'KY_CHAU', 'ICH_C
 const slotTeams = ref(['FFA', 'FFA', 'FFA', 'FFA', 'FFA', 'FFA']);
 const activeSlot = ref(0);
 const controlMode = ref('PVE_1P'); // PVP_2P | PVE_1P | AI_VS_AI
+const battleTheaterMode = ref('LAND'); // LAND | NAVAL (Thủy Chiến Xích Bích & Hải Đảo)
 const controlProfiles = ref(loadControlProfiles('PVE_1P'));
 const stage = ref('LOBBY'); // LOBBY | BATTLE | RESULT
 const auth = useAuthStore();
@@ -399,6 +400,7 @@ const battleConfig = computed(() => {
   return {
     controlMode: effectiveRoom ? 'PVE_1P' : controlMode.value,
     observerMode: !effectiveRoom && controlMode.value === 'AI_VS_AI',
+    navalMode: battleTheaterMode.value === 'NAVAL',
     battlefieldRegionId,
     regions: bootstrap.value.regions,
     factions,
@@ -1549,6 +1551,20 @@ onBeforeUnmount(() => {
                   {{ tm.teamId === 'TEAM_1' ? t('cv.t1s') : tm.teamId === 'TEAM_2' ? t('cv.t2s') : t('cv.t3s') }} ({{ tm.pct }}%)
                 </b>
               </span>
+            </div>
+          </div>
+
+          <div class="selector-group">
+            <label>🗺️ Loại Chiến Trường</label>
+            <div class="btn-row">
+              <button type="button" :class="{ active: battleTheaterMode === 'LAND' }" @click="battleTheaterMode = 'LAND'">
+                <b>🏔️ Lục Chiến Đại Hán</b>
+                <small>22 châu quận · Thành trì, quan đạo &amp; địa hình thật</small>
+              </button>
+              <button type="button" :class="{ active: battleTheaterMode === 'NAVAL' }" @click="battleTheaterMode = 'NAVAL'">
+                <b>⚓ Thủy Chiến Xích Bích &amp; Hải Đảo</b>
+                <small>Quần đảo · Hướng Gió · Triều Lên/Ròng · Hỏa Thuyền · Cọc Ngầm</small>
+              </button>
             </div>
           </div>
 
