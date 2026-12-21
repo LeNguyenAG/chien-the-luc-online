@@ -2475,7 +2475,26 @@
       "reconnectingAttempt": "재연결 시도 중 ({n}회차)...",
       "hideWeatherBar": "기상 / 군량 바 숨기기",
       "showWeatherBar": "기상 / 군량 바 표시",
-      "mobTip": "📱 모바일: 아군 성채 터치 → 목표 성채 터치로 출진 (또는 드래그). 두 손가락으로 확대/축소, 빈 땅 드래그로 지도 이동!"
+      "mobTip": "📱 모바일: 아군 성채 터치 → 목표 성채 터치로 출진 (또는 드래그). 두 손가락으로 확대/축소, 빈 땅 드래그로 지도 이동!",
+      "autoRearOn": "자동 후방 관리: 켜짐 (전선 2성 이상 후방 자동 징병 중단)",
+      "autoRearOff": "자동 후방 관리: 꺼짐 (모든 성 정상 징병)",
+      "autoRearOnToast": "🛡️ 자동 후방 관리 켜짐 (깊은 후방 성은 징병 중단하여 군량 절약)",
+      "autoRearOffToast": "⚔️ 자동 후방 관리 꺼짐 (모든 성 징병 재개)",
+      "popLabel": "민간인",
+      "ratio101": "10:1 적정병력",
+      "zoneDeepRear": "🌾 깊은 후방",
+      "zoneReserve": "🛡️ 예비선",
+      "zoneFront": "🔥 최전선",
+      "migrating": "후방 이주 유입",
+      "recruitPausedTag": "징병 중단됨",
+      "recruitAuto": "징병: 자동",
+      "recruitAutoPaused": "자동 (중단)",
+      "recruitOn": "징병: 수동 켜기",
+      "recruitOff": "징병: 수동 중단",
+      "recruitModeToast": "{name}: {mode}(으)로 변경됨",
+      "demobBtn": "둔전 전역 (-50%)",
+      "demobTooFew": "전역하려면 주둔 병력이 {min}명을 초과해야 합니다!",
+      "demobToast": "👥 {name}: 병력 {n}명을 민간인으로 전역시켰습니다!"
     },
     "d": {
       "rallyT": "인접 성채에서 총력 집결 출진",
@@ -2505,6 +2524,21 @@
       "5": "🥷 매복 & 수풀: 성채 선택 → 매복을 누르면 주변에 ✕ 표시가 뜹니다. 수풀에 매복하면 기습 피해 +15%! 호수를 지나면 속도 +8%!",
       "6": "⛰️ 7대 지형: 험산(방어 +28%, 포격 +15%, 감속), 평원(속도 +14%, 군량 +28%), 밀림(매복 +22%), 강/바다(수산 +22~30%), 구릉 & 사막!",
       "7": "🏅 역사 버프:"
+    },
+    "rad": {
+      "supply": "보급",
+      "upgrade": "증축",
+      "maxLv": "최대",
+      "recAutoOn": "자동(켬)",
+      "recAutoOff": "자동(멈춤)",
+      "recOn": "수동켬",
+      "recOff": "수동멈춤",
+      "deepRear": "후방",
+      "reserve": "예비",
+      "front": "전선",
+      "demob": "둔전",
+      "inspect": "상세",
+      "cancel": "취소"
     }
   },
   "geo": {

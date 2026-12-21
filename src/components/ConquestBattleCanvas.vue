@@ -62,6 +62,7 @@ import {
   CONQUEST_WEATHER_EVENTS,
   GENERAL_GARRISON_BUFFS,
   GRAIN_LOGISTICS_RULES,
+  POPULATION_RULES,
   REGION_LEGACY_MILESTONES,
   SUPPLY_WAGON_RULES,
   areAlliedFactions,
@@ -83,6 +84,7 @@ import {
   computeNodeGrainPerSec,
   computeNodeRegenPerSec,
   computePointTerrainEffect,
+  computeRearGuardDistances,
   computeShiftedRiverPoints,
   createUnitMix,
   evaluateGrainStatus,
@@ -92,7 +94,10 @@ import {
   findAlliedRoadPath,
   findReachableAlliedNodes,
   findNearestPointOnPolyline,
+  getCityPopulationCap,
   getDominantUnitType,
+  initNodePopulation,
+  isNodeRecruitPaused,
   getTerrainTacticalInfo,
   initGeneralCombatState,
   mergeUnitMix,
@@ -236,6 +241,7 @@ const showFactionsDrawer = ref(false);
 const hideFloatingChrome = ref(false);
 const weatherBarHidden = ref(false);
 const autoSupplyEnabled = ref(true); // Tự động điều phối xe vận lương giữa các thành kề cận mỗi 4 giây
+const autoRearGuardEnabled = ref(true); // Tự động khóa tuyển quân ở thành Hậu phương sâu (cách tiền tuyến >= 2 thành)
 const inspectedCityCode = ref(null);
 const inspectedCannonId = ref(null); // Chạm vào ụ Pháo Mai Phục dọc đường để soi tốc độ bắn (phát/s), tầm & sát thương!
 const ambushPlaceMode = ref(false); // Khi bật: chạm lên đường hoặc thành kề để cử quân đi Mai Phục!
@@ -571,6 +577,7 @@ function initGame() {
     foodSent: 0,
     eliminated: false,
     surrendered: false,
+    autoRearGuard: true,
     aiTimer: 1.4 + Math.random() * 1.1,
   }));
   const factionById = Object.fromEntries(factions.map((f) => [f.id, f]));
@@ -603,8 +610,10 @@ function initGame() {
     n.cityLevel = 1;
     n.cityRegenMult = 1;
     n.supplyLocked = false;
+    initNodePopulation(n);
     measureAndCacheNodeLabel(n);
   }
+  computeRearGuardDistances(nodes, adjacency, [], isAllyOwner);
 
   for (const f of factions) {
     const myCities = nodes.filter((n) => n.ownerId === f.id);
@@ -1211,6 +1220,7 @@ function upgradeCityInBattle(nodeCode, forceFactionId = null) {
   const resMult = Number(f?.citadelMods?.smallCityResonanceMult || 1);
   node.localGrain = curGrain - cost;
   node.cityLevel = curLv + 1;
+  node.populationCap = getCityPopulationCap(node);
   node.yieldMult = Number((Number(node.yieldMult || 1) * (1 + 0.18 * resMult)).toFixed(3));
   node.localGrainMax = Math.round((node.localGrainMax || 1400) * 1.15);
   node.wallMaxHp = Math.round((node.wallMaxHp || 55) * (1 + 0.2 * resMult));
@@ -1359,6 +1369,93 @@ function toggleNodeSupplyLock(nodeCode, forceFactionId = null) {
   node.supplyLocked = !node.supplyLocked;
   sessionSaveDirty = true;
   renderDirty = true;
+  syncHud();
+  return true;
+}
+
+function toggleAutoRearGuard(forceFactionId = null, explicitVal = null) {
+  if (!state || matchEnded.value || isObserver.value) return false;
+  const fid = forceFactionId || primaryMobileFid.value || 'F1';
+  const f = state.factionById?.[fid];
+  if (!f) return false;
+  const nextVal = explicitVal !== null ? Boolean(explicitVal) : !Boolean(f.autoRearGuard !== false);
+  if (!forceFactionId) autoRearGuardEnabled.value = nextVal;
+  if (isOnlineGuest.value && fid === props.onlineCtx?.myFactionId && !forceFactionId) {
+    f.autoRearGuard = nextVal;
+    mp.sendPacket('MP_CONQUEST_CMD', { roomId: props.onlineCtx.roomId, cmd: 'TOGGLE_AUTO_REAR_GUARD', factionId: fid, enabled: nextVal });
+    refreshCachedRegen();
+    syncHud();
+    showCmdToast(nextVal ? t('cb.u.autoRearOnToast') : t('cb.u.autoRearOffToast'));
+    return true;
+  }
+  f.autoRearGuard = nextVal;
+  refreshCachedRegen();
+  sessionSaveDirty = true;
+  syncHud();
+  if (!forceFactionId) {
+    showCmdToast(nextVal ? t('cb.u.autoRearOnToast') : t('cb.u.autoRearOffToast'));
+  }
+  return true;
+}
+
+function cycleNodeRecruitMode(nodeCode, forceFactionId = null, explicitMode = null) {
+  if (!state || matchEnded.value || isObserver.value) return false;
+  const fid = forceFactionId || primaryMobileFid.value || 'F1';
+  const node = state.nodeByCode?.[nodeCode];
+  if (!node || node.ownerId !== fid) return false;
+  const cur = node.recruitMode || 'auto';
+  const nextMode = explicitMode || (cur === 'auto' ? 'off' : cur === 'off' ? 'on' : 'auto');
+  if (isOnlineGuest.value && fid === props.onlineCtx?.myFactionId && !forceFactionId) {
+    node.recruitMode = nextMode;
+    mp.sendPacket('MP_CONQUEST_CMD', { roomId: props.onlineCtx.roomId, cmd: 'SET_RECRUIT_MODE', factionId: fid, nodeCode, mode: nextMode });
+    refreshCachedRegen();
+    syncHud();
+    return true;
+  }
+  node.recruitMode = nextMode;
+  refreshCachedRegen();
+  sessionSaveDirty = true;
+  renderDirty = true;
+  if (!forceFactionId) {
+    const modeLbl = nextMode === 'auto' ? t('cb.u.recruitAuto') : nextMode === 'off' ? t('cb.u.recruitOff') : t('cb.u.recruitOn');
+    spawnFloat(node.x, node.y - 54, `${node.short || node.name}: ${modeLbl}`, nextMode === 'off' ? '#fcd34d' : '#86efac');
+    showCmdToast(t('cb.u.recruitModeToast', { name: node.short || node.name, mode: modeLbl }));
+  }
+  syncHud();
+  return true;
+}
+
+function demobilizeNodeTroops(nodeCode, forceFactionId = null) {
+  if (!state || matchEnded.value || isObserver.value) return false;
+  const fid = forceFactionId || primaryMobileFid.value || 'F1';
+  const node = state.nodeByCode?.[nodeCode];
+  if (!node || node.ownerId !== fid) return false;
+  const curTroops = Math.floor(Number(node.troops || 0));
+  const minKeep = POPULATION_RULES.DEMOBILIZE_KEEP_MIN;
+  if (curTroops <= minKeep) {
+    if (!forceFactionId) showCmdToast(t('cb.u.demobTooFew', { min: minKeep }));
+    return false;
+  }
+  const cut = Math.max(1, Math.floor((curTroops - minKeep) * POPULATION_RULES.DEMOBILIZE_RATIO));
+  if (isOnlineGuest.value && fid === props.onlineCtx?.myFactionId && !forceFactionId) {
+    mp.sendPacket('MP_CONQUEST_CMD', { roomId: props.onlineCtx.roomId, cmd: 'DEMOBILIZE_NODE', factionId: fid, nodeCode });
+    playArenaSfx('harvest', muted.value);
+    return true;
+  }
+  node.troops = Math.max(minKeep, curTroops - cut);
+  node.units = normalizeUnitMix(node.units || createUnitMix(node.troops), node.troops);
+  const popCap = Math.max(100, Number(node.populationCap || getCityPopulationCap(node)));
+  const maxPopBoost = Math.round(popCap * 1.15);
+  node.population = Math.min(maxPopBoost, Math.round((node.population ?? popCap * 0.6) + cut));
+  node.flash = 0.42;
+  refreshCachedRegen();
+  sessionSaveDirty = true;
+  renderDirty = true;
+  playSyncSfx('harvest');
+  spawnFloat(node.x, node.y - 58, `-${cut}⚔️ +${cut}👥`, '#86efac');
+  if (!forceFactionId) {
+    showCmdToast(t('cb.u.demobToast', { name: node.short || node.name, n: cut }));
+  }
   syncHud();
   return true;
 }
@@ -3047,6 +3144,8 @@ function checkVictory() {
 
 function refreshCachedRegen() {
   if (!state) return;
+  // Tính khoảng cách tiền tuyến (<0.02ms) để tự nhận diện Hậu phương sâu (cách tiền tuyến >= 2 thành)
+  computeRearGuardDistances(state.nodes, state.adjacency, state.convoys, isAllyOwner);
   // Tính mods, sản lượng lúa, bonus trại kề và cờ bến thủy quân 1 lần mỗi 0.4s (O(N) thay vì lặp 60Hz!)
   const cal = computeBattleCalendar(state.elapsed || 0);
   const modsByFaction = {};
@@ -3061,19 +3160,27 @@ function refreshCachedRegen() {
       node.cachedRegen = computeNodeRegenPerSec(node, null, state.nodes, state.adjacency);
       node.cachedGrainPerSec = 0;
       node.cachedOutpostBonus = null;
+      node.recruitPaused = false;
     } else if (node.ownerId && modsByFaction[node.ownerId]) {
       const f = state.factionById[node.ownerId];
       if (node.tier === 'BEN_THUY_QUAN' && f) f._hasNavalDock = true;
-      const baseRegen = computeNodeRegenPerSec(node, f, state.nodes, state.adjacency, modsByFaction[node.ownerId]);
-      const lvMult = 1 + (Math.max(1, Number(node.cityLevel || 1)) - 1) * 0.12;
-      const citMult = Number(node.cityRegenMult || 1);
-      node.cachedRegen = Math.round(baseRegen * lvMult * citMult * 100) / 100;
+      const pausedRecruit = isNodeRecruitPaused(node, f);
+      node.recruitPaused = pausedRecruit;
+      if (pausedRecruit) {
+        node.cachedRegen = 0;
+      } else {
+        const baseRegen = computeNodeRegenPerSec(node, f, state.nodes, state.adjacency, modsByFaction[node.ownerId]);
+        const lvMult = 1 + (Math.max(1, Number(node.cityLevel || 1)) - 1) * 0.12;
+        const citMult = Number(node.cityRegenMult || 1);
+        node.cachedRegen = Math.round(baseRegen * lvMult * citMult * 100) / 100;
+      }
       node.cachedGrainPerSec = computeNodeGrainPerSec(node, cal.season);
       node.cachedOutpostBonus = computeAdjacentOutpostBonuses(node, state.nodeByCode, state.adjacency);
     } else {
       node.cachedRegen = 0;
       node.cachedGrainPerSec = 0;
       node.cachedOutpostBonus = null;
+      node.recruitPaused = false;
     }
   }
 }
@@ -3092,6 +3199,14 @@ function buildOnlineSnapshotPayload(includeFullNodeMeta = false) {
         localGrain: Math.round(n.localGrain ?? 0),
         localGrainMax: Math.round(n.localGrainMax || 1400),
         supplyLocked: Boolean(n.supplyLocked),
+        cityLevel: Math.max(1, Number(n.cityLevel || 1)),
+        population: Math.round(n.population ?? getCityPopulationCap(n) * 0.75),
+        populationCap: Math.round(n.populationCap || getCityPopulationCap(n)),
+        recruitMode: n.recruitMode || 'auto',
+        frontlineDist: Number(n.frontlineDist || 0),
+        isDeepRear: Boolean(n.isDeepRear),
+        recruitPaused: Boolean(n.recruitPaused),
+        migrationRate: Number((n.migrationRate || 0).toFixed(1)),
         cachedRegen: Number((n.cachedRegen || 0).toFixed(1)),
         wallHp: Math.round(n.wallHp ?? n.wallMaxHp ?? 55),
         wallMaxHp: Math.round(n.wallMaxHp ?? 55),
@@ -3233,6 +3348,14 @@ function applyOnlineSnapshot(snap) {
       if (sn.localGrain !== undefined) node.localGrain = sn.localGrain;
       if (sn.localGrainMax !== undefined) node.localGrainMax = sn.localGrainMax;
       if (sn.supplyLocked !== undefined) node.supplyLocked = Boolean(sn.supplyLocked);
+      if (sn.cityLevel !== undefined) node.cityLevel = Math.max(1, Number(sn.cityLevel || 1));
+      if (sn.population !== undefined) node.population = sn.population;
+      if (sn.populationCap !== undefined) node.populationCap = sn.populationCap;
+      if (sn.recruitMode !== undefined) node.recruitMode = sn.recruitMode;
+      if (sn.frontlineDist !== undefined) node.frontlineDist = sn.frontlineDist;
+      if (sn.isDeepRear !== undefined) node.isDeepRear = Boolean(sn.isDeepRear);
+      if (sn.recruitPaused !== undefined) node.recruitPaused = Boolean(sn.recruitPaused);
+      if (sn.migrationRate !== undefined) node.migrationRate = sn.migrationRate;
       node.cachedRegen = sn.cachedRegen;
       if (sn.wallHp !== undefined) node.wallHp = sn.wallHp;
       if (sn.wallMaxHp !== undefined) node.wallMaxHp = sn.wallMaxHp;
@@ -3830,6 +3953,42 @@ function updateSimulation(dt) {
       const gCap = Number(node.localGrainMax || (node.tier === 'KHO_LUONG' ? 2400 : 1400));
       const gRate = node.cachedGrainPerSec !== undefined ? node.cachedGrainPerSec : computeNodeGrainPerSec(node, cal.season);
       node.localGrain = Math.min(gCap, Number(node.localGrain ?? 200) + gRate * dt);
+
+      // Tăng dân tự nhiên + Di dân ẩn từ các thành hậu phương đông dân kề cận
+      const popCap = Math.max(100, Number(node.populationCap || getCityPopulationCap(node)));
+      if (!Number.isFinite(node.population)) node.population = Math.round(popCap * 0.78);
+      if (node.population < popCap) {
+        const grainRatio = Number(node.localGrain || 0) / Math.max(1, gCap);
+        const grainGrowMult = grainRatio >= 0.45 ? 1.25 : grainRatio >= 0.15 ? 0.85 : 0.4;
+        const peaceMult = node.isDeepRear ? 1.3 : node.frontlineDist === 1 ? 1.05 : 0.85;
+        let migBonus = 0;
+        if (node.population < popCap * 0.78) {
+          const adj = state.adjacency.get(node.code);
+          if (adj) {
+            let donors = 0;
+            for (const nbCode of adj) {
+              const nb = state.nodeByCode[nbCode];
+              if (!nb || nb.ownerId !== node.ownerId) continue;
+              const nbCap = Math.max(100, Number(nb.populationCap || getCityPopulationCap(nb)));
+              if ((nb.population || 0) >= nbCap * 0.8) {
+                donors += 1;
+                if (donors >= 2) break;
+              }
+            }
+            migBonus = donors * POPULATION_RULES.MIGRATION_BONUS_PER_SEC;
+          }
+        }
+        node.migrationRate = migBonus;
+        const growRate = POPULATION_RULES.BASE_GROWTH_PER_SEC * grainGrowMult * peaceMult + migBonus;
+        node.popFrac = (node.popFrac || 0) + growRate * dt;
+        if (node.popFrac >= 1) {
+          const addPop = Math.floor(node.popFrac);
+          node.popFrac -= addPop;
+          node.population = Math.min(popCap, node.population + addPop);
+        }
+      } else {
+        node.migrationRate = 0;
+      }
     }
     if (regen > 0) {
       node.troopFrac += regen * dt;
@@ -3846,7 +4005,15 @@ function updateSimulation(dt) {
         const r = Math.random() * wSum;
         const picked = r < wInf ? 'INFANTRY' : r < wInf + wArc ? 'ARCHER' : r < wInf + wArc + wCav ? 'CAVALRY' : 'SIEGE';
         const cap = isBandit ? CONQUEST_CONSTANTS.BANDIT_MAX_TROOPS : Infinity;
-        const add = Math.max(0, Math.min(whole, cap - node.troops));
+        let add = Math.max(0, Math.min(whole, cap - node.troops));
+        // Tuyển quân = Dân nhập ngũ (1:1), giữ lại mức sàn dân tối thiểu
+        if (!isBandit && ownerFaction && add > 0) {
+          const popCap = Math.max(100, Number(node.populationCap || getCityPopulationCap(node)));
+          const minFloor = Math.round(popCap * POPULATION_RULES.MIN_POP_FLOOR_RATIO);
+          const availPop = Math.max(0, Math.floor((node.population ?? popCap) - minFloor));
+          add = Math.min(add, availPop);
+          if (add > 0) node.population = Math.max(minFloor, (node.population ?? popCap) - add);
+        }
         if (add > 0) {
           node.units[picked] = (node.units[picked] || 0) + add;
           node.troops = sumUnitMix(node.units);
@@ -4243,6 +4410,11 @@ function updateSimulation(dt) {
         if (res.fireTriggered) {
           spawnFloat(target.x, target.y - targetR - 58, t('cb.fl.fireTag'), '#ff9642');
         }
+        // Hao hụt dân cư do chiến tranh khi thành thất thủ + đặt lại Auto Hậu Phương cho chủ mới
+        const tPopCap = Math.max(100, Number(target.populationCap || getCityPopulationCap(target)));
+        const curPop = Number.isFinite(target.population) ? target.population : Math.round(tPopCap * 0.7);
+        target.population = Math.max(Math.round(tPopCap * 0.22), Math.round(curPop * (1 - POPULATION_RULES.CAPTURE_CASUALTY_RATIO)));
+        target.recruitMode = 'auto';
 
         if (attF) {
           attF.citiesCaptured += 1;
@@ -4933,6 +5105,17 @@ function syncHud() {
         cityLevel: Math.max(1, Number(n.cityLevel || 1)),
         cityUpgradeCost: getInBattleCityUpgradeCost(n),
         supplyLocked: Boolean(n.supplyLocked),
+        population: vis.visible ? Math.floor(Number(n.population ?? grainEconomy.population ?? 0)) : '?',
+        populationCap: vis.visible ? Math.round(Number(n.populationCap ?? grainEconomy.populationCap ?? 3000)) : '?',
+        popPct: vis.visible ? Number(grainEconomy.popPct ?? 0) : 0,
+        popGrainPct: vis.visible ? Math.round(Number(grainEconomy.popGrainMult ?? 1) * 100) : 100,
+        recommendedTroops: vis.visible ? Number(grainEconomy.recommendedTroops ?? 0) : '?',
+        migrationRate: vis.visible ? Math.round(Number(n.migrationRate || 0) * 10) / 10 : 0,
+        frontlineDist: Number(n.frontlineDist || 0),
+        isDeepRear: Boolean(n.isDeepRear),
+        recruitMode: n.recruitMode || 'auto',
+        recruitPaused: Boolean(n.recruitPaused),
+        canDemobilize: Boolean(vis.visible && Math.floor(n.troops || 0) > POPULATION_RULES.DEMOBILIZE_KEEP_MIN),
         isOwnedByViewer: Boolean(viewerFid && n.ownerId === viewerFid),
         fogHidden: !vis.visible,
         intelNote: vis.reason === 'OVERWHELM_INTEL' ? t('cb.intelOver', { s: vis.remainingSec }) : '',
@@ -6464,6 +6647,8 @@ function render() {
     ctx.fillText(fl.text, fl.x, fl.y);
   }
   ctx.globalAlpha = 1;
+  drawRearGuardBadges(ctx);
+  drawRadialMenuOverlay(ctx);
   drawMinimap();
 }
 
@@ -6852,7 +7037,256 @@ function toggleAmbushMode() {
     showCmdToast(t('cb.t.ambHint'));
   }
 }
+// ── MENU VÒNG TRÒN ĐÈ & VUỐT (HOLD & DRAG RADIAL MENU) — 0 DOM, 60 FPS ──
+const RADIAL_HOLD_MS = 260;
+let radialHoldTimer = null;
+let radialHoldPending = null; // { nodeCode, ownerId, pointerId, startTs, clientX, clientY, x, y, owned }
+let radialMenu = null; // { nodeCode, ownerId, x, y, pointerId, activeIdx, openedAt, items: [] }
+
+function clearRadialHold() {
+  if (radialHoldTimer) {
+    window.clearTimeout(radialHoldTimer);
+    radialHoldTimer = null;
+  }
+  radialHoldPending = null;
+}
+
+function closeRadialMenu() {
+  clearRadialHold();
+  radialMenu = null;
+}
+
+function buildRadialItemsForNode(node) {
+  const upgCost = getInBattleCityUpgradeCost(node);
+  const curGrain = Math.floor(Number(node.localGrain || 0));
+  const canUpg = upgCost !== null && curGrain >= upgCost;
+  const rMode = node.recruitMode || 'auto';
+  const rPaused = Boolean(node.recruitPaused);
+  const rLabel = rMode === 'auto'
+    ? (rPaused ? t('cb.rad.recAutoOff') : t('cb.rad.recAutoOn'))
+    : (rMode === 'off' ? t('cb.rad.recOff') : t('cb.rad.recOn'));
+  const curTroops = Math.floor(Number(node.troops || 0));
+  const minKeep = POPULATION_RULES.DEMOBILIZE_KEEP_MIN;
+  const demobCut = curTroops > minKeep ? Math.max(1, Math.floor((curTroops - minKeep) * POPULATION_RULES.DEMOBILIZE_RATIO)) : 0;
+  return [
+    { id: 'supply', icon: '🌾', label: t('cb.rad.supply'), sub: `${curGrain}`, accent: '#f0c45c', enabled: curGrain >= SUPPLY_WAGON_RULES.MIN_GRAIN },
+    { id: 'upgrade', icon: '⬆️', label: upgCost !== null ? t('cb.rad.upgrade') : t('cb.rad.maxLv'), sub: upgCost !== null ? `${upgCost}🌾` : `Lv.${node.cityLevel || 1}`, accent: '#52c49b', enabled: canUpg },
+    { id: 'recruit', icon: rPaused ? '⏸️' : '⚔️', label: rLabel, sub: node.isDeepRear ? t('cb.rad.deepRear') : (node.frontlineDist === 1 ? t('cb.rad.reserve') : t('cb.rad.front')), accent: rPaused ? '#f59e0b' : '#60a5fa', enabled: true },
+    { id: 'demobilize', icon: '👥', label: t('cb.rad.demob'), sub: demobCut > 0 ? `-${demobCut}⚔` : `<=${minKeep}`, accent: '#86efac', enabled: demobCut > 0 },
+    { id: 'inspect', icon: '📜', label: t('cb.rad.inspect'), sub: `${Math.round((node.population || 0) / 100) / 10}k👥`, accent: '#d8b4fe', enabled: true },
+  ];
+}
+
+function openRadialMenuForPending() {
+  const p = radialHoldPending;
+  radialHoldTimer = null;
+  radialHoldPending = null;
+  if (!p || !state || isModalBlocking()) return;
+  const node = state.nodeByCode?.[p.nodeCode];
+  if (!node) return;
+  if (!p.owned) {
+    // Đè giữ vào thành địch / trung lập -> mở thẳng thẻ soi thành (không cần bấm 3 lần!)
+    inspectedCannonId.value = null;
+    inspectedCityCode.value = node.code;
+    resetDragState();
+    playArenaSfx('click', muted.value);
+    syncHud();
+    return;
+  }
+  radialMenu = {
+    nodeCode: node.code,
+    ownerId: p.ownerId,
+    x: node.x,
+    y: node.y,
+    pointerId: p.pointerId,
+    activeIdx: -1,
+    openedAt: performance.now(),
+    items: buildRadialItemsForNode(node),
+  };
+  // Hủy kéo xuất quân để chuyển mượt sang chế độ vuốt chọn vòng tròn lệnh
+  dragOwnerId = null;
+  dragFromCode = null;
+  dragPos = null;
+  dragMoved = false;
+  dragPointerId = null;
+  playArenaSfx('click', muted.value);
+  renderDirty = true;
+}
+
+function updateRadialHoverFromWorld(wx, wy) {
+  if (!radialMenu) return;
+  const z = Math.max(1, zoomLevel.value);
+  const dx = (wx - radialMenu.x) * z;
+  const dy = (wy - radialMenu.y) * z;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 62) {
+    radialMenu.activeIdx = -1;
+    return;
+  }
+  const n = radialMenu.items.length;
+  const step = (Math.PI * 2) / n;
+  // Góc 0 ở đỉnh trên (-PI/2)
+  let ang = Math.atan2(dy, dx) + Math.PI / 2 + step / 2;
+  while (ang < 0) ang += Math.PI * 2;
+  while (ang >= Math.PI * 2) ang -= Math.PI * 2;
+  radialMenu.activeIdx = Math.floor(ang / step) % n;
+}
+
+function executeRadialAction(actionId, nodeCode, fid) {
+  if (!state || !nodeCode) return;
+  if (actionId === 'supply') {
+    startSupplyTargetMode(nodeCode);
+  } else if (actionId === 'upgrade') {
+    upgradeCityInBattle(nodeCode, fid);
+  } else if (actionId === 'recruit') {
+    cycleNodeRecruitMode(nodeCode, fid);
+  } else if (actionId === 'demobilize') {
+    demobilizeNodeTroops(nodeCode, fid);
+  } else if (actionId === 'inspect') {
+    inspectedCannonId.value = null;
+    inspectedCityCode.value = nodeCode;
+    syncHud();
+  }
+}
+
+function drawRearGuardBadges(ctx) {
+  if (!state || isObserver.value) return;
+  const myFid = primaryMobileFid.value;
+  if (!myFid) return;
+  const invZ = 1 / Math.max(1, zoomLevel.value * 0.72);
+  ctx.save();
+  for (let i = 0; i < state.nodes.length; i += 1) {
+    const n = state.nodes[i];
+    if (n.ownerId !== myFid || !n.recruitPaused) continue;
+    const r = (CITY_TIER_RULES[n.tier]?.radius || 62);
+    const bx = n.x + r * 0.78;
+    const by = n.y - r * 0.68;
+    const br = 24 * Math.min(1.15, Math.max(0.55, invZ));
+    ctx.beginPath();
+    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(18, 25, 39, 0.88)';
+    ctx.fill();
+    ctx.lineWidth = 2.6 * Math.min(1.1, invZ);
+    ctx.strokeStyle = n.recruitMode === 'off' ? '#f59e0b' : '#4ad6a1';
+    ctx.stroke();
+    ctx.font = `700 ${Math.round(br * 1.05)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillText('🌾', bx, by + 1);
+  }
+  ctx.restore();
+}
+
+function drawRadialMenuOverlay(ctx) {
+  const now = performance.now();
+  const z = Math.max(1, zoomLevel.value);
+  const s = 1 / z;
+
+  // Vòng nạp nhẹ khi đang đè giữ trên thành (sau 70ms để click thường không bị chớp)
+  if (radialHoldPending && !radialMenu) {
+    const elapsed = now - radialHoldPending.startTs;
+    if (elapsed > 70) {
+      const prog = Math.min(1, (elapsed - 70) / Math.max(1, RADIAL_HOLD_MS - 70));
+      ctx.save();
+      ctx.translate(radialHoldPending.x, radialHoldPending.y);
+      ctx.scale(s, s);
+      ctx.beginPath();
+      ctx.arc(0, 0, 74, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+      ctx.strokeStyle = 'rgba(240, 196, 92, 0.92)';
+      ctx.lineWidth = 8;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.restore();
+    }
+    return;
+  }
+
+  if (!radialMenu) return;
+  const openProg = Math.min(1, (now - radialMenu.openedAt) / 130);
+  const ease = 1 - Math.pow(1 - openProg, 3);
+  const items = radialMenu.items;
+  const n = items.length;
+  const step = (Math.PI * 2) / n;
+  const innerR = 66 * ease;
+  const outerR = 228 * ease;
+
+  ctx.save();
+  ctx.translate(radialMenu.x, radialMenu.y);
+  ctx.scale(s, s);
+
+  // Vòng nền mờ Hoàng Triều Lam Đêm
+  ctx.beginPath();
+  ctx.arc(0, 0, outerR + 10, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(10, 14, 24, 0.72)';
+  ctx.fill();
+
+  for (let i = 0; i < n; i += 1) {
+    const it = items[i];
+    const isActive = radialMenu.activeIdx === i;
+    const a0 = -Math.PI / 2 - step / 2 + i * step + 0.035;
+    const a1 = -Math.PI / 2 - step / 2 + (i + 1) * step - 0.035;
+    const midA = (a0 + a1) * 0.5;
+    const rOut = isActive ? outerR + 14 : outerR;
+
+    ctx.beginPath();
+    ctx.arc(0, 0, rOut, a0, a1);
+    ctx.arc(0, 0, innerR, a1, a0, true);
+    ctx.closePath();
+
+    if (isActive) {
+      ctx.fillStyle = it.enabled ? 'rgba(34, 48, 74, 0.96)' : 'rgba(42, 32, 36, 0.92)';
+      ctx.strokeStyle = it.enabled ? it.accent : '#94a3b8';
+      ctx.lineWidth = 5;
+    } else {
+      ctx.fillStyle = it.enabled ? 'rgba(18, 25, 39, 0.90)' : 'rgba(18, 20, 28, 0.78)';
+      ctx.strokeStyle = 'rgba(230, 184, 92, 0.36)';
+      ctx.lineWidth = 2.5;
+    }
+    ctx.fill();
+    ctx.stroke();
+
+    const tx = Math.cos(midA) * ((innerR + rOut) * 0.51);
+    const ty = Math.sin(midA) * ((innerR + rOut) * 0.51);
+    ctx.globalAlpha = it.enabled ? 1 : 0.45;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 ${isActive ? 42 : 36}px system-ui, sans-serif`;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(it.icon, tx, ty - 22);
+
+    ctx.font = `800 ${isActive ? 24 : 21}px system-ui, sans-serif`;
+    ctx.fillStyle = isActive ? it.accent : '#f7eedb';
+    ctx.fillText(it.label, tx, ty + 14);
+
+    if (it.sub) {
+      ctx.font = '700 18px system-ui, sans-serif';
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText(it.sub, tx, ty + 38);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Tâm vòng tròn (Thả ở tâm = Hủy)
+  ctx.beginPath();
+  ctx.arc(0, 0, innerR - 4, 0, Math.PI * 2);
+  ctx.fillStyle = radialMenu.activeIdx === -1 ? 'rgba(30, 41, 59, 0.94)' : 'rgba(14, 19, 31, 0.9)';
+  ctx.fill();
+  ctx.strokeStyle = radialMenu.activeIdx === -1 ? '#e6b85c' : 'rgba(230, 184, 92, 0.45)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '800 20px system-ui, sans-serif';
+  ctx.fillStyle = radialMenu.activeIdx === -1 ? '#fde68a' : '#94a3b8';
+  ctx.fillText(radialMenu.activeIdx === -1 ? t('cb.rad.cancel') : '✓', 0, 1);
+
+  ctx.restore();
+}
+
 function resetDragState() {
+  clearRadialHold();
+  radialMenu = null;
   dragOwnerId = null;
   dragFromCode = null;
   dragPos = null;
@@ -6905,6 +7339,20 @@ function onPointerMove(e) {
   if (isSpectator.value) return;
   const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
   const pt = canvasCoords(e);
+
+  // Đang mở Menu Vòng Tròn Đè & Vuốt -> cập nhật ô đang trỏ và khóa thao tác kéo bản đồ/xuất quân
+  if (radialMenu && e.pointerId === radialMenu.pointerId) {
+    e.preventDefault();
+    updateRadialHoverFromWorld(pt.x, pt.y);
+    renderDirty = true;
+    return;
+  }
+  if (radialHoldPending && e.pointerId === radialHoldPending.pointerId) {
+    if (Math.hypot(e.clientX - radialHoldPending.clientX, e.clientY - radialHoldPending.clientY) > 14) {
+      clearRadialHold();
+    }
+  }
+
   const hit = findNodeAt(pt.x, pt.y, isTouch, pt.drawW, pt.z);
   if (!isTouch) hoveredCode = hit?.code || null;
 
@@ -7127,7 +7575,7 @@ function onPointerDown(e) {
         return;
       }
 
-      // CHẠM VÀO THÀNH PHE MÌNH -> CHỌN NGAY LẬP TỨC (SÁNG VÒNG VÀNG) + MỞ KÉO THẢ XUẤT QUÂN!
+      // CHẠM VÀO THÀNH PHE MÌNH -> CHỌN NGAY LẬP TỨC (SÁNG VÒNG VÀNG) + MỞ KÉO THẢ XUẤT QUÂN + ĐÈ GIỮ MỞ MENU VÒNG TRÒN!
       if (hit.ownerId === fid) {
         dragWasAlreadySelected = cur.sourceCode === hit.code;
         cur.sourceCode = hit.code;
@@ -7138,11 +7586,37 @@ function onPointerDown(e) {
         dragStartClientY = e.clientY;
         dragPos = pt;
         dragMoved = false;
+        clearRadialHold();
+        radialHoldPending = {
+          nodeCode: hit.code,
+          ownerId: fid,
+          pointerId: e.pointerId,
+          startTs: performance.now(),
+          clientX: e.clientX,
+          clientY: e.clientY,
+          x: hit.x,
+          y: hit.y,
+          owned: true,
+        };
+        radialHoldTimer = window.setTimeout(openRadialMenuForPending, RADIAL_HOLD_MS);
         syncHud();
         return;
       }
 
-      // Chạm thành địch/trung lập khi chưa chọn thành phe mình
+      // Chạm thành địch/trung lập khi chưa chọn thành phe mình (đè giữ 0.26s -> mở thẳng bảng soi thành!)
+      clearRadialHold();
+      radialHoldPending = {
+        nodeCode: hit.code,
+        ownerId: fid,
+        pointerId: e.pointerId,
+        startTs: performance.now(),
+        clientX: e.clientX,
+        clientY: e.clientY,
+        x: hit.x,
+        y: hit.y,
+        owned: false,
+      };
+      radialHoldTimer = window.setTimeout(openRadialMenuForPending, RADIAL_HOLD_MS);
       showCmdToast(t('cb.t.tapOwn'));
       syncHud();
       return;
@@ -7174,6 +7648,20 @@ function onPointerDown(e) {
 function onPointerUp(e) {
   activePointers.delete(e.pointerId);
   try { canvasRef.value?.releasePointerCapture?.(e.pointerId); } catch {}
+  clearRadialHold();
+
+  if (radialMenu && e.pointerId === radialMenu.pointerId) {
+    const chosen = radialMenu.activeIdx >= 0 ? radialMenu.items[radialMenu.activeIdx] : null;
+    const code = radialMenu.nodeCode;
+    const fid = radialMenu.ownerId;
+    radialMenu = null;
+    resetDragState();
+    if (chosen && chosen.enabled) {
+      executeRadialAction(chosen.id, code, fid);
+    }
+    renderDirty = true;
+    return;
+  }
 
   if (panPointerId === e.pointerId) {
     const wasPan = panMoved;
@@ -7217,6 +7705,9 @@ function onPointerUp(e) {
 
 function onPointerCancel(e) {
   activePointers.delete(e.pointerId);
+  if (radialHoldPending?.pointerId === e.pointerId || radialMenu?.pointerId === e.pointerId) {
+    closeRadialMenu();
+  }
   if (panPointerId === e.pointerId) {
     panPointerId = null;
     panMoved = false;
@@ -7362,6 +7853,9 @@ onMounted(() => {
         else if (payload.cmd === 'SUPPLY_WAGON') dispatchSupplyWagon(fid, payload.fromCode, payload.toCode, Number(payload.amount || 0), { silent: Boolean(payload.silent) });
         else if (payload.cmd === 'TOGGLE_SUPPLY_LOCK') toggleNodeSupplyLock(payload.nodeCode, fid);
         else if (payload.cmd === 'UPGRADE_CITY') upgradeCityInBattle(payload.nodeCode, fid);
+        else if (payload.cmd === 'SET_RECRUIT_MODE') cycleNodeRecruitMode(payload.nodeCode, fid, payload.mode);
+        else if (payload.cmd === 'DEMOBILIZE_NODE') demobilizeNodeTroops(payload.nodeCode, fid);
+        else if (payload.cmd === 'TOGGLE_AUTO_REAR_GUARD') toggleAutoRearGuard(fid, payload.enabled);
         else if (payload.cmd === 'RECALL') recallConvoy(fid, payload.convoyId);
         else if (payload.cmd === 'deployGeneral') deployGeneralToNode(fid, payload.focusCode);
         else if (payload.cmd === 'massRally') massRally(fid, payload.focusCode);
@@ -7457,6 +7951,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', onFullscreenChange);
   document.removeEventListener('visibilitychange', handleVisibilitySleep);
   clearHeldKeys();
+  closeRadialMenu();
   releaseCanvas(bgCanvas);
   releaseCanvas(staticSceneCanvas);
   releaseCanvas(canvasRef.value);
@@ -7758,6 +8253,7 @@ onBeforeUnmount(() => {
           <button class="fs-chip" tabindex="-1" :title="t('stm.zoomReset')" @click="zoomLevel > 1.01 ? resetZoom() : zoomBy(0.5)">🔍{{ Math.round(zoomLevel * 100) }}%</button>
           <button class="fs-chip" tabindex="-1" :title="t('stm.zoomIn')" :disabled="zoomLevel >= 3.99" @click="zoomBy(0.35)">+</button>
           <button v-if="!isObserver" class="fs-chip" :class="{ gold: autoSupplyEnabled }" tabindex="-1" :title="autoSupplyEnabled ? t('cb.u.autoSupplyOn') : t('cb.u.autoSupplyOff')" @click="autoSupplyEnabled = !autoSupplyEnabled">🌾⚡</button>
+          <button v-if="!isObserver" class="fs-chip" :class="{ gold: autoRearGuardEnabled }" tabindex="-1" :title="autoRearGuardEnabled ? t('cb.u.autoRearOn') : t('cb.u.autoRearOff')" @click="toggleAutoRearGuard()">🛡️⚡</button>
           <button v-if="!isObserver" class="fs-chip" :class="{ gold: showTouchDock }" tabindex="-1" :title="t('cb.u.toggleDock')" @click="showTouchDock = !showTouchDock">🎛️</button>
           <button v-if="!isOnline" class="fs-chip" tabindex="-1" @click="paused = !paused"><component :is="paused ? Play : Pause" :size="13" /></button>
           <button class="fs-chip" tabindex="-1" :title="t('cb.u.logTip')" @click="showHistory = !showHistory; showHelp = false; showControls = false"><History :size="13" /></button>
@@ -7911,34 +8407,70 @@ onBeforeUnmount(() => {
               <span>{{ t('cb.u.maxSustain') }} <b>{{ hud.inspectedNode.grainEconomy.maxSustainedTroops }} {{ t('cv.troops') }}</b></span>
               <span>{{ t('cb.u.maxMarch') }} <b>~{{ hud.inspectedNode.grainEconomy.maxMarchTroops }} {{ t('cv.troops') }}</b></span>
             </div>
-            <button
-              v-if="hud.inspectedNode.isOwnedByViewer && !isObserver"
-              type="button"
-              class="nic-supply-btn"
-              @pointerdown.stop.prevent="startSupplyTargetMode(hud.inspectedNode.code)"
-              @click.stop.prevent
-            >
-              {{ t('cb.u.sendWagon') }}
-            </button>
-            <button
-              v-if="hud.inspectedNode.isOwnedByViewer && !isObserver"
-              type="button"
-              class="nic-supply-btn"
-              :class="{ 'nic-locked-btn': hud.inspectedNode.supplyLocked }"
-              @pointerdown.stop.prevent="toggleNodeSupplyLock(hud.inspectedNode.code)"
-              @click.stop.prevent
-            >
-              {{ hud.inspectedNode.supplyLocked ? `🔒 ${t('cb.u.supplyLocked')}` : `🔓 ${t('cb.u.lockSupply')}` }}
-            </button>
-            <button
-              v-if="hud.inspectedNode.isOwnedByViewer && !isObserver && hud.inspectedNode.cityUpgradeCost !== null"
-              type="button"
-              class="nic-supply-btn nic-upg-btn"
-              @pointerdown.stop.prevent="upgradeCityInBattle(hud.inspectedNode.code)"
-              @click.stop.prevent
-            >
-              {{ t('cb.u.cityUpgradeBtn', { lv: hud.inspectedNode.cityLevel + 1, cost: hud.inspectedNode.cityUpgradeCost }) }}
-            </button>
+            <div class="nic-pop-box">
+              <div class="nic-econ-line">
+                <span>👥 {{ t('cb.u.popLabel') }}: <b>{{ hud.inspectedNode.population }} / {{ hud.inspectedNode.populationCap }}</b> <small>({{ hud.inspectedNode.popGrainPct }}% 🌾)</small></span>
+                <span
+                  class="nic-zone-pill"
+                  :class="hud.inspectedNode.isDeepRear ? 'rear' : (hud.inspectedNode.frontlineDist === 1 ? 'res' : 'front')"
+                >
+                  {{ hud.inspectedNode.isDeepRear ? t('cb.u.zoneDeepRear') : (hud.inspectedNode.frontlineDist === 1 ? t('cb.u.zoneReserve') : t('cb.u.zoneFront')) }}
+                </span>
+              </div>
+              <div class="nic-econ-line">
+                <span>⚖️ {{ t('cb.u.ratio101') }}: <b>~{{ hud.inspectedNode.recommendedTroops }} {{ t('cv.troops') }}</b></span>
+                <span v-if="hud.inspectedNode.migrationRate > 0" class="nic-mig-tag">✨ {{ t('cb.u.migrating') }}</span>
+                <span v-else-if="hud.inspectedNode.recruitPaused" class="nic-paused-tag">⏸️ {{ t('cb.u.recruitPausedTag') }}</span>
+              </div>
+            </div>
+            <div v-if="hud.inspectedNode.isOwnedByViewer && !isObserver" class="nic-action-row">
+              <button
+                type="button"
+                class="nic-supply-btn"
+                @pointerdown.stop.prevent="startSupplyTargetMode(hud.inspectedNode.code)"
+                @click.stop.prevent
+              >
+                {{ t('cb.u.sendWagon') }}
+              </button>
+              <button
+                type="button"
+                class="nic-supply-btn"
+                :class="{ 'nic-locked-btn': hud.inspectedNode.supplyLocked }"
+                @pointerdown.stop.prevent="toggleNodeSupplyLock(hud.inspectedNode.code)"
+                @click.stop.prevent
+              >
+                {{ hud.inspectedNode.supplyLocked ? `🔒 ${t('cb.u.supplyLocked')}` : `🔓 ${t('cb.u.lockSupply')}` }}
+              </button>
+              <button
+                v-if="hud.inspectedNode.cityUpgradeCost !== null"
+                type="button"
+                class="nic-supply-btn nic-upg-btn"
+                @pointerdown.stop.prevent="upgradeCityInBattle(hud.inspectedNode.code)"
+                @click.stop.prevent
+              >
+                {{ t('cb.u.cityUpgradeBtn', { lv: hud.inspectedNode.cityLevel + 1, cost: hud.inspectedNode.cityUpgradeCost }) }}
+              </button>
+              <button
+                type="button"
+                class="nic-supply-btn nic-rec-btn"
+                :class="{ paused: hud.inspectedNode.recruitPaused }"
+                @pointerdown.stop.prevent="cycleNodeRecruitMode(hud.inspectedNode.code)"
+                @click.stop.prevent
+              >
+                {{ hud.inspectedNode.recruitMode === 'auto'
+                  ? (hud.inspectedNode.recruitPaused ? `⏸️ ${t('cb.u.recruitAutoPaused')}` : `⚔️ ${t('cb.u.recruitAuto')}`)
+                  : (hud.inspectedNode.recruitMode === 'off' ? `🔒 ${t('cb.u.recruitOff')}` : `⚔️ ${t('cb.u.recruitOn')}`) }}
+              </button>
+              <button
+                type="button"
+                class="nic-supply-btn nic-demob-btn"
+                :disabled="!hud.inspectedNode.canDemobilize"
+                @pointerdown.stop.prevent="demobilizeNodeTroops(hud.inspectedNode.code)"
+                @click.stop.prevent
+              >
+                👥 {{ t('cb.u.demobBtn') }}
+              </button>
+            </div>
           </div>
           <p class="nic-pros">🟢 {{ hud.inspectedNode.terrainPros }}</p>
           <p class="nic-cons">🔴 {{ hud.inspectedNode.terrainCons }}</p>
@@ -8225,6 +8757,18 @@ onBeforeUnmount(() => {
 .nic-garr-bonus{color:#86efac;font-weight:800}
 .nic-supply-btn{margin-top:3px;height:30px;padding:0 10px;border-radius:7px;border:1px solid #facc15;background:linear-gradient(135deg,#eab308,#ca8a04);color:#1a1205;font-size:.74rem;font-weight:800;cursor:pointer;justify-self:start}
 .nic-supply-btn:hover{filter:brightness(1.08)}
+.nic-supply-btn:disabled{opacity:.42;cursor:not-allowed;filter:none}
+.nic-pop-box{margin:4px 0 2px;padding:6px 8px;border-radius:8px;background:rgba(16,25,40,.68);border:1px solid rgba(74,214,161,.26);display:grid;gap:3px}
+.nic-zone-pill{padding:1px 7px;border-radius:999px;font-size:.66rem;font-weight:800;border:1px solid transparent}
+.nic-zone-pill.rear{background:rgba(46,160,118,.22);border-color:rgba(74,214,161,.45);color:#86efac}
+.nic-zone-pill.res{background:rgba(59,130,246,.2);border-color:rgba(96,165,250,.45);color:#93c5fd}
+.nic-zone-pill.front{background:rgba(204,63,50,.22);border-color:rgba(248,113,113,.45);color:#fca5a5}
+.nic-mig-tag{color:#86efac;font-weight:700;font-size:.7rem}
+.nic-paused-tag{color:#fcd34d;font-weight:700;font-size:.7rem}
+.nic-action-row{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+.nic-rec-btn{background:linear-gradient(135deg,#2563eb,#1d4ed8);border-color:#93c5fd;color:#eff6ff}
+.nic-rec-btn.paused{background:linear-gradient(135deg,#b45309,#92400e);border-color:#fcd34d;color:#fef3c7}
+.nic-demob-btn{background:linear-gradient(135deg,#15803d,#166534);border-color:#86efac;color:#ecfdf5}
 .nic-pros,.nic-cons{margin:0;font-size:.68rem;line-height:1.28}
 .nic-pros{color:#a8f7c0}
 .nic-cons{color:#ffb8a8}

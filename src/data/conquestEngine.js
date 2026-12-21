@@ -497,6 +497,164 @@ export const GRAIN_LOGISTICS_RULES = Object.freeze({
   MARCH_GRAIN_PER_TROOP: 1.45,
 });
 
+export const POPULATION_RULES = Object.freeze({
+  CIVILIAN_TO_TROOP_RATIO: 10, // Chuẩn lịch sử 10 dân nuôi 1 lính
+  MIN_POP_FLOOR_RATIO: 0.12, // Không rút dân đi lính dưới 12% trần dân số
+  GRAIN_FLOOR_MULT: 0.42, // Sàn sản lượng lúa tối thiểu khi thành ít dân
+  GRAIN_FULL_BONUS: 0.70, // Đầy dân -> đạt 112% sản lượng cơ bản
+  CAPTURE_CASUALTY_RATIO: 0.32, // Hao hụt dân khi thành bị công phá đổi chủ
+  BASE_GROWTH_PER_SEC: 4.8, // Tăng dân tự nhiên cơ bản/giây
+  MIGRATION_BONUS_PER_SEC: 9.5, // Hút dân tự nhiên từ thành hậu phương đông dân kề cận
+  DEMOBILIZE_RATIO: 0.5, // Giải ngũ 50% lính thừa về làm dân (Đồn điền)
+  DEMOBILIZE_KEEP_MIN: 10, // Giữ lại tối thiểu 10 lính gác thành khi giải ngũ
+  BASE_CAP_BY_TIER: Object.freeze({
+    DO_THANH: 10500,
+    TRONG_TRAN: 6200,
+    QUAN_AI_BIEN: 4200,
+    HUYEN_THANH: 3600,
+    KHO_LUONG: 4500,
+    CANH_DONG: 4200,
+    TRAI_CHAN: 3600,
+    TRAI_CHAN_NUOI: 3600,
+    BAI_CA: 3400,
+    RUNG_SAN: 2800,
+    CANH_DONG_TRE: 3000,
+    THAO_NGUYEN_NGUA: 3000,
+    XUONG_MOC: 2800,
+    QUANG_SAT: 2800,
+    LO_REN: 2600,
+    BEN_THUY_QUAN: 3200,
+    DICH_TRAM: 2400,
+    Y_XA: 2600,
+    DAI_PHONG_HOA: 2200,
+    DOANH_TRAI_TAM: 1800,
+    TRAI_SON_TAC: 2000,
+    GIAO_LO: 1600,
+  }),
+});
+
+export function getCityPopulationCap(node) {
+  const base = POPULATION_RULES.BASE_CAP_BY_TIER[node?.tier] || 3200;
+  const lv = Math.max(1, Number(node?.cityLevel || 1));
+  return Math.round(base * (1 + (lv - 1) * 0.15));
+}
+
+export function initNodePopulation(node) {
+  if (!node) return;
+  const cap = getCityPopulationCap(node);
+  node.populationCap = cap;
+  if (!Number.isFinite(node.population)) {
+    const owned = Boolean(node.ownerId && node.ownerId !== CONQUEST_CONSTANTS.BANDIT_FACTION_ID);
+    node.population = Math.round(cap * (owned ? 0.78 : 0.62));
+  }
+  node.popFrac = 0;
+  if (!node.recruitMode) node.recruitMode = 'auto'; // 'auto' | 'on' | 'off'
+  if (!Number.isFinite(node.frontlineDist)) node.frontlineDist = 0;
+  node.isDeepRear = node.frontlineDist >= 2;
+  node.migrationRate = 0;
+}
+
+export function computePopulationGrainMult(node) {
+  if (!node || !Number.isFinite(node.population)) return 1;
+  const cap = Math.max(100, Number(node.populationCap || getCityPopulationCap(node)));
+  const ratio = Math.max(0, Math.min(1.15, Number(node.population) / cap));
+  return Math.round((POPULATION_RULES.GRAIN_FLOOR_MULT + POPULATION_RULES.GRAIN_FULL_BONUS * ratio) * 100) / 100;
+}
+
+export function isNodeRecruitPaused(node, faction = null) {
+  if (!node || !node.ownerId || node.ownerId === CONQUEST_CONSTANTS.BANDIT_FACTION_ID) return false;
+  if (node.recruitMode === 'off') return true;
+  if (node.recruitMode === 'on') return false;
+  const autoOn = faction ? faction.autoRearGuard !== false : true;
+  return Boolean(autoOn && node.isDeepRear);
+}
+
+/**
+ * Multi-source BFS siêu nhẹ (<0.02ms) phân tầng phòng thủ cho từng phe:
+ * - frontlineDist = 0: Tiền tuyến (giáp địch / trung lập / đang bị quân địch tiến sát)
+ * - frontlineDist = 1: Tuyến dự bị (cách tiền tuyến 1 thành — vẫn tuyển quân để chi viện)
+ * - frontlineDist >= 2: Hậu phương sâu (cách tiền tuyến >= 2 thành -> Auto khóa tuyển quân!)
+ */
+export function computeRearGuardDistances(nodes = [], adjacency = new Map(), convoys = [], isAllyFn = null) {
+  if (!nodes.length) return;
+  const byCode = Object.create(null);
+  const byFaction = Object.create(null);
+  for (let i = 0; i < nodes.length; i += 1) {
+    const n = nodes[i];
+    byCode[n.code] = n;
+    n.frontlineDist = 0;
+    n.isDeepRear = false;
+    if (n.ownerId && n.ownerId !== CONQUEST_CONSTANTS.BANDIT_FACTION_ID) {
+      if (!byFaction[n.ownerId]) byFaction[n.ownerId] = [];
+      byFaction[n.ownerId].push(n);
+    }
+  }
+  const sameSide = (a, b) => {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    return typeof isAllyFn === 'function' ? Boolean(isAllyFn(a, b)) : false;
+  };
+  // Đánh dấu thành bị đạo quân địch đang hành quân tới hoặc áp sát <= 380px
+  const threatenedCodes = new Set();
+  for (let i = 0; i < convoys.length; i += 1) {
+    const c = convoys[i];
+    if (!c || c._dead || c.isSupplyWagon) continue;
+    const target = byCode[c.toCode];
+    if (target && target.ownerId && !sameSide(target.ownerId, c.ownerId)) {
+      threatenedCodes.add(target.code);
+    }
+    const finalTarget = c.finalToCode && c.finalToCode !== c.toCode ? byCode[c.finalToCode] : null;
+    if (finalTarget && finalTarget.ownerId && !sameSide(finalTarget.ownerId, c.ownerId)) {
+      threatenedCodes.add(finalTarget.code);
+    }
+  }
+  for (const fid of Object.keys(byFaction)) {
+    const owned = byFaction[fid];
+    const distMap = Object.create(null);
+    const queue = [];
+    for (let i = 0; i < owned.length; i += 1) {
+      const n = owned[i];
+      let isFront = threatenedCodes.has(n.code);
+      if (!isFront) {
+        const adj = adjacency.get(n.code);
+        if (adj) {
+          for (const nbCode of adj) {
+            const nb = byCode[nbCode];
+            if (!nb || !sameSide(nb.ownerId, fid)) {
+              isFront = true;
+              break;
+            }
+          }
+        }
+      }
+      if (isFront) {
+        distMap[n.code] = 0;
+        queue.push(n.code);
+      }
+    }
+    let head = 0;
+    while (head < queue.length) {
+      const curCode = queue[head++];
+      const curDist = distMap[curCode];
+      const adj = adjacency.get(curCode);
+      if (!adj) continue;
+      for (const nbCode of adj) {
+        if (distMap[nbCode] !== undefined) continue;
+        const nb = byCode[nbCode];
+        if (!nb || nb.ownerId !== fid) continue;
+        distMap[nbCode] = curDist + 1;
+        queue.push(nbCode);
+      }
+    }
+    for (let i = 0; i < owned.length; i += 1) {
+      const n = owned[i];
+      const d = distMap[n.code] !== undefined ? distMap[n.code] : 2;
+      n.frontlineDist = d;
+      n.isDeepRear = d >= 2;
+    }
+  }
+}
+
 export const SUPPLY_WAGON_RULES = Object.freeze({
   SPEED_MULT: 1.3, // Nhanh hơn Bộ binh (0.94), Cung (1.0), Công thành (0.56); chậm hơn Kỵ binh (1.5) một chút
   MIN_GRAIN: 10,
@@ -540,8 +698,13 @@ export function computeNodeGrainEconomy(node, season = null) {
   const garrisonBonusPct = Math.round((garrisonMult - 1) * 100);
   const factionRatePerSec = computeNodeGrainPerSec(node, season);
   const owned = Boolean(node?.ownerId && node.ownerId !== CONQUEST_CONSTANTS.BANDIT_FACTION_ID);
+  const popMult = computePopulationGrainMult(node);
+  const population = Math.max(0, Math.floor(Number(node?.population ?? getCityPopulationCap(node) * 0.78)));
+  const populationCap = Math.max(100, Math.round(Number(node?.populationCap || getCityPopulationCap(node))));
+  const popPct = Math.round((population / populationCap) * 100);
+  const recommendedTroops = Math.floor(population / POPULATION_RULES.CIVILIAN_TO_TROOP_RATIO);
   const baseLocalTier = Number(CITY_TIER_RULES[node?.tier]?.grainPerSec || (node?.tier === 'KHO_LUONG' ? 7.2 : 1.8));
-  const ratePerSec = owned ? Math.round(Math.max(0.8, baseLocalTier * 3.5 * garrisonMult) * 10) / 10 : 0;
+  const ratePerSec = owned ? Math.round(Math.max(0.8, baseLocalTier * 3.5 * garrisonMult * popMult) * 10) / 10 : 0;
   const ratePerMin = Math.round(ratePerSec * 60);
   const ratePerHour = Math.round(ratePerSec * 3600);
   const terrain = getTerrainTacticalInfo(node?.terrain);
@@ -560,6 +723,11 @@ export function computeNodeGrainEconomy(node, season = null) {
     maxSustainedTroops,
     maxMarchTroops,
     isOutpost,
+    population,
+    populationCap,
+    popPct,
+    popGrainMult: popMult,
+    recommendedTroops,
   };
 }
 
@@ -636,8 +804,9 @@ export function computeNodeGrainPerSec(node, season = null) {
         ? 1.08
         : 1.0;
   const garrisonMult = computeGarrisonProductionMult(node);
+  const popMult = computePopulationGrainMult(node);
   const yieldMult = Number(node.yieldMult || 1);
-  return Math.round(baseByTier * (terrain.grainYieldMult || 1) * seasonMult * garrisonMult * yieldMult * 100) / 100;
+  return Math.round(baseByTier * (terrain.grainYieldMult || 1) * seasonMult * garrisonMult * popMult * yieldMult * 100) / 100;
 }
 
 export function computeFactionGrainBalance(faction, allNodes = [], activeConvoys = [], season = null) {

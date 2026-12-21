@@ -2475,7 +2475,26 @@
       "reconnectingAttempt": "再接続中（{n}回目）...",
       "hideWeatherBar": "天候・兵糧バーを隠す",
       "showWeatherBar": "天候・兵糧バーを表示",
-      "mobTip": "📱 モバイル操作：自軍城をタップ→目標城をタップして出陣（ドラッグも可）。2本指ピンチで拡大縮小、背景ドラッグでマップ移動！"
+      "mobTip": "📱 モバイル操作：自軍城をタップ→目標城をタップして出陣（ドラッグも可）。2本指ピンチで拡大縮小、背景ドラッグでマップ移動！",
+      "autoRearOn": "自動後方管理：ON（前線から2城以上後方は自動募兵停止）",
+      "autoRearOff": "自動後方管理：OFF（全城で通常募兵）",
+      "autoRearOnToast": "🛡️ 自動後方管理をONにしました（後方城の募兵を自動停止）",
+      "autoRearOffToast": "⚔️ 自動後方管理をOFFにしました（全城で募兵再開）",
+      "popLabel": "領民",
+      "ratio101": "10:1維持目安",
+      "zoneDeepRear": "🌾 深部後方",
+      "zoneReserve": "🛡️ 予備戦線",
+      "zoneFront": "🔥 最前線",
+      "migrating": "後方から移住中",
+      "recruitPausedTag": "募兵停止中",
+      "recruitAuto": "募兵：自動",
+      "recruitAutoPaused": "自動（停止）",
+      "recruitOn": "募兵：手動ON",
+      "recruitOff": "募兵：手動停止",
+      "recruitModeToast": "{name}：{mode}に変更しました",
+      "demobBtn": "屯田復員 (-50%)",
+      "demobTooFew": "復員するには守備兵が {min} 人以上必要です！",
+      "demobToast": "👥 {name}：{n} 人の兵を帰農・屯田させました！"
     },
     "d": {
       "rallyT": "隣接する全味方城から一斉総進撃",
@@ -2505,6 +2524,21 @@
       "5": "🥷 伏兵＆茂み：城を選択→「伏兵」で周囲の ✕ を表示。茂みに配置すると奇襲ダメージ+15%！湖畔を通過すると速度+8%！",
       "6": "⛰️ 7大地形：山岳（防御+28%、砲撃+15%、低速）、平原（速度+14%、兵糧+28%）、密林（伏兵+22%）、河川/海域（水産+22〜30%）、高丘＆砂漠！",
       "7": "🏅 歴史バフ:"
+    },
+    "rad": {
+      "supply": "輸送",
+      "upgrade": "強化",
+      "maxLv": "最大",
+      "recAutoOn": "自動(ON)",
+      "recAutoOff": "自動(停)",
+      "recOn": "手動ON",
+      "recOff": "手動停",
+      "deepRear": "後方",
+      "reserve": "予備",
+      "front": "前線",
+      "demob": "屯田",
+      "inspect": "詳細",
+      "cancel": "中止"
     }
   },
   "geo": {
