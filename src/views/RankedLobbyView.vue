@@ -654,14 +654,15 @@ onBeforeUnmount(() => {
 }
 
 .ranked-hero {
-  padding: 18px 22px;
-  border-radius: 16px;
-  border: 1px solid rgba(245, 194, 107, 0.38);
+  padding: 20px 24px;
+  border-radius: 4px 18px 4px 18px;
+  border: 1px solid rgba(236, 188, 102, 0.48);
+  border-top: 2.5px solid #f2c972;
   background:
-    radial-gradient(circle at 12% 20%, rgba(239, 68, 68, 0.22), transparent 42%),
-    radial-gradient(circle at 88% 15%, rgba(99, 102, 241, 0.24), transparent 45%),
-    linear-gradient(135deg, #211510 0%, #17131d 52%, #131a22 100%);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+    radial-gradient(circle at 12% 18%, rgba(194, 54, 42, 0.3), transparent 46%),
+    radial-gradient(circle at 88% 18%, rgba(45, 134, 104, 0.24), transparent 48%),
+    linear-gradient(155deg, #2b1812 0%, #1d1510 54%, #131d19 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 186, 0.22), 0 18px 44px rgba(0, 0, 0, 0.48);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -718,14 +719,24 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  padding: 9px 15px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(12, 10, 14, 0.55);
-  color: #c8bba4;
+  padding: 9px 16px;
+  border-radius: 3px 12px 3px 12px;
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  border: 1px solid rgba(224, 185, 110, 0.24);
+  background: rgba(20, 14, 10, 0.72);
+  color: #cfc0a4;
   cursor: pointer;
   text-align: left;
-  transition: 0.18s ease;
+  transition: transform 0.16s ease, border-color 0.18s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.mode-tab:hover {
+  transform: translateY(-1.5px);
+  border-color: rgba(238, 198, 118, 0.55);
+}
+
+.mode-tab:active {
+  transform: translateY(1px) scale(0.97);
 }
 
 .mode-tab b {
@@ -740,15 +751,15 @@ onBeforeUnmount(() => {
 
 .mode-tab.active {
   color: #fff7df;
-  border-color: #f59e0b;
-  background: linear-gradient(135deg, rgba(239, 68, 68, 0.36), rgba(245, 158, 11, 0.28));
-  box-shadow: 0 0 20px rgba(245, 158, 11, 0.25);
+  border-color: #f4bd58;
+  background: linear-gradient(180deg, rgba(190, 48, 36, 0.62), rgba(116, 26, 18, 0.78));
+  box-shadow: inset 0 1px 0 rgba(255, 224, 174, 0.32), 0 8px 22px rgba(186, 48, 36, 0.34);
 }
 
 .mode-tab.team.active {
-  border-color: #38bdf8;
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.38), rgba(168, 85, 247, 0.28));
-  box-shadow: 0 0 20px rgba(56, 189, 248, 0.25);
+  border-color: #62d8aa;
+  background: linear-gradient(180deg, rgba(36, 116, 86, 0.68), rgba(20, 68, 52, 0.84));
+  box-shadow: inset 0 1px 0 rgba(180, 248, 218, 0.32), 0 8px 22px rgba(45, 140, 104, 0.32);
 }
 
 .size-pills {

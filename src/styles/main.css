@@ -1,19 +1,23 @@
 :root {
   color-scheme: dark;
-  --bg: #100e0b;
-  --surface: #181510;
-  --surface-2: #211c15;
-  --surface-3: #2a2319;
-  --line: rgba(219, 184, 116, 0.16);
-  --line-strong: rgba(219, 184, 116, 0.32);
-  --ink: #f4ead6;
-  --muted: #ad9f88;
-  --gold: #d8ae62;
-  --gold-light: #f0d79b;
-  --jade: #6eaa85;
-  --red: #be554c;
-  --amber: #d39b3d;
-  --blue: #5b91ae;
+  --bg: #120d09;
+  --surface: #1d1610;
+  --surface-2: #271e15;
+  --surface-3: #33271b;
+  --line: rgba(224, 185, 110, 0.22);
+  --line-strong: rgba(242, 204, 124, 0.48);
+  --ink: #f7eedb;
+  --muted: #bcae94;
+  --gold: #e2b458;
+  --gold-light: #fae2a3;
+  --jade: #3fa67d;
+  --jade-bright: #7ee3b8;
+  --crimson: #c23b2e;
+  --crimson-deep: #7f1e17;
+  --indigo: #3b7ea8;
+  --red: #d45247;
+  --amber: #df9f38;
+  --blue: #5ea3cc;
   --sidebar: 272px;
   --font-display: 'Philosopher', Georgia, 'Times New Roman', serif;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -30,9 +34,10 @@ body {
   min-height: 100dvh;
   overscroll-behavior: none;
   background:
-    radial-gradient(ellipse 68% 42% at 82% -4%, rgba(196, 142, 54, 0.16), transparent 58%),
-    radial-gradient(ellipse 52% 38% at 12% 104%, rgba(138, 48, 34, 0.11), transparent 55%),
-    repeating-linear-gradient(135deg, rgba(219, 184, 116, 0.018) 0 1px, transparent 1px 16px),
+    radial-gradient(ellipse 65% 44% at 86% -6%, rgba(226, 168, 62, 0.2), transparent 56%),
+    radial-gradient(ellipse 54% 40% at 10% 10%, rgba(168, 44, 34, 0.16), transparent 54%),
+    radial-gradient(ellipse 58% 42% at 50% 105%, rgba(45, 128, 98, 0.14), transparent 58%),
+    repeating-linear-gradient(135deg, rgba(226, 180, 88, 0.025) 0 1px, transparent 1px 18px),
     var(--bg);
   color: var(--ink);
 }
@@ -95,75 +100,83 @@ h3 { font-family: Inter, "Segoe UI", "Times New Roman", system-ui, sans-serif; l
   position: relative;
   overflow: hidden;
   min-height: 42px;
-  padding: 0 18px;
+  padding: 0 19px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border: 1px solid transparent;
-  border-radius: 3px 11px 3px 11px;
+  border: 1.5px solid transparent;
+  border-radius: 2px 12px 2px 12px;
+  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
   font-weight: 750;
   font-size: 13px;
-  letter-spacing: .015em;
+  letter-spacing: .02em;
   cursor: pointer;
-  transition: transform .18s cubic-bezier(.22, .8, .28, 1), border-color .18s ease, background .2s ease, box-shadow .2s ease, filter .18s ease;
+  transition: transform .18s cubic-bezier(.22, .8, .28, 1), border-color .18s ease, background .2s ease, box-shadow .22s ease, filter .18s ease;
+}
+.button::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border: 1px solid rgba(255, 244, 210, 0.14);
+  pointer-events: none;
 }
 .button::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(112deg, transparent 28%, rgba(255, 246, 214, 0.24) 48%, transparent 68%);
-  transform: translateX(-135%);
+  background: linear-gradient(112deg, transparent 24%, rgba(255, 248, 220, 0.34) 48%, transparent 70%);
+  transform: translateX(-140%);
   transition: transform .52s cubic-bezier(.22, .8, .28, 1);
   pointer-events: none;
 }
-.button:not(:disabled):hover { transform: translateY(-1.5px); }
-.button:not(:disabled):hover::after { transform: translateX(135%); }
-.button:not(:disabled):active { transform: translateY(1px) scale(0.99); }
+.button:not(:disabled):hover { transform: translateY(-2px); }
+.button:not(:disabled):hover::after { transform: translateX(140%); }
+.button:not(:disabled):active { transform: translateY(1px) scale(0.97); filter: brightness(0.94); }
 .button:disabled { cursor: not-allowed; opacity: .48; }
 .button-primary {
-  color: #211406;
-  border-color: #f0ce82;
-  background: linear-gradient(180deg, #f3d796 0%, #d49d46 58%, #b37b29 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.7), inset 0 -1px 0 rgba(92, 54, 10, 0.45), 0 8px 22px rgba(173, 119, 38, .26);
+  color: #231305;
+  border-color: #f8de96;
+  background: linear-gradient(180deg, #fae2a0 0%, #dda142 54%, #b57722 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 252, 236, 0.85), 0 8px 22px rgba(196, 134, 38, .32);
 }
 .button-primary:not(:disabled):hover {
-  border-color: #ffe4a3;
-  box-shadow: inset 0 1px 0 rgba(255, 250, 232, 0.85), 0 10px 26px rgba(212, 157, 70, .36);
-  filter: brightness(1.04);
+  border-color: #fff0be;
+  box-shadow: inset 0 1px 0 rgba(255, 252, 240, 0.95), 0 12px 28px rgba(226, 168, 62, .45);
+  filter: brightness(1.06);
 }
 .button-secondary {
-  color: var(--gold-light);
-  border-color: rgba(219, 184, 116, 0.42);
-  background: linear-gradient(180deg, rgba(64, 48, 28, 0.62), rgba(31, 23, 15, 0.82));
-  box-shadow: inset 0 1px 0 rgba(246, 219, 158, 0.16), 0 6px 16px rgba(0, 0, 0, .28);
+  color: #dff7eb;
+  border-color: rgba(86, 196, 152, 0.56);
+  background: linear-gradient(180deg, rgba(32, 92, 70, 0.85), rgba(18, 54, 42, 0.94));
+  box-shadow: inset 0 1px 0 rgba(164, 242, 208, 0.25), 0 6px 18px rgba(14, 52, 38, .35);
 }
 .button-secondary:not(:disabled):hover {
-  border-color: rgba(240, 210, 140, 0.72);
-  background: linear-gradient(180deg, rgba(84, 62, 34, 0.72), rgba(38, 28, 17, 0.9));
-  box-shadow: inset 0 1px 0 rgba(255, 232, 178, 0.25), 0 8px 20px rgba(185, 134, 52, .18);
+  border-color: rgba(126, 227, 184, 0.86);
+  background: linear-gradient(180deg, rgba(42, 118, 90, 0.92), rgba(22, 68, 52, 0.96));
+  box-shadow: inset 0 1px 0 rgba(188, 250, 224, 0.36), 0 10px 24px rgba(42, 138, 102, .32);
 }
 .button-danger {
-  color: #ffe2dc;
-  border-color: rgba(226, 104, 88, 0.56);
-  background: linear-gradient(180deg, rgba(142, 35, 28, 0.88), rgba(88, 19, 15, 0.94));
-  box-shadow: inset 0 1px 0 rgba(255, 198, 188, 0.22), 0 6px 16px rgba(110, 20, 16, .32);
+  color: #ffe8e2;
+  border-color: rgba(242, 122, 102, 0.68);
+  background: linear-gradient(180deg, #b83227 0%, #7d1b15 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 212, 198, 0.3), 0 8px 20px rgba(142, 28, 22, .38);
 }
 .button-danger:not(:disabled):hover {
-  border-color: rgba(248, 138, 122, 0.82);
-  filter: brightness(1.08);
+  border-color: #ffb29e;
+  filter: brightness(1.1);
 }
 .button-ghost {
   min-height: 36px;
-  padding: 0 12px;
-  color: #e6d7bc;
-  border-color: rgba(219, 184, 116, 0.24);
-  background: rgba(26, 20, 14, 0.42);
+  padding: 0 13px;
+  color: #efe2c8;
+  border-color: rgba(224, 185, 110, 0.32);
+  background: linear-gradient(180deg, rgba(46, 35, 23, 0.65), rgba(24, 18, 12, 0.78));
 }
 .button-ghost:not(:disabled):hover {
-  border-color: rgba(219, 184, 116, 0.52);
-  background: rgba(216, 174, 98, 0.1);
-  color: #fff3d6;
+  border-color: rgba(242, 204, 124, 0.68);
+  background: linear-gradient(180deg, rgba(68, 50, 30, 0.8), rgba(34, 24, 15, 0.88));
+  color: #fff6dc;
 }
 .button-full { width: 100%; }
 .text-link { display: inline-flex; align-items: center; gap: 5px; margin-top: 18px; color: var(--gold-light); font-size: 12px; font-weight: 750; }
@@ -325,15 +338,17 @@ h3 { font-family: Inter, "Segoe UI", "Times New Roman", system-ui, sans-serif; l
 .lower-grid { grid-template-columns: minmax(0, 1.28fr) minmax(320px, .72fr); margin-top: 18px; }
 .panel {
   position: relative;
-  border: 1px solid rgba(219, 184, 116, 0.24);
-  border-radius: 4px 15px 4px 15px;
+  border: 1px solid rgba(226, 185, 108, 0.3);
+  border-top: 2px solid rgba(242, 204, 124, 0.52);
+  border-radius: 3px 16px 3px 16px;
   background:
-    radial-gradient(circle at 92% 6%, rgba(216, 174, 98, 0.06), transparent 36%),
-    linear-gradient(162deg, rgba(33, 26, 18, 0.92), rgba(18, 14, 10, 0.96));
+    radial-gradient(circle at 92% 4%, rgba(226, 180, 88, 0.09), transparent 38%),
+    radial-gradient(circle at 6% 96%, rgba(168, 44, 34, 0.07), transparent 40%),
+    linear-gradient(164deg, rgba(38, 29, 20, 0.94), rgba(19, 14, 10, 0.97));
   box-shadow:
-    inset 0 1px 0 rgba(255, 234, 184, 0.14),
-    inset 0 0 0 1px rgba(219, 184, 116, 0.07),
-    0 14px 36px rgba(0, 0, 0, 0.36);
+    inset 0 1px 0 rgba(255, 238, 192, 0.18),
+    inset 0 0 0 1px rgba(226, 185, 108, 0.08),
+    0 16px 40px rgba(0, 0, 0, 0.42);
 }
 .tax-panel, .memorial-panel, .events-panel { padding: 22px; }
 .panel-header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }

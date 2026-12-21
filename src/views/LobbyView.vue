@@ -202,6 +202,13 @@ function handleSendChat() {
   chatInput.value = '';
 }
 
+function goHome() {
+  lobbyTab.value = 'CAMPAIGN';
+  showProfileModal.value = false;
+  showCreateModal.value = false;
+  joinTargetRoom.value = null;
+}
+
 function handleStartRoom() {
   mp.startRoom();
 }
@@ -241,13 +248,13 @@ onBeforeUnmount(() => {
 <template>
   <div class="lobby-wrap">
     <header class="lobby-topbar panel">
-      <div class="lobby-brand">
+      <button type="button" class="lobby-brand" :title="t('common.backToLobby')" @click="goHome">
         <img src="/assets/Thaoluocdai.png" :alt="t('brand.name')" class="brand-logo-img" />
         <div>
           <strong>{{ t('brand.name') }}</strong>
           <small>{{ t('brand.lobbySub') }}</small>
         </div>
-      </div>
+      </button>
 
       <div class="lobby-user-bar">
         <LanguageSwitcher compact />
@@ -635,13 +642,35 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 12px;
+  padding: 4px 10px 4px 4px;
+  border: 1px solid transparent;
+  border-radius: 4px 12px 4px 12px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.lobby-brand:hover {
+  transform: translateY(-1px);
+  border-color: rgba(235, 196, 118, 0.42);
+  background: rgba(226, 180, 88, 0.08);
+}
+
+.lobby-brand:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+.lobby-brand:hover .brand-logo-img {
+  box-shadow: 0 0 18px rgba(240, 200, 112, 0.45);
 }
 
 .lobby-brand strong {
   display: block;
-  font: 700 20px var(--font-display);
+  font: 700 22px var(--font-display);
   color: var(--gold-light);
   letter-spacing: 0.06em;
+  text-shadow: 0 2px 10px rgba(216, 174, 98, 0.28);
 }
 
 .lobby-brand small {
@@ -714,45 +743,54 @@ onBeforeUnmount(() => {
 }
 
 .lobby-tabs {
-  padding: 6px;
+  padding: 7px;
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 7px;
   justify-self: start;
 }
 
 .lobby-tabs button {
-  min-height: 40px;
-  padding: 0 16px;
+  position: relative;
+  min-height: 42px;
+  padding: 0 17px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--muted);
+  border: 1px solid rgba(224, 185, 110, 0.16);
+  border-radius: 2px 10px 2px 10px;
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  background: rgba(22, 17, 12, 0.6);
+  color: #c8ba9f;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 750;
   cursor: pointer;
-  transition: 0.16s ease;
+  transition: transform 0.16s ease, border-color 0.18s ease, background 0.2s ease, color 0.18s ease, box-shadow 0.2s ease;
 }
 
 .lobby-tabs button:hover {
-  color: var(--ink);
-  background: rgba(255, 255, 255, 0.03);
+  color: #fff5dd;
+  border-color: rgba(235, 196, 118, 0.45);
+  background: rgba(216, 174, 98, 0.12);
+  transform: translateY(-1.5px);
+}
+
+.lobby-tabs button:active {
+  transform: translateY(1px) scale(0.97);
 }
 
 .lobby-tabs button.active {
-  color: var(--gold-light);
-  border-color: var(--line-strong);
-  background: rgba(216, 174, 98, 0.14);
+  color: #fff6db;
+  border-color: #ebc06c;
+  background: linear-gradient(180deg, rgba(164, 118, 42, 0.38), rgba(74, 52, 20, 0.56));
+  box-shadow: inset 0 1px 0 rgba(255, 240, 196, 0.34), 0 6px 16px rgba(176, 124, 36, 0.24);
 }
 .tab-badge {
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
   border-radius: 99px;
-  background: #dc2626;
+  background: #c23b2e;
   color: #fff;
   font-size: 11px;
   font-weight: 800;
@@ -761,20 +799,27 @@ onBeforeUnmount(() => {
 }
 
 .ranked-cta-btn {
-  color: #fffbeb;
-  border-color: #fbbf24;
-  background: linear-gradient(135deg, #ea580c, #dc2626 55%, #9333ea);
-  box-shadow: 0 6px 20px rgba(234, 88, 12, 0.36);
+  color: #fff6de;
+  border-color: #f4c166;
+  background: linear-gradient(180deg, #c93b2b 0%, #8f1d17 65%, #6b1310 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 224, 178, 0.45), 0 8px 22px rgba(182, 42, 32, 0.42);
+}
+
+.ranked-cta-btn:not(:disabled):hover {
+  border-color: #ffe299;
+  box-shadow: inset 0 1px 0 rgba(255, 236, 198, 0.65), 0 12px 28px rgba(204, 52, 38, 0.52);
 }
 
 .lobby-tabs .ranked-nav-btn {
-  color: #fde68a;
+  color: #ffd9a8;
+  border-color: rgba(206, 74, 54, 0.35);
 }
 
 .lobby-tabs .ranked-nav-btn.active {
-  color: #fffbeb;
-  border-color: #f59e0b;
-  background: linear-gradient(135deg, rgba(234, 88, 12, 0.42), rgba(220, 38, 38, 0.36));
+  color: #fff6df;
+  border-color: #f4b956;
+  background: linear-gradient(180deg, rgba(188, 50, 38, 0.68), rgba(118, 24, 18, 0.8));
+  box-shadow: inset 0 1px 0 rgba(255, 220, 178, 0.35), 0 6px 18px rgba(180, 42, 32, 0.32);
 }
 
 .list-header {

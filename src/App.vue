@@ -220,9 +220,15 @@ onMounted(() => {
 
     <template v-else>
       <div class="game-topbar">
-        <button class="button button-secondary" @click="handleOpenLobby">
-          <ArrowLeft :size="15" /> {{ t('common.backToLobby') }}
-        </button>
+        <div class="topbar-left-brand">
+          <button type="button" class="topbar-logo-btn" :title="t('common.backToLobby')" @click="handleOpenLobby">
+            <img src="/assets/Thaoluocdai.png" :alt="t('brand.name')" class="topbar-logo-img" />
+            <span>{{ t('brand.name') }}</span>
+          </button>
+          <button class="button button-ghost" @click="handleOpenLobby">
+            <ArrowLeft :size="15" /> {{ t('common.backToLobby') }}
+          </button>
+        </div>
 
         <div v-if="activeRoom" class="active-room-pill">
           <Users :size="14" />
@@ -283,24 +289,60 @@ onMounted(() => {
 .game-shell {
   min-height: 100vh;
   min-height: 100dvh;
-  min-height: 100dvh;
-  padding: 12px;
-  background: #0e0b08;
-  color: #f4e6c8;
+  padding: 14px;
+  background: transparent;
+  color: #f7eedb;
 }
 
 .game-topbar {
   max-width: 1500px;
-  margin: 0 auto 12px;
-  padding: 10px 14px;
+  margin: 0 auto 14px;
+  padding: 10px 16px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: rgba(24, 21, 16, 0.92);
+  border: 1px solid rgba(226, 185, 108, 0.34);
+  border-top: 2px solid rgba(242, 204, 124, 0.56);
+  border-radius: 3px 14px 3px 14px;
+  background: linear-gradient(160deg, rgba(40, 29, 19, 0.94), rgba(20, 15, 10, 0.96));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+
+.topbar-left-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.topbar-logo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 10px 4px 4px;
+  border: 1px solid rgba(226, 185, 108, 0.32);
+  border-radius: 3px 10px 3px 10px;
+  background: rgba(216, 174, 98, 0.08);
+  color: var(--gold-light);
+  font: 700 16px var(--font-display);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.topbar-logo-btn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(245, 208, 126, 0.72);
+  box-shadow: 0 0 16px rgba(226, 180, 88, 0.24);
+}
+
+.topbar-logo-img {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid #e6be6a;
 }
 
 .active-room-pill {
