@@ -756,8 +756,8 @@ export function drawMarchingSoldiers(ctx, c, elapsed, boosted, _totalConvoys = 1
 
   // === 2. VƯỢT SÔNG / THỦY CHIẾN TRÊN BIỂN (MÔNG XUNG / LÂU THUYỀN ĐẠI HẠM / HỎA THUYỀN!) ===
   if (c.onWater) {
-    const isFireShip = Boolean(c.isFireShip);
-    const isFlagship = !isFireShip && (c.troops >= 50 || Boolean(c.general) || c.dominantUnit === 'SIEGE');
+    const isFireShip = Boolean(c.isFireShip || c.shipType === 'HOA_THUYEN');
+    const isFlagship = !isFireShip && (c.shipType === 'LAU_THUYEN' || (!c.shipType && (c.troops >= 50 || Boolean(c.general) || c.dominantUnit === 'SIEGE')));
     const shipScale = isFireShip ? 1.48 : (isFlagship ? 1.66 : 1.42);
 
     ctx.save();
@@ -2957,16 +2957,16 @@ function getOrCreateOceanWaveTile() {
   return c;
 }
 
-function traceOrganicIsland(ctx, cx, cy, r, seed) {
-  const segs = 18;
+function traceOrganicIsland(ctx, cx, cy, rx, ry, seed) {
+  const segs = 22;
   const pts = [];
   for (let i = 0; i < segs; i += 1) {
     const a = (i / segs) * Math.PI * 2;
     const wobble = 1
-      + Math.sin(a * 2 + seed * 1.3) * 0.11
-      + Math.cos(a * 3 - seed * 2.1) * 0.08
-      + Math.sin(a * 5 + seed * 0.7) * 0.04;
-    pts.push({ x: cx + Math.cos(a) * r * wobble, y: cy + Math.sin(a) * r * 0.84 * wobble });
+      + Math.sin(a * 2 + seed * 1.3) * 0.09
+      + Math.cos(a * 3 - seed * 2.1) * 0.06
+      + Math.sin(a * 5 + seed * 0.7) * 0.03;
+    pts.push({ x: cx + Math.cos(a) * rx * wobble, y: cy + Math.sin(a) * ry * wobble });
   }
   ctx.beginPath();
   ctx.moveTo((pts[segs - 1].x + pts[0].x) * 0.5, (pts[segs - 1].y + pts[0].y) * 0.5);
@@ -3002,43 +3002,47 @@ export function drawNavalOceanAndIslands(ctx, navalIslands = [], W = 5400, H = 3
   ctx.fillStyle = seaLight;
   ctx.fillRect(0, 0, W, H);
 
-  // Vẽ từng Đảo Thành: vành nước nông xanh ngọc -> bãi cát đổ bộ -> đất đảo cỏ/đá -> cụm thông ven đảo
+  // Vẽ từng Bán Đảo / Đại Đảo: vành nước nông xanh ngọc -> bãi cát đổ bộ -> đất đảo cỏ/đá 512px sắc nét -> cụm tùng ven bờ
   const landTile = getOrCreateWorldTerrainTile('GIANG_NAM');
   const landPat = landTile ? ctx.createPattern(landTile, 'repeat') : null;
   for (let i = 0; i < navalIslands.length; i += 1) {
     const isl = navalIslands[i];
-    // 1. Vành nước nông xanh ngọc quanh đảo
-    traceOrganicIsland(ctx, isl.x, isl.y, isl.r * 1.24, isl.seed);
-    ctx.fillStyle = 'rgba(72, 158, 164, 0.32)';
+    const rx = isl.rx || isl.r || 200;
+    const ry = isl.ry || (isl.r ? isl.r * 0.84 : 170);
+
+    // 1. Vành nước nông xanh ngọc quanh bán đảo/đảo
+    traceOrganicIsland(ctx, isl.x, isl.y, rx * 1.18, ry * 1.18, isl.seed);
+    ctx.fillStyle = 'rgba(72, 164, 170, 0.30)';
     ctx.fill();
 
     // 2. Bãi cát đổ bộ vàng ấm
-    traceOrganicIsland(ctx, isl.x, isl.y, isl.r * 1.04, isl.seed);
+    traceOrganicIsland(ctx, isl.x, isl.y, rx * 1.03, ry * 1.03, isl.seed);
     ctx.fillStyle = '#c8b07e';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(235, 222, 186, 0.62)';
+    ctx.strokeStyle = 'rgba(235, 222, 186, 0.58)';
     ctx.lineWidth = 4;
     ctx.stroke();
 
-    // 3. Lòng đảo xanh mượt bằng tile 512px sắc nét
-    traceOrganicIsland(ctx, isl.x, isl.y, isl.r * 0.90, isl.seed);
+    // 3. Lòng bán đảo/đảo bằng tile 512px sắc nét
+    traceOrganicIsland(ctx, isl.x, isl.y, rx * 0.94, ry * 0.94, isl.seed);
     ctx.save();
     ctx.clip();
     if (landPat) {
-      ctx.scale(0.65, 0.65);
+      ctx.scale(0.68, 0.68);
       ctx.fillStyle = landPat;
-      ctx.fillRect((isl.x - isl.r * 1.2) / 0.65, (isl.y - isl.r * 1.2) / 0.65, (isl.r * 2.4) / 0.65, (isl.r * 2.4) / 0.65);
+      ctx.fillRect((isl.x - rx * 1.2) / 0.68, (isl.y - ry * 1.2) / 0.68, (rx * 2.4) / 0.68, (ry * 2.4) / 0.68);
     } else {
       ctx.fillStyle = '#5c7446';
       ctx.fill();
     }
     ctx.restore();
 
-    // 4. Vài cây tùng cổ điển điểm xuyết rìa đảo (tránh sân thành ở giữa)
-    for (let t = 0; t < 4; t += 1) {
-      const ang = (t / 4) * Math.PI * 2 + isl.seed * 0.3;
-      const tx = isl.x + Math.cos(ang) * isl.r * 0.68;
-      const ty = isl.y + Math.sin(ang) * isl.r * 0.54;
+    // 4. Rừng tùng điểm xuyết quanh mép bán đảo/đảo
+    const treeCount = isl.isPeninsula ? 8 : 4;
+    for (let t = 0; t < treeCount; t += 1) {
+      const ang = (t / treeCount) * Math.PI * 2 + isl.seed * 0.3;
+      const tx = isl.x + Math.cos(ang) * rx * 0.78;
+      const ty = isl.y + Math.sin(ang) * ry * 0.76;
       drawClassicalPineTree(ctx, tx, ty, 20 + (t % 2) * 5, t + i);
     }
   }
@@ -3046,40 +3050,66 @@ export function drawNavalOceanAndIslands(ctx, navalIslands = [], W = 5400, H = 3
 }
 
 /**
- * Hiệu ứng sóng vỗ ven đảo & vệt gió lướt nhẹ trên mặt biển (<0.12ms/frame, 60 FPS cực mượt!).
+ * Hiệu ứng Thủy Triều Lên / Nước Ròng RÕ RÀNG bằng mắt thường + sóng vỗ & vệt gió lướt (<0.18ms/frame, 60 FPS cực mượt!):
+ * - NƯỚC RÒNG: Hiện rõ dải bãi bồi cát vàng rộng mở quanh từng bán đảo/đảo + cồn cát ngầm lộ ra giữa biển!
+ * - TRIỀU LÊN: Nước biển xanh dâng tràn ngập bãi bồi + sóng bọt trắng vỗ mạnh sát bờ!
  */
 export function drawNavalDynamicAtmosphere(ctx, navalCond, navalIslands = [], elapsed = 0, W = 5400, H = 3040, isMobile = false) {
   if (!ctx || !navalCond) return;
   ctx.save();
-  const tideExpand = navalCond.isHighTide ? 1.05 : 0.96;
-  const foamPulse = 0.5 + 0.5 * Math.sin(elapsed * 2.4);
+  const isHigh = navalCond.isHighTide;
+  const foamPulse = 0.5 + 0.5 * Math.sin(elapsed * 2.6);
 
-  // 1. Vòng sóng bọt trắng vỗ nhẹ quanh bờ đảo (thay đổi theo Triều Lên / Nước Ròng)
-  ctx.strokeStyle = navalCond.isHighTide
-    ? `rgba(210, 246, 255, ${0.24 + foamPulse * 0.16})`
-    : `rgba(235, 224, 188, ${0.20 + foamPulse * 0.12})`;
-  ctx.lineWidth = navalCond.isHighTide ? 3.5 : 2.6;
+  // 1. Hiệu ứng Thủy Triều RÕ RỆT quanh các Bán Đảo & Đảo
   for (let i = 0; i < navalIslands.length; i += 1) {
     const isl = navalIslands[i];
-    const r = isl.r * (tideExpand + foamPulse * 0.035);
-    ctx.beginPath();
-    ctx.ellipse(isl.x, isl.y, r * 1.06, r * 0.88, 0, 0, Math.PI * 2);
-    ctx.stroke();
+    const rx = isl.rx || isl.r || 200;
+    const ry = isl.ry || (isl.r ? isl.r * 0.84 : 170);
+
+    if (!isHigh) {
+      // NƯỚC RÒNG: Dải bãi bồi cát vàng ẩm lộ hẳn ra ngoài bờ đảo -> nhìn phát biết ngay đang Nước Ròng!
+      ctx.strokeStyle = 'rgba(218, 192, 134, 0.52)';
+      ctx.lineWidth = 28;
+      ctx.beginPath();
+      ctx.ellipse(isl.x, isl.y, rx * 1.09, ry * 1.09, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(244, 232, 196, ${0.34 + foamPulse * 0.16})`;
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([22, 16]);
+      ctx.beginPath();
+      ctx.ellipse(isl.x, isl.y, rx * (1.15 + foamPulse * 0.015), ry * (1.15 + foamPulse * 0.015), 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      // TRIỀU LÊN: Sóng nước sâu dâng tràn vào sát mép bờ + 2 lớp bọt trắng vỗ liên tục!
+      ctx.strokeStyle = 'rgba(22, 86, 118, 0.42)';
+      ctx.lineWidth = 22;
+      ctx.beginPath();
+      ctx.ellipse(isl.x, isl.y, rx * 1.02, ry * 1.02, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(210, 246, 255, ${0.36 + foamPulse * 0.24})`;
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.ellipse(isl.x, isl.y, rx * (1.01 + foamPulse * 0.03), ry * (1.01 + foamPulse * 0.03), 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
 
-  // 2. Vệt gió lướt theo đúng hướng gió hiện tại (12 vệt trên mobile, 18 vệt trên PC)
+  // 2. Vệt gió lướt rõ ràng theo đúng hướng gió hiện tại (12 vệt mobile, 18 vệt PC)
   const streakCount = isMobile ? 12 : 18;
   const vx = navalCond.windVx || 0.707;
   const vy = navalCond.windVy || 0.707;
   ctx.lineCap = 'round';
-  ctx.lineWidth = 3.2;
+  ctx.lineWidth = 3.4;
   for (let i = 0; i < streakCount; i += 1) {
-    const speed = 220 + (i % 4) * 55;
+    const speed = 240 + (i % 4) * 60;
     const baseX = ((i * 547 + elapsed * speed * vx) % W + W) % W;
     const baseY = ((i * 389 + elapsed * speed * vy) % H + H) % H;
-    const len = 110 + (i % 3) * 45;
-    const alpha = 0.14 + 0.10 * Math.sin(elapsed * 2.5 + i);
-    ctx.strokeStyle = `rgba(220, 248, 255, ${alpha.toFixed(2)})`;
+    const len = 120 + (i % 3) * 50;
+    const alpha = 0.18 + 0.12 * Math.sin(elapsed * 2.5 + i);
+    ctx.strokeStyle = `rgba(225, 250, 255, ${alpha.toFixed(2)})`;
     ctx.beginPath();
     ctx.moveTo(baseX, baseY);
     ctx.lineTo(baseX + vx * len, baseY + vy * len);
@@ -3882,18 +3912,12 @@ export function drawCurvedRoadNetwork(ctx, {
     const isHighlighted = !staticOnly && Boolean(highlightPathEdges?.has(em.key));
 
     if (isSea) {
-      // Thủy lộ hải đồ cổ điển thanh mảnh, không gắt màu
+      // Biển mở tự do: KHÔNG vẽ đường nền tối dưới nước; chỉ hiện chấm hải đồ cực mảnh (khi chọn thành xuất quân sẽ phát sáng hướng đi!)
       tracePts(pts);
-      ctx.strokeStyle = 'rgba(14, 34, 46, 0.44)';
-      ctx.lineWidth = 11;
-      ctx.setLineDash([]);
-      ctx.stroke();
-
-      tracePts(pts);
-      ctx.strokeStyle = isHighlighted ? '#ffe97d' : 'rgba(196, 232, 238, 0.82)';
-      ctx.lineWidth = isHighlighted ? 7.5 : 4.5;
-      ctx.setLineDash([20, 18]);
-      ctx.lineDashOffset = staticOnly ? 0 : -elapsed * 16;
+      ctx.strokeStyle = isHighlighted ? '#ffe97d' : 'rgba(196, 232, 238, 0.22)';
+      ctx.lineWidth = isHighlighted ? 7.0 : 2.6;
+      ctx.setLineDash(isHighlighted ? [22, 16] : [8, 28]);
+      ctx.lineDashOffset = staticOnly ? 0 : -elapsed * 18;
       ctx.stroke();
       ctx.setLineDash([]);
     } else {

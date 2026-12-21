@@ -263,6 +263,7 @@ const inspectedCannonId = ref(null); // Chạm vào ụ Pháo Mai Phục dọc �
 const ambushPlaceMode = ref(false); // Khi bật: chạm lên đường hoặc thành kề để cử quân đi Mai Phục!
 const towerPlaceMode = ref(false); // Khi bật: chạm bất kỳ vị trí nào dọc đường có thành mình để dựng Tháp Cung Thủ!
 const stakePlaceMode = ref(false); // Chế độ Thủy Chiến: chạm dọc luồng thủy đạo để đóng Cọc Ngầm Mai Phục!
+const selectedShipType = ref('MONG_XUNG'); // 'MONG_XUNG' | 'LAU_THUYEN' | 'HOA_THUYEN'
 const supplyTargetMode = shallowRef(null); // shallowRef tránh Vue Proxy bọc Set/Array -> không gây lag reactivity!
 const selectedAmbushId = ref(null);
 const cmdFeedback = ref('');
@@ -744,6 +745,8 @@ function initGame() {
     navalIslands: theaterContext?.navalIslands || [],
     navalStakes: [],
     fireShipCdByFaction: {},
+    lastNavalWindCode: 'SE',
+    lastNavalTideHigh: true,
     biome,
     ambient,
     terrainFeatures,
@@ -2086,7 +2089,9 @@ function dispatchMarch(factionId, fromCode, toCode, ratio = 0.5, customOrder = n
     starveFrac: 0,
     starveWarnCd: 0,
     speed,
-    attackBonus: mods.attackBonus + genAtk + Number(trait?.attackBonus || 0) + biomeAtk,
+    attackBonus: mods.attackBonus + genAtk + Number(trait?.attackBonus || 0) + biomeAtk + (state.isNavalMode && state.edgeSeaFlags?.[ek] && !faction?.isAi && selectedShipType.value === 'LAU_THUYEN' ? 0.3 : 0),
+    shipType: state.isNavalMode && state.edgeSeaFlags?.[ek] ? (!faction?.isAi ? selectedShipType.value : (actualSent >= 50 ? 'LAU_THUYEN' : 'MONG_XUNG')) : null,
+    isFireShip: Boolean(state.isNavalMode && state.edgeSeaFlags?.[ek] && !faction?.isAi && selectedShipType.value === 'HOA_THUYEN' && !isAllyOwner(toNode.ownerId, factionId)),
     isReinforce: isAllyOwner(toNode.ownerId, factionId),
     general: convoyGeneral,
     marchHealFrac: 0,
@@ -3075,6 +3080,10 @@ function triggerControlAction(factionId, actionId, itemIdx = 0) {
     activateCursorAction(factionId);
     return true;
   }
+  if (state.isNavalMode && ['buildRoad', 'buildCamp', 'buildCannon', 'buildTower', 'deployAmbush'].includes(actionId)) {
+    showCmdToast('⚓ Trong chế độ Thủy Chiến, hãy dùng Chiến Thuyền (Mông Xung / Lâu Thuyền / Hỏa Thuyền) & Cọc Ngầm!');
+    return true;
+  }
   if (actionId === 'toggleItemsBag') {
     showItemsBag.value = !showItemsBag.value;
     return true;
@@ -3897,6 +3906,7 @@ function buildOnlineSnapshotPayload(includeFullNodeMeta = false) {
       grain: Math.round(c.grain || 0), maxGrain: Math.round(c.maxGrain || 0),
       x: Math.round(c.x), y: Math.round(c.y), tx: Math.round(c.tx), ty: Math.round(c.ty),
       onWater: Boolean(c.onWater),
+      shipType: c.shipType || null,
       isFireShip: Boolean(c.isFireShip),
       troops: c.troops, speed: Math.round(c.speed), attackBonus: Number((c.attackBonus || 0).toFixed(2)), phase: Number((c.phase || 0).toFixed(2)),
       general: c.general ? { role: c.general.role, name: c.general.name, hp: Math.round(c.general.hp), maxHp: Math.round(c.general.maxHp) } : null,
@@ -4605,8 +4615,22 @@ function updateSimulation(dt) {
     }
   }
 
-  // Thủy Chiến: giảm hồi chiêu Hỏa Thuyền & thời gian tồn tại Cọc Ngầm
+  // Thủy Chiến: giảm hồi chiêu Hỏa Thuyền, thời gian Cọc Ngầm & thông báo rõ mỗi khi đổi Gió / đổi Thủy Triều!
   if (state.isNavalMode) {
+    const nCondNow = computeNavalConditions(state.elapsed);
+    if (state.lastNavalWindCode && state.lastNavalWindCode !== nCondNow.windCode) {
+      state.lastNavalWindCode = nCondNow.windCode;
+      showCmdToast(`🧭 Đổi hướng gió: ${nCondNow.windLabel} (Xuôi gió +35% tốc · Hỏa Công +45%)!`);
+      pushFeed(`🧭 Gió biển đổi chiều sang ${nCondNow.windLabel}!`);
+    }
+    if (typeof state.lastNavalTideHigh === 'boolean' && state.lastNavalTideHigh !== nCondNow.isHighTide) {
+      state.lastNavalTideHigh = nCondNow.isHighTide;
+      const tideMsg = nCondNow.isHighTide
+        ? '🌊 TRIỀU LÊN (Nước Lớn): Tàu +15% tốc · Cọc Ngầm ngập ẩn dưới nước!'
+        : '🏖️ NƯỚC RÒNG (Triều Cạn): Lộ bãi cát đổ bộ · Cọc Ngầm +35% sát thương!';
+      showCmdToast(tideMsg);
+      pushFeed(tideMsg);
+    }
     for (const fid of Object.keys(state.fireShipCdByFaction || {})) {
       if (state.fireShipCdByFaction[fid] > 0) {
         state.fireShipCdByFaction[fid] = Math.max(0, state.fireShipCdByFaction[fid] - dt);
@@ -5389,7 +5413,8 @@ function updateSimulation(dt) {
       });
     }
     const terr = c._terrCache;
-    c.onWater = state.isNavalMode ? true : terr.onWater;
+    const curEdgeKey = edgeKeyOf(c.fromCode, c.toCode);
+    c.onWater = state.isNavalMode ? Boolean(state.edgeSeaFlags?.[curEdgeKey]) : terr.onWater;
     // Thủy Chiến: Hỏa Thuyền tự phát nổ khi áp sát đảo địch hoặc hạm đội địch!
     if (c.isFireShip) {
       const hitEnemyFleet = state.convoys.some((o) => o !== c && !o._dead && !isAllyOwner(o.ownerId, c.ownerId) && Math.hypot(o.x - c.x, o.y - c.y) < 76);
@@ -5438,13 +5463,13 @@ function updateSimulation(dt) {
     const fromTerrMult = getTerrainTacticalInfo(state.nodeByCode[c.fromCode]?.terrain).marchSpeedMult || 1;
     const stepLen = Math.max(1, dist);
     let navalMult = 1;
-    if (state.isNavalMode) {
+    if (state.isNavalMode && c.onWater) {
       const nCond = computeNavalConditions(state.elapsed);
       const dot = (dx / stepLen) * nCond.windVx + (dy / stepLen) * nCond.windVy;
       const windMult = dot > 0.35 ? NAVAL_RULES.TAILWIND_SPEED_MULT : (dot < -0.35 ? NAVAL_RULES.HEADWIND_SPEED_MULT : 1);
       const tideMult = nCond.isHighTide ? NAVAL_RULES.HIGH_TIDE_SPEED_MULT : 1;
-      const fireMult = c.isFireShip ? 1.38 : 1;
-      navalMult = windMult * tideMult * fireMult;
+      const classMult = c.isFireShip ? 1.38 : (c.shipType === 'MONG_XUNG' ? 1.22 : (c.shipType === 'LAU_THUYEN' ? 0.86 : 1));
+      navalMult = windMult * tideMult * classMult;
     }
     c.x += (dx / stepLen) * c.speed * boostMult * terr.speedMult * grainSpeedMult * fromTerrMult * navalMult * dt;
     c.y += (dy / stepLen) * c.speed * boostMult * terr.speedMult * grainSpeedMult * fromTerrMult * navalMult * dt;
@@ -7403,6 +7428,8 @@ function render() {
         const na = state.nodeByCode[em.a];
         const nb = state.nodeByCode[em.b];
         if (!na || !nb || (na.ownerId !== myFid && nb.ownerId !== myFid)) continue;
+        // Cọc Ngầm chỉ đặt được trên mặt biển (edgeSeaFlags = true), KHÔNG đặt lên đường đất liền!
+        if (stakePlaceMode.value && !state.edgeSeaFlags?.[em.key]) continue;
         const pts = state.edgeWaypoints?.[em.key];
         ctx.beginPath();
         if (pts && pts.length >= 2) {
@@ -8901,11 +8928,12 @@ function onPointerDown(e) {
         return;
       }
 
-      // 0a. Thủy Chiến: Đang bật chế độ ĐÓNG CỌC NGẦM MAI PHỤC -> chạm bất kỳ vị trí nào dọc luồng thủy đạo nối đảo ta!
+      // 0a. Thủy Chiến: Đang bật chế độ ĐÓNG CỌC NGẦM MAI PHỤC -> chỉ đặt được trên luồng biển (edgeSeaFlags = true)!
       if (stakePlaceMode.value) {
         const roadPt = findNearestRoadPoint(pt.x, pt.y, fid, null);
         stakePlaceMode.value = false;
-        if (roadPt && roadPt.dist <= 320) {
+        const ekCheck = roadPt ? edgeKeyOf(roadPt.fromNode.code, roadPt.toNode.code) : '';
+        if (roadPt && roadPt.dist <= 320 && state.edgeSeaFlags?.[ekCheck]) {
           const payload = { fromCode: roadPt.fromNode.code, toCode: roadPt.toNode.code, tx: roadPt.tx, ty: roadPt.ty };
           if (isOnlineGuest.value && fid === props.onlineCtx?.myFactionId) {
             mp.sendPacket('MP_CONQUEST_CMD', { roomId: props.onlineCtx.roomId, cmd: 'buildStakePoint', factionId: fid, ...payload });
@@ -8913,7 +8941,7 @@ function onPointerDown(e) {
             buildNavalStake(fid, payload);
           }
         } else {
-          showCmdToast('🪵 Hãy chạm gần tuyến thủy đạo nối với đảo của mình để đóng Cọc Ngầm!');
+          showCmdToast('🪵 Cọc Ngầm chỉ đóng được trên mặt biển nối từ cảng/đảo của mình!');
         }
         return;
       }
@@ -9833,8 +9861,8 @@ onBeforeUnmount(() => {
         <button type="button" class="spb-cancel" @pointerdown.stop.prevent="stakePlaceMode = false" @click.stop.prevent>Hủy</button>
       </div>
 
-      <!-- LA BÀN HƯỚNG GIÓ & THỦY TRIỀU (CHỈ HIỆN TRONG CHẾ ĐỘ THỦY CHIẾN) -->
-      <aside v-if="hud.isNavalMode && hud.navalCond && !endOverlay" class="naval-compass-card" @pointerdown.stop>
+      <!-- LA BÀN HƯỚNG GIÓ, THỦY TRIỀU & BỘ CHỌN CHỦNG LOẠI CHIẾN THUYỀN (CHỈ HIỆN TRONG CHẾ ĐỘ THỦY CHIẾN) -->
+      <aside v-if="hud.isNavalMode && hud.navalCond && !endOverlay" class="naval-compass-card" @pointerdown.stop @touchstart.stop>
         <div class="nc-row">
           <span class="nc-arrow" :style="{ transform: `rotate(${hud.navalCond.windAngle}rad)` }">➤</span>
           <div class="nc-info">
@@ -9844,7 +9872,15 @@ onBeforeUnmount(() => {
         </div>
         <div class="nc-tide" :class="{ low: !hud.navalCond.isHighTide }">
           <b>{{ hud.navalCond.tideLabel }}</b>
-          <small>{{ hud.navalCond.isHighTide ? 'Tàu +15% tốc · Cọc Ngầm ẩn' : 'Cọc Ngầm +35% ST · Đổ bộ nhanh' }} ({{ hud.navalCond.tideNextIn }}s)</small>
+          <small>{{ hud.navalCond.isHighTide ? 'Nước dâng +15% tốc · Cọc Ngầm ẩn' : 'Lộ bãi cát đổ bộ · Cọc Ngầm +35% ST' }} ({{ hud.navalCond.tideNextIn }}s)</small>
+        </div>
+        <div v-if="!isObserver" class="nc-fleet-pick">
+          <span class="nc-fl-lbl">⚓ Chọn Chiến Thuyền xuất kích:</span>
+          <div class="nc-fl-btns">
+            <button type="button" :class="{ active: selectedShipType === 'MONG_XUNG' }" @click="selectedShipType = 'MONG_XUNG'" title="Thuyền chiến cơ động (+22% tốc độ trên biển)">⛵ Mông Xung<small>+22% tốc</small></button>
+            <button type="button" :class="{ active: selectedShipType === 'LAU_THUYEN' }" @click="selectedShipType = 'LAU_THUYEN'" title="Đại hạm 2 tầng giáp dày (+30% công phá đảo thành)">🚢 Lâu Thuyền<small>+30% công</small></button>
+            <button type="button" :class="{ active: selectedShipType === 'HOA_THUYEN' }" @click="selectedShipType = 'HOA_THUYEN'" title="Thuyền cảm tử nổ cháy lan 220px (+45% khi xuôi gió)">🔥 Hỏa Thuyền<small>Nổ cháy lan</small></button>
+          </div>
         </div>
       </aside>
 
@@ -10078,13 +10114,19 @@ onBeforeUnmount(() => {
       <div class="cmd-dock">
         <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('massRally')" @click.stop.prevent :title="t('cb.d.rallyT')">{{ t('cb.d.rally') }}</button>
         <button type="button" :class="{ active: !!supplyTargetMode }" @pointerdown.stop.prevent="supplyTargetMode ? cancelSupplyTargetMode() : startSupplyTargetMode()" @click.stop.prevent :title="t('cb.d.grainT')">{{ t('cb.d.grain') }}</button>
-        <button type="button" :class="{ active: ambushPlaceMode }" @pointerdown.stop.prevent="toggleAmbushMode" @click.stop.prevent :title="t('cb.d.ambT')">{{ t('cb.d.amb') }}</button>
-        <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('buildRoad')" @click.stop.prevent :title="t('cb.d.roadT')">{{ t('cb.d.road') }}</button>
-        <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('buildCamp')" @click.stop.prevent :title="t('cb.d.campT')">{{ t('cb.d.camp') }}</button>
-        <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('buildCannon')" @click.stop.prevent :title="t('cb.d.canT')">{{ t('cb.d.can') }}</button>
-        <button type="button" :class="{ active: towerPlaceMode }" @pointerdown.stop.prevent="toggleTowerMode" @click.stop.prevent title="Xây Tháp Cung Thủ (16 lính · Tầm 380px · Dựng bất kỳ đâu trên đường có thành ta)">🏹Tháp</button>
-        <button v-if="hud.isNavalMode" type="button" :class="{ active: hud.fireShipCd <= 0 }" @pointerdown.stop.prevent="triggerFireShipBtn" @click.stop.prevent title="Phóng Hỏa Thuyền cảm tử (14 lính · Nổ lan +45% khi xuôi gió!)">{{ hud.fireShipCd > 0 ? `🔥${hud.fireShipCd}s` : '🔥HỏaThuyền' }}</button>
-        <button v-if="hud.isNavalMode" type="button" :class="{ active: stakePlaceMode }" @pointerdown.stop.prevent="toggleStakeMode" @click.stop.prevent title="Đóng Cọc Ngầm Mai Phục dọc luồng thủy đạo (12 lính · Ẩn khi Triều Lên)">🪵CọcNgầm</button>
+        <!-- Công trình bộ chiến: CHỈ hiện ở map Lục Chiến (không đặt pháo/tháp/mai phục dưới biển!) -->
+        <template v-if="!hud.isNavalMode">
+          <button type="button" :class="{ active: ambushPlaceMode }" @pointerdown.stop.prevent="toggleAmbushMode" @click.stop.prevent :title="t('cb.d.ambT')">{{ t('cb.d.amb') }}</button>
+          <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('buildRoad')" @click.stop.prevent :title="t('cb.d.roadT')">{{ t('cb.d.road') }}</button>
+          <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('buildCamp')" @click.stop.prevent :title="t('cb.d.campT')">{{ t('cb.d.camp') }}</button>
+          <button type="button" @pointerdown.stop.prevent="triggerTouchCmd('buildCannon')" @click.stop.prevent :title="t('cb.d.canT')">{{ t('cb.d.can') }}</button>
+          <button type="button" :class="{ active: towerPlaceMode }" @pointerdown.stop.prevent="toggleTowerMode" @click.stop.prevent title="Xây Tháp Cung Thủ (16 lính · Tầm 380px · Dựng bất kỳ đâu trên đường có thành ta)">🏹Tháp</button>
+        </template>
+        <!-- Khí tài Thủy Chiến riêng: Hỏa Thuyền nhanh & Đóng Cọc Ngầm Mai Phục -->
+        <template v-else>
+          <button type="button" :class="{ active: hud.fireShipCd <= 0 }" @pointerdown.stop.prevent="triggerFireShipBtn" @click.stop.prevent title="Phóng nhanh 1 Hỏa Thuyền cảm tử (14 lính · Nổ lan +45% khi xuôi gió!)">{{ hud.fireShipCd > 0 ? `🔥${hud.fireShipCd}s` : '🔥PhóngHỏaThuyền' }}</button>
+          <button type="button" :class="{ active: stakePlaceMode }" @pointerdown.stop.prevent="toggleStakeMode" @click.stop.prevent title="Đóng Cọc Ngầm Mai Phục trên mặt biển (12 lính · Ẩn khi Triều Lên · +35% ST khi Nước Ròng)">🪵ĐóngCọcNgầm</button>
+        </template>
         <button
           type="button"
           :class="{ active: (myMobileFactionHud?.items?.length || 0) > 0 }"
@@ -10265,7 +10307,7 @@ onBeforeUnmount(() => {
 
 .factions-drawer{position:absolute;top:calc(48px + env(safe-area-inset-top));left:calc(8px + env(safe-area-inset-left));z-index:25;width:min(340px,calc(100dvw - 16px));max-height:min(58dvh,380px);display:grid;grid-template-rows:auto minmax(0,1fr);border-radius:12px;background:rgba(18,14,10,.96);border:1px solid #b58d46;box-shadow:0 12px 28px rgba(0,0,0,.78);overflow:hidden}
 .items-bag-drawer{position:absolute;top:calc(48px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right));z-index:26;width:min(380px,calc(100dvw - 16px));max-height:min(74dvh,540px);display:grid;grid-template-rows:auto minmax(0,1fr);border-radius:12px;background:rgba(16,19,28,.97);border:1.5px solid #c99d4e;box-shadow:0 16px 36px rgba(0,0,0,.84);overflow:hidden;color:#f4e6c7}
-.naval-compass-card{position:absolute;top:calc(52px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));z-index:20;display:grid;gap:5px;padding:8px 11px;border-radius:11px;background:rgba(8,22,34,.92);border:1.2px solid rgba(110,214,240,.58);box-shadow:0 10px 24px rgba(0,0,0,.55);color:#e6f7ff;pointer-events:auto;max-width:255px}
+.naval-compass-card{position:absolute;top:calc(52px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));z-index:20;display:grid;gap:6px;padding:9px 11px;border-radius:11px;background:rgba(8,22,34,.94);border:1.2px solid rgba(110,214,240,.58);box-shadow:0 10px 24px rgba(0,0,0,.55);color:#e6f7ff;pointer-events:auto;max-width:292px}
 .nc-row{display:flex;align-items:center;gap:8px}
 .nc-arrow{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:999px;background:rgba(56,189,248,.18);border:1px solid rgba(125,211,252,.65);color:#ffe484;font-size:.95rem;transition:transform .4s ease}
 .nc-info,.nc-tide{display:grid;gap:1px}
@@ -10273,6 +10315,13 @@ onBeforeUnmount(() => {
 .nc-info small,.nc-tide small{font-size:.64rem;color:#a9d8ec;line-height:1.25}
 .nc-tide{padding-top:4px;border-top:1px solid rgba(125,211,252,.22)}
 .nc-tide.low b{color:#fde68a}
+.nc-fleet-pick{padding-top:5px;border-top:1px solid rgba(125,211,252,.22);display:grid;gap:5px}
+.nc-fl-lbl{font-size:.66rem;font-weight:800;color:#bae6fd;letter-spacing:.02em}
+.nc-fl-btns{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.nc-fl-btns button{display:grid;gap:1px;padding:5px 4px;border-radius:7px;border:1px solid rgba(125,211,252,.32);background:rgba(12,30,46,.9);color:#d7f1ff;font-size:.67rem;font-weight:800;cursor:pointer;text-align:center}
+.nc-fl-btns button small{font-size:.58rem;font-weight:600;color:#93c5fd}
+.nc-fl-btns button.active{border-color:#ffd76d;background:rgba(56,38,14,.95);color:#fff2bd;box-shadow:0 0 10px rgba(255,215,109,.28)}
+.nc-fl-btns button.active small{color:#fde68a}
 .ibd-body{overflow:auto;padding:10px 12px;display:grid;gap:10px}
 .ibd-section{display:grid;gap:6px}
 .ibd-sec-title{font-size:.74rem;font-weight:800;color:#f3cb72;letter-spacing:.02em;text-transform:uppercase}

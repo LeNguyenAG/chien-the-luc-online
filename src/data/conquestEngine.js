@@ -1561,100 +1561,152 @@ export function computeNavalConditions(elapsed = 0) {
 }
 
 /**
- * Xây dựng Đại Chiến Trường Thủy Chiến Quần Đảo (Xích Bích & Hải Đảo — 5400×3040):
- * - 75%+ mặt biển/sông lớn, các đảo thành hữu cơ có bãi cát đổ bộ, bến thủy quân, đảo kho lương, đảo hải tặc.
- * - Mọi tuyến nối giữa các đảo đều là Thủy Đạo (edgeSeaFlags = true) để toàn quân xuất kích bằng chiến thuyền!
+ * Xây dựng Đại Chiến Trường Thủy Chiến Quần Đảo & Bán Đảo (Xích Bích & Đông Hải — 5400×3040):
+ * - Mỗi phe làm chủ 1 BÁN ĐẢO LỚN có 3–4 thành nối liền bằng QUAN ĐẠO ĐẤT LIỀN thật (đi bộ/kỵ/vận lương trên bờ)
+ *   cùng Bến Thủy Quân / Bãi Đổ Bộ sát mép biển.
+ * - Giữa biển là Đại Đảo Xích Bích (2 thành nối nhau trên đảo lớn), Đảo Đóng Tàu, Đảo Kho Lương, Đảo Hải Tặc.
+ * - Tuyến trên cùng bán đảo/đảo lớn -> edgeSeaFlags = false (đường đất liền); tuyến vượt biển -> edgeSeaFlags = true (hải trình tự do bằng chiến thuyền!).
  */
 export function buildNavalArchipelagoTheater(selectedFactions, W = 5400, H = 3040) {
   const fCount = Math.max(2, selectedFactions.length);
   const rawNodes = [];
+  const navalLandmasses = []; // Mỗi khối đất liền (Bán đảo hoặc Đảo lớn) có thể chứa nhiều thành!
 
-  // 1. Bố trí cụm đảo căn cứ của từng phe đều quanh rìa đại dương (mỗi phe: 1 Đô Thành đảo chính + 1 Bến Thủy Quân + 1 Đảo Kho Lương)
-  const baseAnchors = fCount === 2
+  // 1. Tạo Bán Đảo lớn cho từng phe (mỗi bán đảo có 1 Đô Thành nội địa + 1 Kho Lương hậu cần + 2 Bến Thủy Quân/Cửa Biển)
+  const peninsulaLayouts = fCount === 2
     ? [
-      { cx: 760, cy: 1520, dockDx: 460, dockDy: -340, granDx: 320, granDy: 480 },
-      { cx: 4640, cy: 1520, dockDx: -460, dockDy: 340, granDx: -320, granDy: -480 },
+      {
+        landId: 'PEN_WEST',
+        cx: 740, cy: 1520, rx: 690, ry: 980, seed: 11,
+        cities: [
+          { suf: 'CAP', name: 'Đô Thành', short: '', tier: 'DO_THANH', terrain: 'DONG_BANG', x: 540, y: 1520 },
+          { suf: 'GRAN', name: 'Kho Lương Hậu Phương', short: 'Kho Hậu Phương', tier: 'KHO_LUONG', terrain: 'DONG_BANG', x: 460, y: 940 },
+          { suf: 'DOCK1', name: 'Bắc Thủy Cảng', short: 'Bắc Cảng', tier: 'BEN_THUY_QUAN', terrain: 'SONG', x: 1140, y: 1080 },
+          { suf: 'DOCK2', name: 'Nam Bãi Đổ Bộ', short: 'Nam Cảng', tier: 'BEN_THUY_QUAN', terrain: 'SONG', x: 1120, y: 1980 },
+        ],
+      },
+      {
+        landId: 'PEN_EAST',
+        cx: 4660, cy: 1520, rx: 690, ry: 980, seed: 29,
+        cities: [
+          { suf: 'CAP', name: 'Đô Thành', short: '', tier: 'DO_THANH', terrain: 'DONG_BANG', x: 4860, y: 1520 },
+          { suf: 'GRAN', name: 'Kho Lương Hậu Phương', short: 'Kho Hậu Phương', tier: 'KHO_LUONG', terrain: 'DONG_BANG', x: 4940, y: 2100 },
+          { suf: 'DOCK1', name: 'Bắc Thủy Cảng', short: 'Bắc Cảng', tier: 'BEN_THUY_QUAN', terrain: 'SONG', x: 4260, y: 1060 },
+          { suf: 'DOCK2', name: 'Nam Bãi Đổ Bộ', short: 'Nam Cảng', tier: 'BEN_THUY_QUAN', terrain: 'SONG', x: 4280, y: 1960 },
+        ],
+      },
     ]
     : fCount === 3
       ? [
-        { cx: 820, cy: 860, dockDx: 480, dockDy: 240, granDx: 180, granDy: 560 },
-        { cx: 4580, cy: 860, dockDx: -480, dockDy: 240, granDx: -180, granDy: 560 },
-        { cx: 2700, cy: 2560, dockDx: -480, dockDy: -280, granDx: 480, granDy: -280 },
+        {
+          landId: 'PEN_NW', cx: 820, cy: 760, rx: 680, ry: 560, seed: 13,
+          cities: [
+            { suf: 'CAP', name: 'Đô Thành', short: '', tier: 'DO_THANH', terrain: 'DONG_BANG', x: 560, y: 660 },
+            { suf: 'GRAN', name: 'Kho Đảo', short: 'Kho Lương', tier: 'KHO_LUONG', terrain: 'DONG_BANG', x: 640, y: 1140 },
+            { suf: 'DOCK1', name: 'Thủy Cảng', short: 'Thủy Cảng', tier: 'BEN_THUY_QUAN', terrain: 'SONG', x: 1260, y: 820 },
+          ],
+        },
+        {
+          landId: 'PEN_NE', cx: 4580, cy: 760, rx: 680, ry: 560, seed: 31,
+          cities: [
+            { suf: 'CAP', name: 'Đô Thành', short: '', tier: 'DO_THANH', terrain: 'DONG_BANG', x: 4840, y: 660 },
+            { suf: 'GRAN', name: 'Kho Đảo', short: 'Kho Lương', tier: 'KHO_LUONG', terrain: 'DONG_BANG', x: 4760, y: 1140 },
+            { suf: 'DOCK1', name: 'Thủy Cảng', short: 'Thủy Cảng', tier: 'BEN_THUY_QUAN', terrain: 'SONG', x: 4140, y: 820 },
+          ],
+        },
+        {
+          landId: 'PEN_S', cx: 2700, cy: 2540, rx: 860, ry: 420, seed: 47,
+          cities: [
+            { suf: 'CAP', name: 'Đô Thành', short: '', tier: 'DO_THANH', terrain: 'DONG_BANG', x: 2700, y: 2660 },
+            { suf: 'GRAN', name: 'Kho Đảo', short: 'Kho Lương', tier: 'KHO_LUONG', terrain: 'DONG_BANG', x: 2120, y: 2520 },
+            { suf: 'DOCK1', name: 'Thủy Cảng', short: 'Thủy Cảng', tier: 'BEN_THUY_QUAN', terrain: 'SONG', x: 3260, y: 2460 },
+          ],
+        },
       ]
       : [
-        { cx: 780, cy: 680, dockDx: 480, dockDy: 220, granDx: 160, granDy: 520 },
-        { cx: 4620, cy: 680, dockDx: -480, dockDy: 220, granDx: -160, granDy: 520 },
-        { cx: 780, cy: 2360, dockDx: 480, dockDy: -220, granDx: 160, granDy: -520 },
-        { cx: 4620, cy: 2360, dockDx: -480, dockDy: -220, granDx: -160, granDy: -520 },
+        {
+          landId: 'PEN_NW', cx: 760, cy: 640, rx: 640, ry: 480, seed: 13,
+          cities: [
+            { suf: 'CAP', name: 'Đô Thành', short: '', tier: 'DO_THANH', terrain: 'DONG_BANG', x: 520, y: 540 },
+            { suf: 'GRAN', name: 'Kho Lương', short: 'Kho Lương', tier: 'KHO_LUONG', terrain: 'DONG_BANG', x: 580, y: 960 },
+            { suf: 'DOCK1', name: 'Thủy Cảng', short: 'Thủy Cảng', tier: 'BEN_THUY_QUAN', terrain: 'SONG', x: 1180, y: 680 },
+          ],
+        },
+        {
+          landId: 'PEN_NE', cx: 4640, cy: 640, rx: 640, ry: 480, seed: 31,
+          cities: [
+            { suf: 'CAP', name: 'Đô Thành', short: '', tier: 'DO_THANH', terrain: 'DONG_BANG', x: 4880, y: 540 },
+            { suf: 'GRAN', name: 'Kho Lương', short: 'Kho Lương', tier: 'KHO_LUONG', terrain: 'DONG_BANG', x: 4820, y: 960 },
+            { suf: 'DOCK1', name: 'Thủy Cảng', short: 'Thủy Cảng', tier: 'BEN_THUY_QUAN', terrain: 'SONG', x: 4220, y: 680 },
+          ],
+        },
+        {
+          landId: 'PEN_SW', cx: 760, cy: 2400, rx: 640, ry: 480, seed: 53,
+          cities: [
+            { suf: 'CAP', name: 'Đô Thành', short: '', tier: 'DO_THANH', terrain: 'DONG_BANG', x: 520, y: 2500 },
+            { suf: 'GRAN', name: 'Kho Lương', short: 'Kho Lương', tier: 'KHO_LUONG', terrain: 'DONG_BANG', x: 580, y: 2080 },
+            { suf: 'DOCK1', name: 'Thủy Cảng', short: 'Thủy Cảng', tier: 'BEN_THUY_QUAN', terrain: 'SONG', x: 1180, y: 2360 },
+          ],
+        },
+        {
+          landId: 'PEN_SE', cx: 4640, cy: 2400, rx: 640, ry: 480, seed: 71,
+          cities: [
+            { suf: 'CAP', name: 'Đô Thành', short: '', tier: 'DO_THANH', terrain: 'DONG_BANG', x: 4880, y: 2500 },
+            { suf: 'GRAN', name: 'Kho Lương', short: 'Kho Lương', tier: 'KHO_LUONG', terrain: 'DONG_BANG', x: 4820, y: 2080 },
+            { suf: 'DOCK1', name: 'Thủy Cảng', short: 'Thủy Cảng', tier: 'BEN_THUY_QUAN', terrain: 'SONG', x: 4220, y: 2360 },
+          ],
+        },
       ];
 
-  const factionCapCodes = [];
   for (let i = 0; i < fCount; i += 1) {
     const f = selectedFactions[i];
-    const anc = baseAnchors[i % baseAnchors.length];
-    const capCode = `NAV_CAP_${i}`;
-    const dockCode = `NAV_DOCK_${i}`;
-    const granCode = `NAV_GRAN_${i}`;
-    factionCapCodes.push(capCode);
-
-    rawNodes.push(
-      {
-        code: capCode,
-        name: `Đảo Đô Thành ${f.regionName || f.baseName}`,
-        short: f.regionName || f.baseName,
-        tier: 'DO_THANH',
-        terrain: 'SONG',
-        x: anc.cx,
-        y: anc.cy,
+    const pl = peninsulaLayouts[i % peninsulaLayouts.length];
+    navalLandmasses.push({ id: pl.landId, x: pl.cx, y: pl.cy, rx: pl.rx, ry: pl.ry, seed: pl.seed, isPeninsula: true });
+    for (const c of pl.cities) {
+      rawNodes.push({
+        code: `NAV_${i}_${c.suf}`,
+        name: c.suf === 'CAP' ? `${c.name} ${f.regionName || f.baseName}` : `${c.name} ${f.baseName}`,
+        short: c.short || (f.regionName || f.baseName),
+        tier: c.tier,
+        terrain: c.terrain,
+        x: c.x,
+        y: c.y,
         ownerId: f.id,
-        islandR: 255,
-      },
-      {
-        code: dockCode,
-        name: `Thủy Trại ${f.baseName}`,
-        short: `Thủy Trại`,
-        tier: 'BEN_THUY_QUAN',
-        terrain: 'SONG',
-        x: Math.max(420, Math.min(W - 420, anc.cx + anc.dockDx)),
-        y: Math.max(360, Math.min(H - 360, anc.cy + anc.dockDy)),
-        ownerId: f.id,
-        islandR: 185,
-      },
-      {
-        code: granCode,
-        name: `Đảo Kho Lương ${f.baseName}`,
-        short: `Kho Đảo`,
-        tier: 'KHO_LUONG',
-        terrain: 'DONG_BANG',
-        x: Math.max(420, Math.min(W - 420, anc.cx + anc.granDx)),
-        y: Math.max(360, Math.min(H - 360, anc.cy + anc.granDy)),
-        ownerId: f.id,
-        islandR: 175,
-      },
-    );
+        landId: pl.landId,
+        isPort: c.tier === 'BEN_THUY_QUAN',
+      });
+    }
   }
 
-  // 2. Quần đảo chiến lược ở trung tâm & hai cánh (Xích Bích, Ô Lâm, Sài Tang, Đảo Đóng Tàu, Bãi Đổ Bộ, Đảo Hải Tặc)
-  const neutralIslands = [
-    { code: 'NAV_XICH_BICH', name: 'Xích Bích Thủy Trại', short: 'Xích Bích', tier: 'TRONG_TRAN', terrain: 'SONG', x: 2700, y: 1500, ownerId: null, islandR: 245 },
-    { code: 'NAV_O_LAM', name: 'Ô Lâm Hải Quan', short: 'Ô Lâm', tier: 'QUAN_AI_BIEN', terrain: 'SONG', x: 2100, y: 920, ownerId: null, islandR: 195 },
-    { code: 'NAV_SAI_TANG', name: 'Sài Tang Thủy Cảng', short: 'Sài Tang', tier: 'BEN_THUY_QUAN', terrain: 'SONG', x: 3320, y: 2080, ownerId: null, islandR: 195 },
-    { code: 'NAV_HA_KHAU', name: 'Hạ Khẩu Đảo', short: 'Hạ Khẩu', tier: 'HUYEN_THANH', terrain: 'SONG', x: 3300, y: 920, ownerId: null, islandR: 185 },
-    { code: 'NAV_BA_KHAU', name: 'Ba Khẩu Bãi Đổ Bộ', short: 'Ba Khẩu', tier: 'HUYEN_THANH', terrain: 'SONG', x: 2100, y: 2080, ownerId: null, islandR: 185 },
-    { code: 'NAV_XUONG_THUYEN', name: 'Đảo Xưởng Đóng Tàu', short: 'Xưởng Tàu', tier: 'XUONG_MOC', terrain: 'RUNG', x: 2700, y: 540, ownerId: null, islandR: 170 },
-    { code: 'NAV_BAI_CA_DONG', name: 'Ngư Trường Đông Hải', short: 'Ngư Trường', tier: 'BAI_CA', terrain: 'SONG', x: 2700, y: 2480, ownerId: null, islandR: 168 },
-    { code: 'NAV_HAI_TAC_W', name: 'Đảo Hải Tặc Tây', short: 'Hải Tặc Tây', tier: 'TRAI_SON_TAC', terrain: 'RUNG', x: 1580, y: 1500, ownerId: CONQUEST_CONSTANTS.BANDIT_FACTION_ID, islandR: 162 },
-    { code: 'NAV_HAI_TAC_E', name: 'Đảo Hải Tặc Đông', short: 'Hải Tặc Đông', tier: 'TRAI_SON_TAC', terrain: 'RUNG', x: 3820, y: 1500, ownerId: CONQUEST_CONSTANTS.BANDIT_FACTION_ID, islandR: 162 },
-  ];
-  for (const ni of neutralIslands) rawNodes.push(ni);
+  // 2. Đại Đảo Xích Bích ở trung tâm (1 đảo lớn gồm 2 thành nối nhau bằng đường đất liền!) + các đảo chiến lược xung quanh
+  navalLandmasses.push(
+    { id: 'ISL_XICH_BICH', x: 2700, y: 1520, rx: 460, ry: 310, seed: 109, isPeninsula: false },
+    { id: 'ISL_O_LAM', x: 2080, y: 760, rx: 280, ry: 210, seed: 131, isPeninsula: false },
+    { id: 'ISL_HA_KHAU', x: 3320, y: 760, rx: 280, ry: 210, seed: 149, isPeninsula: false },
+    { id: 'ISL_BA_KHAU', x: 2080, y: 2280, rx: 280, ry: 210, seed: 167, isPeninsula: false },
+    { id: 'ISL_SAI_TANG', x: 3320, y: 2280, rx: 280, ry: 210, seed: 193, isPeninsula: false },
+    { id: 'ISL_XUONG_TAU', x: 2700, y: 420, rx: 230, ry: 170, seed: 211, isPeninsula: false },
+    { id: 'ISL_NGU_TRUONG', x: 2700, y: 2620, rx: 230, ry: 170, seed: 229, isPeninsula: false },
+  );
 
-  // Khởi tạo đầy đủ thuộc tính node chuẩn Conquest Engine
+  const neutralCities = [
+    { code: 'NAV_XICH_BICH_W', name: 'Xích Bích Tây Trại', short: 'Xích Bích Tây', tier: 'TRONG_TRAN', terrain: 'SONG', x: 2440, y: 1500, ownerId: null, landId: 'ISL_XICH_BICH', isPort: true },
+    { code: 'NAV_XICH_BICH_E', name: 'Xích Bích Đông Trại', short: 'Xích Bích Đông', tier: 'QUAN_AI_BIEN', terrain: 'SONG', x: 2960, y: 1540, ownerId: null, landId: 'ISL_XICH_BICH', isPort: true },
+    { code: 'NAV_O_LAM', name: 'Ô Lâm Hải Quan', short: 'Ô Lâm', tier: 'BEN_THUY_QUAN', terrain: 'SONG', x: 2080, y: 760, ownerId: null, landId: 'ISL_O_LAM', isPort: true },
+    { code: 'NAV_HA_KHAU', name: 'Hạ Khẩu Thủy Trại', short: 'Hạ Khẩu', tier: 'HUYEN_THANH', terrain: 'SONG', x: 3320, y: 760, ownerId: null, landId: 'ISL_HA_KHAU', isPort: true },
+    { code: 'NAV_BA_KHAU', name: 'Ba Khẩu Bãi Đổ Bộ', short: 'Ba Khẩu', tier: 'HUYEN_THANH', terrain: 'SONG', x: 2080, y: 2280, ownerId: null, landId: 'ISL_BA_KHAU', isPort: true },
+    { code: 'NAV_SAI_TANG', name: 'Sài Tang Thủy Cảng', short: 'Sài Tang', tier: 'BEN_THUY_QUAN', terrain: 'SONG', x: 3320, y: 2280, ownerId: null, landId: 'ISL_SAI_TANG', isPort: true },
+    { code: 'NAV_XUONG_THUYEN', name: 'Đảo Xưởng Đóng Tàu', short: 'Xưởng Tàu', tier: 'XUONG_MOC', terrain: 'RUNG', x: 2700, y: 420, ownerId: CONQUEST_CONSTANTS.BANDIT_FACTION_ID, landId: 'ISL_XUONG_TAU', isPort: true },
+    { code: 'NAV_BAI_CA_DONG', name: 'Ngư Trường Đông Hải', short: 'Ngư Trường', tier: 'BAI_CA', terrain: 'SONG', x: 2700, y: 2620, ownerId: CONQUEST_CONSTANTS.BANDIT_FACTION_ID, landId: 'ISL_NGU_TRUONG', isPort: true },
+  ];
+  for (const nc of neutralCities) rawNodes.push(nc);
+
   const nodes = rawNodes.map((raw) => {
     const rule = CITY_TIER_RULES[raw.tier] || CITY_TIER_RULES.HUYEN_THANH;
     const isBandit = raw.ownerId === CONQUEST_CONSTANTS.BANDIT_FACTION_ID;
     const baseTroops = raw.ownerId
-      ? (isBandit ? 26 : (raw.tier === 'DO_THANH' ? 78 : raw.tier === 'BEN_THUY_QUAN' ? 38 : 30))
-      : (raw.tier === 'TRONG_TRAN' ? 42 : raw.tier === 'QUAN_AI_BIEN' ? 34 : 22);
+      ? (isBandit ? 24 : (raw.tier === 'DO_THANH' ? 82 : raw.tier === 'BEN_THUY_QUAN' ? 40 : 32))
+      : (raw.tier === 'TRONG_TRAN' ? 44 : raw.tier === 'QUAN_AI_BIEN' ? 36 : 24);
     return {
       code: raw.code,
       name: raw.name,
@@ -1675,12 +1727,15 @@ export function buildNavalArchipelagoTheater(selectedFactions, W = 5400, H = 304
       siegeShake: 0,
       burnTimer: 0,
       pulse: Math.random() * Math.PI * 2,
-      islandR: raw.islandR || 180,
+      landId: raw.landId,
+      isPort: Boolean(raw.isPort),
       isNavalIsland: true,
     };
   });
 
-  // 3. Xây mạng thủy đạo liên kết tự nhiên (MST + kết nối thêm tuyến gần nhất giữa các đảo)
+  // 3. Kết nối thông minh:
+  // - Trên CÙNG bán đảo/đảo lớn -> nối bằng QUAN ĐẠO ĐẤT LIỀN (edgeSeaFlags = false)
+  // - Giữa các Bến Cảng / Đảo khác nhau -> nối bằng HẢI TRÌNH TỰ DO trên biển rộng (edgeSeaFlags = true, bán kính rộng tới 1950px để đổ bộ linh hoạt nhiều hướng!)
   const edgeKeyOf = (a, b) => (a < b ? `${a}::${b}` : `${b}::${a}`);
   const adjacency = new Map(nodes.map((n) => [n.code, new Set()]));
   const edges = [];
@@ -1695,51 +1750,36 @@ export function buildNavalArchipelagoTheater(selectedFactions, W = 5400, H = 304
     adjacency.get(b).add(a);
   };
 
-  // Nối nội bộ 3 đảo căn cứ của từng phe
-  for (let i = 0; i < fCount; i += 1) {
-    addEdge(`NAV_CAP_${i}`, `NAV_DOCK_${i}`);
-    addEdge(`NAV_CAP_${i}`, `NAV_GRAN_${i}`);
-    addEdge(`NAV_DOCK_${i}`, `NAV_GRAN_${i}`);
-  }
-
-  // Nối các đảo theo k-nearest neighbors (mỗi đảo nối 3 đảo gần nhất <= 1450px để hải chiến thoáng, nhiều đường đánh vu hồi!)
-  for (let i = 0; i < nodes.length; i += 1) {
-    const a = nodes[i];
-    const dists = [];
-    for (let j = 0; j < nodes.length; j += 1) {
-      if (i === j) continue;
-      const b = nodes[j];
-      const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (d <= 1480) dists.push({ code: b.code, d });
-    }
-    dists.sort((p, q) => p.d - q.d);
-    const maxLinks = a.code === 'NAV_XICH_BICH' ? 5 : 3;
-    for (let k = 0; k < Math.min(maxLinks, dists.length); k += 1) {
-      addEdge(a.code, dists[k].code);
-    }
-  }
-
-  // Đảm bảo đồ thị liên thông 100%
-  const visited = new Set([nodes[0].code]);
-  const q = [nodes[0].code];
-  while (q.length) {
-    const cur = q.shift();
-    for (const nb of adjacency.get(cur)) {
-      if (!visited.has(nb)) { visited.add(nb); q.push(nb); }
-    }
-  }
+  // 3a. Nối đất liền toàn bộ các thành nằm trên cùng 1 bán đảo / đảo lớn
+  const byLand = {};
   for (const n of nodes) {
-    if (visited.has(n.code)) continue;
-    let best = null;
-    let bestD = Infinity;
-    for (const vCode of visited) {
-      const vn = nodes.find((x) => x.code === vCode);
-      const d = Math.hypot(vn.x - n.x, vn.y - n.y);
-      if (d < bestD) { bestD = d; best = vn; }
+    if (!byLand[n.landId]) byLand[n.landId] = [];
+    byLand[n.landId].push(n);
+  }
+  for (const group of Object.values(byLand)) {
+    for (let i = 0; i < group.length; i += 1) {
+      for (let j = i + 1; j < group.length; j += 1) {
+        addEdge(group[i].code, group[j].code);
+      }
     }
-    if (best) {
-      addEdge(n.code, best.code);
-      visited.add(n.code);
+  }
+
+  // 3b. Nối hải trình mở rộng giữa các bến cảng / đảo khác nhau (thuyền đi tự do qua mặt nước giữa mọi cảng/đảo gần nhau!)
+  const portNodes = nodes.filter((n) => n.isPort);
+  for (let i = 0; i < portNodes.length; i += 1) {
+    const a = portNodes[i];
+    const cands = [];
+    for (let j = 0; j < portNodes.length; j += 1) {
+      if (i === j) continue;
+      const b = portNodes[j];
+      if (a.landId === b.landId) continue;
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d <= 1950) cands.push({ code: b.code, d });
+    }
+    cands.sort((p, q) => p.d - q.d);
+    const maxSeaLinks = a.landId === 'ISL_XICH_BICH' ? 5 : 4;
+    for (let k = 0; k < Math.min(maxSeaLinks, cands.length); k += 1) {
+      addEdge(a.code, cands[k].code);
     }
   }
 
@@ -1751,28 +1791,18 @@ export function buildNavalArchipelagoTheater(selectedFactions, W = 5400, H = 304
     const ek = edgeKeyOf(ac, bc);
     const na = nodeByCode[ac];
     const nb = nodeByCode[bc];
+    const isSea = na.landId !== nb.landId;
     const mx = (na.x + nb.x) * 0.5;
     const my = (na.y + nb.y) * 0.5;
     const dx = nb.x - na.x;
     const dy = nb.y - na.y;
     const len = Math.max(1, Math.hypot(dx, dy));
-    const curve = ((i % 2 === 0 ? 1 : -1) * Math.min(95, len * 0.08));
-    edgeWaypoints[ek] = [
-      { x: na.x, y: na.y },
-      { x: mx + (-dy / len) * curve, y: my + (dx / len) * curve },
-      { x: nb.x, y: nb.y },
-    ];
-    edgeSeaFlags[ek] = true; // 100% thủy đạo -> mọi đoàn quân đều hành quân bằng Chiến Thuyền!
+    const curve = isSea ? 0 : ((i % 2 === 0 ? 1 : -1) * Math.min(48, len * 0.06));
+    edgeWaypoints[ek] = isSea
+      ? [{ x: na.x, y: na.y }, { x: nb.x, y: nb.y }] // Trên biển thuyền đi thẳng tự do, không gò bó đường cong giả!
+      : [{ x: na.x, y: na.y }, { x: mx + (-dy / len) * curve, y: my + (dx / len) * curve }, { x: nb.x, y: nb.y }];
+    edgeSeaFlags[ek] = isSea;
   }
-
-  const navalIslands = nodes.map((n, idx) => ({
-    code: n.code,
-    x: n.x,
-    y: n.y,
-    r: n.islandR || 180,
-    seed: 101 + idx * 37,
-    tier: n.tier,
-  }));
 
   return {
     nodes,
@@ -1785,9 +1815,9 @@ export function buildNavalArchipelagoTheater(selectedFactions, W = 5400, H = 304
     territoryPolygons: [],
     theaterContext: {
       isNavalTheater: true,
-      navalIslands,
+      navalIslands: navalLandmasses,
       cityCount: nodes.length,
-      passNames: ['Xích Bích Thủy Trại', 'Ô Lâm Hải Quan', 'Sài Tang Thủy Cảng'],
+      passNames: ['Đại Đảo Xích Bích', 'Ô Lâm Hải Quan', 'Sài Tang Thủy Cảng'],
     },
   };
 }
