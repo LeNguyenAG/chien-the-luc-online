@@ -415,42 +415,75 @@ export function applySeasonBattleResult(seasonInput, payload = {}) {
       ? { empireCode: payload.winnerEmpireCode, empireName: REGION_BY_CODE[payload.winnerEmpireCode].name }
       : null);
 
+  const sharesSignature = (shares = []) => shares
+    .map((s) => `${s.empireCode}:${Math.round(Number(s.share || 0))}`)
+    .sort()
+    .join('|');
+
   // 1. Nếu có bản phân bổ thành cụ thể theo từng vùng (Chiến Thế Lực đình chiến/đầu hàng/một phần)
   if (breakdown && (outcome === 'PARTIAL_CONQUEST' || outcome === 'SURRENDER' || outcome === 'DRAW')) {
+    let anyRegionSplit = false;
+    let anyRegionChanged = false;
+
     for (const [targetRegionCode, countsByEmpire] of Object.entries(breakdown)) {
-      if (!season.territories[targetRegionCode] || !countsByEmpire || typeof countsByEmpire !== 'object') continue;
+      const prevTerr = season.territories[targetRegionCode];
+      if (!prevTerr || !countsByEmpire || typeof countsByEmpire !== 'object') continue;
       const entries = Object.entries(countsByEmpire)
         .filter(([emp, cnt]) => REGION_BY_CODE[emp] && Number(cnt) > 0);
       if (!entries.length) continue;
 
       const total = entries.reduce((s, [, c]) => s + Number(c), 0);
-      let nextShares = entries.map(([emp, cnt]) => ({
+      const nextShares = entries.map(([emp, cnt]) => ({
         empireCode: emp,
         share: Math.round((Number(cnt) / total) * 100),
       }));
 
-      // Nếu kết quả là SURRENDER hoặc DRAW và 1 bên đang giữ 100% số thành trong vùng nhưng chưa toàn thắng,
-      // vẫn chia một lát cắt hòa/bảo toàn nếu có 2 bên tranh chấp!
-      if (nextShares.length === 1 && outcome === 'DRAW' && participants.length >= 2) {
-        const other = participants.find((p) => p.empireCode !== nextShares[0].empireCode);
-        if (other) {
-          nextShares = [
-            { empireCode: nextShares[0].empireCode, share: 50 },
-            { empireCode: other.empireCode, share: 50 },
-          ];
-        }
-      }
-
+      // Giữ nguyên 100% lãnh thổ hậu phương chưa bị xâm phạm!
+      // CHỈ chia % cho vùng thực sự có thành bị chia đôi giữa 2 phe trên chiến trường,
+      // hoặc đổi chủ 100% nếu 1 bên đã chiếm sạch toàn bộ thành của vùng đó!
+      const prevSig = sharesSignature(prevTerr.shares);
       const updated = setTerritoryShares(season, targetRegionCode, nextShares, nowIso);
       if (updated) {
-        if (cityOwnersPayload?.[targetRegionCode]) updateCityOwnersForRegion(targetRegionCode, cityOwnersPayload[targetRegionCode]);
-        changedRegions.push({
-          regionCode: targetRegionCode,
-          regionName: updated.nativeName,
-          shares: updated.shares,
-          isSplit: updated.isSplit,
-          cityOwners: updated.cityOwners || {},
-        });
+        if (updated.isSplit) {
+          anyRegionSplit = true;
+          if (cityOwnersPayload?.[targetRegionCode]) updateCityOwnersForRegion(targetRegionCode, cityOwnersPayload[targetRegionCode]);
+        } else {
+          updated.cityOwners = {};
+        }
+        const nextSig = sharesSignature(updated.shares);
+        if (nextSig !== prevSig) {
+          anyRegionChanged = true;
+          changedRegions.push({
+            regionCode: targetRegionCode,
+            regionName: updated.nativeName,
+            shares: updated.shares,
+            isSplit: updated.isSplit,
+            dominantEmpireCode: updated.dominantEmpireCode,
+            cityOwners: updated.cityOwners || {},
+          });
+        }
+      }
+    }
+
+    // Nếu hòa hoãn (DRAW) khi chưa có thành nào đổi chủ ở bất kỳ vùng nào -> CHỈ chia đôi 50/50 DUY NHẤT vùng đang tranh chấp mục tiêu (participants[1].regionCode), tuyệt đối KHÔNG chia đôi hậu phương của 2 bên!
+    if (outcome === 'DRAW' && !anyRegionSplit && !anyRegionChanged && participants.length >= 2) {
+      const a = participants[0];
+      const b = participants[1];
+      const contestedCode = b.regionCode;
+      if (contestedCode && season.territories[contestedCode] && a.empireCode !== b.empireCode) {
+        const updated = setTerritoryShares(season, contestedCode, [
+          { empireCode: a.empireCode, share: 50 },
+          { empireCode: b.empireCode, share: 50 },
+        ], nowIso);
+        if (updated) {
+          changedRegions.push({
+            regionCode: contestedCode,
+            regionName: updated.nativeName,
+            shares: updated.shares,
+            isSplit: updated.isSplit,
+            dominantEmpireCode: updated.dominantEmpireCode,
+          });
+        }
       }
     }
   } else if (outcome === 'DRAW') {
