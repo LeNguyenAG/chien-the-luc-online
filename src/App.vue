@@ -1,6 +1,6 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue';
-import { ArrowLeft, Bell, Flag, LogOut, Play, Users } from '@lucide/vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { ArrowLeft, Bell, Flag, LogOut, Play, Swords, Users } from '@lucide/vue';
 import api from './api/axios.js';
 import { clearActiveMatchState, loadActiveMatchState } from './utils/activeMatchStorage.js';
 import { t } from './i18n/index.js';
@@ -25,6 +25,33 @@ const activeCampaignStage = ref(null);
 const resumeSession = ref(null);
 const pendingResume = ref(null);
 const surrenderingResume = ref(false);
+const challengeSecLeft = ref(0);
+let unsubWorldChallenge = null;
+let unsubWorldInvite = null;
+let challengeTickTimer = null;
+
+function syncChallengeCountdown() {
+  const ch = mp.incomingWorldChallenge;
+  if (!ch?.expiresAt) {
+    challengeSecLeft.value = 0;
+    return;
+  }
+  const left = Math.max(0, Math.ceil((ch.expiresAt - Date.now()) / 1000));
+  challengeSecLeft.value = left;
+  if (left <= 0 && mp.incomingWorldChallenge?.challengeId === ch.challengeId) {
+    mp.incomingWorldChallenge = null;
+  }
+}
+
+watch(() => mp.incomingWorldChallenge, (ch) => {
+  if (challengeTickTimer) { clearInterval(challengeTickTimer); challengeTickTimer = null; }
+  if (ch?.expiresAt) {
+    syncChallengeCountdown();
+    challengeTickTimer = setInterval(syncChallengeCountdown, 300);
+  } else {
+    challengeSecLeft.value = 0;
+  }
+});
 
 function formatResumeElapsed(sec) {
   const s = Math.max(0, Math.floor(Number(sec) || 0));
@@ -177,6 +204,28 @@ watch(
 
 onMounted(() => {
   auth.init();
+  unsubWorldChallenge = mp.onWorldChallenge((ev, payload) => {
+    if (ev === 'pvp_start' && payload?.room) {
+      activeRoom.value = payload.room;
+      activeCampaignStage.value = null;
+      resumeSession.value = null;
+      activeScreen.value = 'GAME';
+    }
+  });
+  unsubWorldInvite = mp.onWorldInviteAccepted((payload) => {
+    if (payload?.worldDetail?.world && payload.acceptedBy?.userId === auth.user?.id) {
+      activeRoom.value = null;
+      activeCampaignStage.value = null;
+      resumeSession.value = null;
+      activeScreen.value = 'GAME';
+    }
+  });
+});
+
+onBeforeUnmount(() => {
+  if (unsubWorldChallenge) unsubWorldChallenge();
+  if (unsubWorldInvite) unsubWorldInvite();
+  if (challengeTickTimer) clearInterval(challengeTickTimer);
 });
 </script>
 
@@ -254,6 +303,24 @@ onMounted(() => {
         @enter-room-game="handleEnterRoomGame"
       />
     </template>
+
+    <!-- CHIẾN THƯ PvP 25 GIÂY (HIỆN TOÀN CỤC KHI CÓ LÃNH CHÚA ĐÁNH VÀO VÙNG ĐẤT CỦA BẠN) -->
+    <div v-if="mp.incomingWorldChallenge" class="global-challenge-toast">
+      <div class="gct-ico"><Swords :size="20" /></div>
+      <div class="gct-body">
+        <span class="gct-eyebrow">⚔️ CHIẾN THƯ XÂM LƯỢC · MAP #{{ String(mp.incomingWorldChallenge.worldNumber || 1).padStart(2, '0') }} ({{ challengeSecLeft }}s)</span>
+        <b>{{ mp.incomingWorldChallenge.attackerRankIcon }} {{ mp.incomingWorldChallenge.attackerName }} đang tiến đánh lãnh thổ của bạn!</b>
+        <small>Vùng bị công kích: <b>{{ mp.incomingWorldChallenge.targetRegionCode }}</b> · {{ mp.incomingWorldChallenge.worldName }}</small>
+      </div>
+      <div class="gct-actions">
+        <button type="button" class="button gct-accept-btn" @click="mp.respondWorldChallenge(mp.incomingWorldChallenge.challengeId, true)">
+          ⚔️ Ứng Chiến PvP ({{ challengeSecLeft }}s)
+        </button>
+        <button type="button" class="button button-ghost" @click="mp.respondWorldChallenge(mp.incomingWorldChallenge.challengeId, false)">
+          🤖 Để AI Thủ Thành
+        </button>
+      </div>
+    </div>
 
     <!-- TOAST LỜI MỜI CHƠI GAME TOÀN CỤC (NHẬN ĐƯỢC KỂ CẢ KHI Ở SẢNH CHÍNH HAY ĐẤU TỰ DO) -->
     <div v-if="mp.incomingInvites.length" class="global-invite-stack">
@@ -492,5 +559,79 @@ onMounted(() => {
   font-weight: 800;
   border-color: #fde047;
   background: linear-gradient(135deg, #fde047, #eab308);
+}
+
+.global-challenge-toast {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10020;
+  width: min(560px, calc(100vw - 24px));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 15px;
+  border-radius: 14px;
+  border: 2px solid #f59e0b;
+  background: linear-gradient(155deg, rgba(64, 16, 14, 0.97), rgba(26, 12, 10, 0.98));
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72), 0 0 28px rgba(239, 68, 68, 0.42);
+  animation: challengePulse 1.6s ease-in-out infinite;
+}
+
+@keyframes challengePulse {
+  0%, 100% { box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72), 0 0 18px rgba(239, 68, 68, 0.35); }
+  50% { box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72), 0 0 34px rgba(245, 158, 11, 0.65); }
+}
+
+.gct-ico {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #dc2626, #f59e0b);
+  color: #fff7db;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.gct-body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.gct-eyebrow {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #fde047;
+}
+
+.gct-body b {
+  font-size: 13px;
+  color: #fff5dc;
+}
+
+.gct-body small {
+  font-size: 11px;
+  color: #f3c8a4;
+}
+
+.gct-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.gct-accept-btn {
+  color: #1f1104;
+  font-weight: 900;
+  font-size: 12px;
+  padding: 6px 11px;
+  border-color: #fde047;
+  background: linear-gradient(135deg, #fde047, #f59e0b);
 }
 </style>

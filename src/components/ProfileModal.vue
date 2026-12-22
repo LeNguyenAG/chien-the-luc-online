@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
-import { Award, Camera, Check, Flame, Shield, Swords, Trash2, Trophy, Upload, X } from '@lucide/vue';
+import { Award, Camera, Check, Crown, Flame, Shield, Swords, Trash2, Trophy, Upload, X } from '@lucide/vue';
 import { useAuthStore } from '../stores/auth.store.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
 import { POINTS_PER_BONUS_STAR, getRankTier } from '../data/rank.data.js';
@@ -25,7 +25,10 @@ const localSuccess = ref('');
 const stats = ref(null);
 const rankInfo = ref(null);
 const ladderPos = ref(null);
+const seasonTrophies = ref([]);
 const loadingStats = ref(false);
+
+const imperialCrownsCount = computed(() => seasonTrophies.value.filter((tr) => tr.titleTier === 'IMPERIAL' || tr.placement === 1).length);
 
 const currentSeasonNumber = computed(() => Number(mp.season?.seasonNumber || 1));
 const currentTierMeta = computed(() => getRankTier(rankInfo.value?.rankTier || 'SAT'));
@@ -42,6 +45,7 @@ onMounted(async () => {
     if (data?.stats) stats.value = data.stats;
     if (data?.rank) rankInfo.value = data.rank;
     if (data?.ladderPosition) ladderPos.value = Number(data.ladderPosition);
+    if (Array.isArray(data?.seasonTrophies)) seasonTrophies.value = data.seasonTrophies;
   } catch { /* ignore */ } finally {
     loadingStats.value = false;
   }
@@ -301,6 +305,54 @@ async function handleSave() {
           </section>
         </div>
       </div>
+
+      <!-- NGỌC TỶ & CHIẾN TÍCH THỐNG NHẤT THIÊN HẠ (TRƯNG BÀY TRÊN TRANG CÁ NHÂN!) -->
+      <section class="pm-trophies-box">
+        <div class="pm-trophies-head">
+          <div class="pm-trophies-title">
+            <Crown :size="16" class="pm-crown-ico" />
+            <strong>Ngọc Tỷ &amp; Chiến Tích Thống Nhất Thiên Hạ</strong>
+          </div>
+          <div class="pm-trophies-counts">
+            <span class="pm-crown-pill">👑 {{ imperialCrownsCount }} Lần Thống Nhất</span>
+            <span class="pm-season-count">📜 {{ seasonTrophies.length }} Mùa Đã Ghi Danh</span>
+          </div>
+        </div>
+
+        <div v-if="seasonTrophies.length" class="pm-trophy-grid">
+          <article
+            v-for="tr in seasonTrophies"
+            :key="tr.id"
+            class="pm-trophy-card"
+            :class="`tier-${String(tr.titleTier || 'BRONZE').toLowerCase()}`"
+          >
+            <div class="ptc-seal">
+              <span>{{ tr.placement === 1 ? '👑' : tr.placement === 2 ? '🥈' : tr.placement === 3 ? '🥉' : '⚔️' }}</span>
+              <small>#{{ tr.placement }}</small>
+            </div>
+            <div class="ptc-body">
+              <div class="ptc-top-row">
+                <b class="ptc-badge">{{ tr.titleBadge }}</b>
+                <span class="ptc-map-tag">MAP #{{ String(tr.worldNumber).padStart(2, '0') }} · Mùa {{ tr.seasonNumber }}</span>
+              </div>
+              <p class="ptc-sub">
+                Khởi binh: <b>{{ tr.homeRegionName }}</b> · Đỉnh cao: <b>{{ tr.regionsPeak }}/22 vùng</b> · {{ tr.wins }}W–{{ tr.losses }}L · 💀{{ Number(tr.troopsKilled || 0).toLocaleString('vi-VN') }}
+              </p>
+              <div v-if="tr.honors?.length" class="ptc-honors">
+                <span v-for="(h, hi) in tr.honors" :key="hi">{{ h }}</span>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div v-else class="pm-trophy-empty">
+          <span>🏛️</span>
+          <div>
+            <b>Chưa có Ấn Ký Mùa Giải nào được khắc lên trang cá nhân</b>
+            <small>Vào <b>Đấu Tự Do → Ghép Chiến Khu 22 Vùng</b> và thống nhất thiên hạ để nhận <b>Ngọc Tỷ Hoàng Đế</b> trưng bày tại đây!</small>
+          </div>
+        </div>
+      </section>
 
       <footer class="modal-foot pm-foot">
         <button type="button" class="button button-ghost" @click="emit('close')">{{ t('common.close') }}</button>
@@ -571,5 +623,214 @@ async function handleSave() {
 
 .gold-note {
   color: #fde047;
+}
+
+.pm-trophies-box {
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(235, 191, 96, 0.42);
+  background: linear-gradient(160deg, rgba(40, 27, 14, 0.92), rgba(16, 12, 8, 0.96));
+  display: grid;
+  gap: 11px;
+}
+
+.pm-trophies-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pm-trophies-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #ffe8a3;
+  font-size: 14px;
+}
+
+.pm-crown-ico {
+  color: #facc15;
+}
+
+.pm-trophies-counts {
+  display: inline-flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.pm-crown-pill,
+.pm-season-count {
+  padding: 3px 9px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.pm-crown-pill {
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.24), rgba(217, 119, 6, 0.24));
+  border: 1px solid rgba(250, 204, 21, 0.65);
+  color: #fef08a;
+}
+
+.pm-season-count {
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(212, 175, 98, 0.35);
+  color: #e6d5b2;
+}
+
+.pm-trophy-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 10px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.pm-trophy-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(196, 157, 82, 0.42);
+  background: rgba(22, 17, 12, 0.92);
+  overflow: hidden;
+}
+
+.pm-trophy-card.tier-imperial {
+  border: 1.5px solid #facc15;
+  background: linear-gradient(140deg, rgba(102, 24, 18, 0.88) 0%, rgba(56, 36, 10, 0.94) 55%, rgba(26, 18, 10, 0.96) 100%);
+  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.24), inset 0 0 18px rgba(250, 204, 21, 0.14);
+}
+
+.pm-trophy-card.tier-gold {
+  border-color: #f59e0b;
+  background: linear-gradient(145deg, rgba(72, 48, 14, 0.78), rgba(22, 16, 10, 0.94));
+}
+
+.pm-trophy-card.tier-silver {
+  border-color: #94a3b8;
+  background: linear-gradient(145deg, rgba(45, 55, 72, 0.75), rgba(18, 20, 24, 0.94));
+}
+
+.pm-trophy-card.tier-bronze {
+  border-color: #b45309;
+  background: linear-gradient(145deg, rgba(64, 34, 16, 0.75), rgba(20, 14, 10, 0.94));
+}
+
+.ptc-seal {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: rgba(14, 10, 6, 0.65);
+  border: 1px solid rgba(250, 204, 21, 0.42);
+  line-height: 1;
+}
+
+.ptc-seal span {
+  font-size: 20px;
+}
+
+.ptc-seal small {
+  font-size: 10px;
+  font-weight: 900;
+  color: #fde68a;
+}
+
+.ptc-body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.ptc-top-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ptc-badge {
+  font-size: 13px;
+  color: #fff3c4;
+}
+
+.pm-trophy-card.tier-imperial .ptc-badge {
+  color: #fde047;
+  text-shadow: 0 0 10px rgba(250, 204, 21, 0.45);
+}
+
+.ptc-map-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(245, 208, 122, 0.35);
+  color: #f3d692;
+}
+
+.ptc-sub {
+  margin: 0;
+  font-size: 11px;
+  color: #d9c8a7;
+  line-height: 1.4;
+}
+
+.ptc-sub b {
+  color: #ffebb0;
+}
+
+.ptc-honors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.ptc-honors span {
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.34);
+  color: #fef08a;
+}
+
+.pm-trophy-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px dashed rgba(212, 175, 98, 0.35);
+  background: rgba(16, 12, 8, 0.65);
+}
+
+.pm-trophy-empty span {
+  font-size: 24px;
+}
+
+.pm-trophy-empty b {
+  display: block;
+  font-size: 12.5px;
+  color: #f3dfae;
+}
+
+.pm-trophy-empty small {
+  display: block;
+  font-size: 11.5px;
+  color: #bda988;
+  margin-top: 2px;
 }
 </style>

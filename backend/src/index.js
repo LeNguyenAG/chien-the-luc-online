@@ -13,6 +13,7 @@ import playerRoutes from './routes/player.routes.js';
 import matchRoutes from './routes/match.routes.js';
 import rankRoutes from './routes/rank.routes.js';
 import friendRoutes from './routes/friend.routes.js';
+import worldRoutes from './routes/world.routes.js';
 import { seedBotAccounts } from './scripts/seedBots.js';
 import { broadcastRooms, cleanupStaleRooms } from './services/room.service.js';
 import { setupSocket } from './socket/index.js';
@@ -68,6 +69,7 @@ app.use('/api/player', playerRoutes);
 app.use('/api/matches', matchRoutes);
 app.use('/api/rank', rankRoutes);
 app.use('/api/friends', friendRoutes);
+app.use('/api/worlds', worldRoutes);
 app.use('/api', gameRoutes);
 
 setupSocket(io);

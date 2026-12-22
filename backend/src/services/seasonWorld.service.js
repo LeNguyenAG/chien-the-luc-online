@@ -1,0 +1,833 @@
+import crypto from 'node:crypto';
+import pool from '../config/db.js';
+import {
+  ALL_REGION_CODES,
+  REGION_BY_CODE,
+  applySeasonBattleResult,
+  computeSeasonEmpires,
+  createFreshSeason,
+  isRegionFullyOwnedBy,
+  resolveControllingEmpire,
+} from '../../../src/offline/season.rules.js';
+import { getRankTier } from '../../../src/data/rank.data.js';
+
+export const SKILL_BRACKETS = Object.freeze([
+  { code: 'TAN_THU', name: 'Tân Thủ', icon: '🌱', color: '#7ee0a0', min: 0, max: 139, desc: 'Tài khoản mới & rank Sắt–Đồng' },
+  { code: 'CHU_HAU', name: 'Chư Hầu', icon: '⚔️', color: '#7cc4ff', min: 140, max: 349, desc: 'Lãnh chúa trung cấp · rank Bạc–Vàng' },
+  { code: 'DANH_TUONG', name: 'Danh Tướng', icon: '🔥', color: '#f5b855', min: 350, max: 649, desc: 'Cao thủ giàu kinh nghiệm · rank Bạch Kim–Kim Cương' },
+  { code: 'BA_CHU', name: 'Bá Chủ', icon: '👑', color: '#ff7b7b', min: 650, max: 99999, desc: 'Đỉnh cao thiên hạ · Chiến Thần & Hoàng Đế' },
+]);
+
+const OFFLINE_SHIELD_MINUTES = 15;
+const MAX_EMPIRE_FOR_NEWCOMER = 8; // Nếu 1 đế chế đã chiếm > 8 vùng trong Map công khai -> tự chia Map # mới để người mới vào luôn công bằng!
+
+export function getBracketForPower(power = 0) {
+  const p = Math.max(0, Number(power) || 0);
+  return SKILL_BRACKETS.find((b) => p >= b.min && p <= b.max) || SKILL_BRACKETS[0];
+}
+
+export function getBracketByCode(code) {
+  return SKILL_BRACKETS.find((b) => b.code === code) || {
+    code: 'OPEN',
+    name: 'Tự Do',
+    icon: '🗺️',
+    color: '#e6c57a',
+    min: 0,
+    max: 99999,
+    desc: 'Chiến khu mở',
+  };
+}
+
+function parseJsonSafe(raw, fallback) {
+  if (!raw) return fallback;
+  if (typeof raw === 'object') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * Tính điểm trình độ công bằng dựa trên: Rank hiện tại + Tuổi tài khoản + Tiến độ Chiến dịch + Thành tích thắng.
+ */
+export async function computeUserSkillProfile(userId) {
+  const [[userRow]] = await pool.query(
+    'SELECT id, username, display_name, avatar_url, created_at, is_online FROM users WHERE id = ? LIMIT 1',
+    [userId],
+  );
+  if (!userRow) return null;
+
+  const [[rankRow]] = await pool.query(
+    'SELECT rank_tier, rank_tier_index, rank_stars, rank_points, peak_rank FROM user_ranks WHERE user_id = ? LIMIT 1',
+    [userId],
+  );
+  const [[campRow]] = await pool.query(
+    'SELECT unlocked_chapters, cleared_stages FROM player_campaign WHERE user_id = ? LIMIT 1',
+    [userId],
+  );
+  const [[histRow]] = await pool.query(
+    `SELECT COUNT(*) AS matches, COALESCE(SUM(CASE WHEN result = 'win' THEN 1 ELSE 0 END), 0) AS wins
+     FROM match_history WHERE user_id = ?`,
+    [userId],
+  );
+
+  const tier = getRankTier(rankRow?.rank_tier || 'SAT');
+  const rankStars = Math.max(0, Number(rankRow?.rank_stars || 0));
+  const clearedArr = parseJsonSafe(campRow?.cleared_stages, []);
+  const clearedCount = Array.isArray(clearedArr) ? clearedArr.length : 0;
+  const createdMs = userRow.created_at ? new Date(userRow.created_at).getTime() : Date.now();
+  const accountAgeDays = Math.max(0, Math.floor((Date.now() - createdMs) / (24 * 3600 * 1000)));
+  const totalMatches = Number(histRow?.matches || 0);
+  const totalWins = Number(histRow?.wins || 0);
+  const winRateBonus = totalMatches >= 5 ? Math.round((totalWins / totalMatches) * 50) : 0;
+
+  const skillPower = Math.round(
+    tier.index * 125
+    + rankStars * 16
+    + Math.min(80, accountAgeDays * 2)
+    + Math.min(120, clearedCount * 5)
+    + winRateBonus,
+  );
+  const bracket = getBracketForPower(skillPower);
+
+  return {
+    userId: userRow.id,
+    username: userRow.username,
+    displayName: userRow.display_name,
+    avatarUrl: userRow.avatar_url || null,
+    isOnline: Boolean(userRow.is_online),
+    accountAgeDays,
+    rankTier: tier.code,
+    rankName: tier.name,
+    rankIcon: tier.icon,
+    rankColor: tier.color,
+    rankStars,
+    clearedStages: clearedCount,
+    skillPower,
+    bracket,
+  };
+}
+
+function makeWorldInviteCode(worldNumber) {
+  const rnd = crypto.randomBytes(2).toString('hex').toUpperCase();
+  return `CK${String(worldNumber).padStart(2, '0')}${rnd}`;
+}
+
+function serializeSeatRow(r) {
+  const tier = getRankTier(r.rank_tier || 'SAT');
+  const shieldMs = r.shield_until ? new Date(r.shield_until).getTime() - Date.now() : 0;
+  return {
+    worldId: r.world_id,
+    regionCode: r.region_code,
+    regionName: REGION_BY_CODE[r.region_code]?.name || r.region_code,
+    regionShort: REGION_BY_CODE[r.region_code]?.short || r.region_code,
+    userId: r.user_id,
+    displayName: r.display_name || r.user_display_name || 'Lãnh Chúa',
+    username: r.username || '',
+    avatarUrl: r.avatar_url || null,
+    isOnline: Boolean(r.is_online),
+    skillPower: Number(r.skill_power || 100),
+    rankTier: tier.code,
+    rankName: tier.name,
+    rankIcon: tier.icon,
+    rankColor: tier.color,
+    status: r.status || 'ACTIVE',
+    wins: Number(r.wins || 0),
+    losses: Number(r.losses || 0),
+    draws: Number(r.draws || 0),
+    troopsKilled: Number(r.troops_killed || 0),
+    citiesCaptured: Number(r.cities_captured || 0),
+    maxRegionsHeld: Number(r.max_regions_held || 1),
+    shieldUntil: r.shield_until || null,
+    shieldRemainingSec: shieldMs > 0 ? Math.ceil(shieldMs / 1000) : 0,
+    joinedAt: r.joined_at || null,
+    eliminatedAt: r.eliminated_at || null,
+  };
+}
+
+function serializeTrophyRow(r) {
+  const honors = parseJsonSafe(r.honors_json, []);
+  return {
+    id: Number(r.id),
+    userId: r.user_id,
+    worldId: r.world_id,
+    worldNumber: Number(r.world_number || 1),
+    seasonNumber: Number(r.season_number || 1),
+    worldName: r.world_name,
+    worldMode: r.world_mode || 'PUBLIC_MATCH',
+    placement: Number(r.placement || 1),
+    titleBadge: r.title_badge,
+    titleTier: r.title_tier || 'BRONZE',
+    homeRegion: r.home_region,
+    homeRegionName: REGION_BY_CODE[r.home_region]?.name || r.home_region,
+    regionsPeak: Number(r.regions_peak || 1),
+    wins: Number(r.wins || 0),
+    losses: Number(r.losses || 0),
+    troopsKilled: Number(r.troops_killed || 0),
+    durationHours: Number(r.duration_hours || 0),
+    honors: Array.isArray(honors) ? honors : [],
+    awardedAt: r.awarded_at || null,
+  };
+}
+
+function buildSeatOverlayOnSeason(season, seats = []) {
+  const seatByRegion = {};
+  for (const s of seats) {
+    seatByRegion[s.regionCode] = {
+      userId: s.userId,
+      displayName: s.displayName,
+      rankTier: s.rankTier,
+      rankIcon: s.rankIcon,
+      isOnline: s.isOnline,
+      status: s.status,
+      shieldRemainingSec: s.shieldRemainingSec,
+    };
+  }
+  return {
+    ...season,
+    worldSeats: seatByRegion,
+  };
+}
+
+function findAvailableBotRegions(season, seats = []) {
+  const takenByHuman = new Set(seats.map((s) => s.regionCode));
+  const open = [];
+  for (const code of ALL_REGION_CODES) {
+    if (takenByHuman.has(code)) continue;
+    // Chỉ cho người mới vào tiếp quản vùng Bot vẫn còn nguyên vẹn chủ quyền gốc!
+    if (isRegionFullyOwnedBy(season, code, code)) {
+      open.push(code);
+    }
+  }
+  return open;
+}
+
+function pickBestSpawnRegion(openCodes = [], seats = [], preferredRegion = null) {
+  if (!openCodes.length) return null;
+  if (preferredRegion && openCodes.includes(preferredRegion)) return preferredRegion;
+  const humanCodes = new Set(seats.filter((s) => s.status === 'ACTIVE').map((s) => s.regionCode));
+  // Ưu tiên vùng không giáp sát ngay bên cạnh quá nhiều người thật để khởi đầu công bằng, sau đó bốc ngẫu nhiên
+  const scored = openCodes.map((code) => {
+    const nbs = REGION_BY_CODE[code]?.neighbors || [];
+    const humanNeighbors = nbs.filter((n) => humanCodes.has(n)).length;
+    return { code, humanNeighbors, rnd: Math.random() };
+  });
+  scored.sort((a, b) => a.humanNeighbors - b.humanNeighbors || a.rnd - b.rnd);
+  const bestTier = scored[0].humanNeighbors;
+  const poolTop = scored.filter((x) => x.humanNeighbors === bestTier);
+  return poolTop[Math.floor(Math.random() * poolTop.length)].code;
+}
+
+async function allocateNextWorldNumber() {
+  const [[row]] = await pool.query('SELECT COALESCE(MAX(world_number), 0) AS max_num FROM season_worlds');
+  return Number(row?.max_num || 0) + 1;
+}
+
+export async function getWorldDetail(worldId, currentUserId = null) {
+  const [[w]] = await pool.query('SELECT * FROM season_worlds WHERE id = ? LIMIT 1', [worldId]);
+  if (!w) return null;
+
+  const [seatRows] = await pool.query(
+    `SELECT s.*, u.username, u.display_name AS user_display_name, u.avatar_url, u.is_online
+     FROM season_world_seats s
+     LEFT JOIN users u ON u.id = s.user_id
+     WHERE s.world_id = ?
+     ORDER BY s.status ASC, s.max_regions_held DESC, s.wins DESC`,
+    [worldId],
+  );
+  const seats = seatRows.map(serializeSeatRow);
+  const rawSeason = parseJsonSafe(w.state_json, createFreshSeason(w.season_number || 1));
+  const season = buildSeatOverlayOnSeason({
+    ...rawSeason,
+    worldId: w.id,
+    worldNumber: Number(w.world_number),
+    worldName: w.name,
+    worldMode: w.mode,
+    skillBracket: w.skill_bracket,
+    inviteCode: w.invite_code,
+    seasonNumber: Number(w.season_number || rawSeason.seasonNumber || 1),
+  }, seats);
+
+  const empires = computeSeasonEmpires(season).map((emp) => {
+    const seat = seats.find((s) => s.regionCode === emp.empireCode) || null;
+    return {
+      ...emp,
+      lordUserId: seat?.userId || null,
+      lordName: seat?.displayName || null,
+      lordRankIcon: seat?.rankIcon || null,
+      lordIsOnline: Boolean(seat?.isOnline),
+      lordStatus: seat?.status || 'BOT',
+      shieldRemainingSec: seat?.shieldRemainingSec || 0,
+      isBotLord: !seat,
+    };
+  });
+
+  const mySeat = currentUserId ? (seats.find((s) => s.userId === currentUserId) || null) : null;
+  const openBotRegions = findAvailableBotRegions(season, seats);
+  const bracket = getBracketByCode(w.skill_bracket);
+
+  return {
+    world: {
+      id: w.id,
+      worldNumber: Number(w.world_number),
+      seasonNumber: Number(w.season_number || 1),
+      name: w.name,
+      mode: w.mode,
+      skillBracket: w.skill_bracket,
+      bracket,
+      status: w.status,
+      hostUserId: w.host_user_id,
+      inviteCode: w.invite_code,
+      championUserId: w.champion_user_id,
+      championName: w.champion_name,
+      championRegion: w.champion_region,
+      championRegionName: w.champion_region ? (REGION_BY_CODE[w.champion_region]?.name || w.champion_region) : null,
+      humanCount: seats.length,
+      activeHumanCount: seats.filter((s) => s.status === 'ACTIVE').length,
+      botRegionsOpen: openBotRegions.length,
+      maxSeats: ALL_REGION_CODES.length,
+      startedAt: w.started_at,
+      unifiedAt: w.unified_at,
+      updatedAt: w.updated_at,
+      topEmpire: empires[0] || null,
+    },
+    season,
+    empires,
+    seats,
+    mySeat,
+    openBotRegions,
+  };
+}
+
+export async function createSeasonWorld(userId, {
+  mode = 'PUBLIC_MATCH',
+  name = '',
+  preferredRegion = null,
+  skillBracket = null,
+  seasonNumber = 1,
+} = {}) {
+  const skill = await computeUserSkillProfile(userId);
+  if (!skill) throw new Error('Không tìm thấy hồ sơ người chơi.');
+
+  const validMode = ['PUBLIC_MATCH', 'FRIENDS_PRIVATE', 'SOLO_BOT'].includes(mode) ? mode : 'PUBLIC_MATCH';
+  const worldNumber = await allocateNextWorldNumber();
+  const bracket = validMode === 'PUBLIC_MATCH'
+    ? (skillBracket ? getBracketByCode(skillBracket) : skill.bracket)
+    : getBracketByCode('OPEN');
+
+  const defaultName = validMode === 'PUBLIC_MATCH'
+    ? `Chiến Khu #${String(worldNumber).padStart(2, '0')} · Mùa ${seasonNumber} (${bracket.name})`
+    : validMode === 'FRIENDS_PRIVATE'
+      ? `Chiến Khu #${String(worldNumber).padStart(2, '0')} · Phòng Bạn (${skill.displayName})`
+      : `Chiến Khu #${String(worldNumber).padStart(2, '0')} · Đấu Bot (${skill.displayName})`;
+  const finalName = String(name || defaultName).trim().slice(0, 120) || defaultName;
+  const worldId = crypto.randomUUID();
+  const inviteCode = makeWorldInviteCode(worldNumber);
+  const freshSeason = createFreshSeason(seasonNumber, []);
+  freshSeason.seasonName = `Mùa ${seasonNumber} · Map #${String(worldNumber).padStart(2, '0')}`;
+
+  await pool.query(
+    `INSERT INTO season_worlds
+     (id, world_number, season_number, name, mode, skill_bracket, min_power, max_power, status, host_user_id, invite_code, state_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?)`,
+    [
+      worldId,
+      worldNumber,
+      seasonNumber,
+      finalName,
+      validMode,
+      bracket.code,
+      bracket.min || 0,
+      bracket.max || 99999,
+      userId,
+      inviteCode,
+      JSON.stringify(freshSeason),
+    ],
+  );
+
+  const openCodes = [...ALL_REGION_CODES];
+  const assignedRegion = pickBestSpawnRegion(
+    openCodes,
+    [],
+    preferredRegion && ALL_REGION_CODES.includes(preferredRegion) ? preferredRegion : null,
+  );
+
+  await pool.query(
+    `INSERT INTO season_world_seats
+     (world_id, region_code, user_id, display_name, skill_power, rank_tier, status, max_regions_held)
+     VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 1)`,
+    [worldId, assignedRegion, userId, skill.displayName, skill.skillPower, skill.rankTier],
+  );
+
+  return getWorldDetail(worldId, userId);
+}
+
+/**
+ * Ghép công bằng vào Chiến Khu Công Khai (Map #01, #02, #03...):
+ * - Nếu người chơi đang có lãnh thổ ACTIVE trong 1 Chiến Khu công khai -> vào lại ngay.
+ * - Nếu không -> tìm Map # đang mở cùng nhóm trình độ (hoặc kế cận) còn vùng Bot nguyên vẹn & chưa bị 1 đế chế nuốt quá 8 vùng.
+ * - Nếu tất cả Map đã đầy hoặc quá chênh lệch -> tự động sinh Map # mới!
+ */
+export async function autoJoinPublicWorld(userId, preferredRegion = null) {
+  const skill = await computeUserSkillProfile(userId);
+  if (!skill) throw new Error('Không tìm thấy hồ sơ người chơi.');
+
+  // 1. Đã có ghế ACTIVE ở 1 Chiến Khu công khai -> trả về luôn!
+  const [existingRows] = await pool.query(
+    `SELECT w.id
+     FROM season_world_seats s
+     JOIN season_worlds w ON w.id = s.world_id
+     WHERE s.user_id = ? AND s.status = 'ACTIVE' AND w.status = 'ACTIVE' AND w.mode = 'PUBLIC_MATCH'
+     ORDER BY w.updated_at DESC
+     LIMIT 1`,
+    [userId],
+  );
+  if (existingRows.length) {
+    return getWorldDetail(existingRows[0].id, userId);
+  }
+
+  // 2. Quét các Chiến Khu Công Khai đang mở (ưu tiên cùng skill_bracket trước, rồi mới tới bracket kế cận)
+  const [candidates] = await pool.query(
+    `SELECT w.*, COUNT(s.user_id) AS seat_count
+     FROM season_worlds w
+     LEFT JOIN season_world_seats s ON s.world_id = w.id
+     WHERE w.mode = 'PUBLIC_MATCH' AND w.status = 'ACTIVE'
+     GROUP BY w.id
+     HAVING seat_count < 22
+     ORDER BY (w.skill_bracket = ?) DESC, ABS(((w.min_power + LEAST(w.max_power, 1200)) / 2) - ?) ASC, w.world_number ASC
+     LIMIT 12`,
+    [skill.bracket.code, skill.skillPower],
+  );
+
+  for (const cand of candidates) {
+    // Đảm bảo không bị ghép lại vào Map mà người chơi vừa bị diệt quốc!
+    const [[wasHere]] = await pool.query(
+      'SELECT status FROM season_world_seats WHERE world_id = ? AND user_id = ? LIMIT 1',
+      [cand.id, userId],
+    );
+    if (wasHere) continue;
+
+    // Kiểm tra lệch trình độ (chỉ cho phép cùng nhóm hoặc chênh lệch tối đa 1 bậc nếu cùng nhóm không có map mở)
+    const candIdx = SKILL_BRACKETS.findIndex((b) => b.code === cand.skill_bracket);
+    const myIdx = SKILL_BRACKETS.findIndex((b) => b.code === skill.bracket.code);
+    if (candIdx >= 0 && myIdx >= 0 && Math.abs(candIdx - myIdx) > 1) continue;
+
+    const detail = await getWorldDetail(cand.id, userId);
+    if (!detail) continue;
+    const leaderRegions = Number(detail.empires[0]?.weightedRegions || 1);
+    if (leaderRegions > MAX_EMPIRE_FOR_NEWCOMER) continue;
+    if (!detail.openBotRegions.length) continue;
+
+    const spawnCode = pickBestSpawnRegion(detail.openBotRegions, detail.seats, preferredRegion);
+    if (!spawnCode) continue;
+
+    try {
+      await pool.query(
+        `INSERT INTO season_world_seats
+         (world_id, region_code, user_id, display_name, skill_power, rank_tier, status, max_regions_held)
+         VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 1)`,
+        [cand.id, spawnCode, userId, skill.displayName, skill.skillPower, skill.rankTier],
+      );
+      return getWorldDetail(cand.id, userId);
+    } catch {
+      // Nếu vừa có người khác lấy đúng vùng đó trong tích tắc -> thử map kế tiếp
+    }
+  }
+
+  // 3. Không có Chiến Khu nào phù hợp -> Tự động chia tạo Map # mới cho nhóm trình độ này!
+  return createSeasonWorld(userId, {
+    mode: 'PUBLIC_MATCH',
+    skillBracket: skill.bracket.code,
+    preferredRegion,
+  });
+}
+
+export async function joinSpecificWorld(userId, worldIdOrCode, preferredRegion = null) {
+  const key = String(worldIdOrCode || '').trim();
+  if (!key) throw new Error('Thiếu mã Chiến Khu.');
+
+  const [[w]] = await pool.query(
+    'SELECT id, mode, status FROM season_worlds WHERE id = ? OR UPPER(invite_code) = UPPER(?) LIMIT 1',
+    [key, key],
+  );
+  if (!w) throw new Error('Không tìm thấy Chiến Khu hoặc mã mời không hợp lệ.');
+
+  const detail = await getWorldDetail(w.id, userId);
+  if (detail.mySeat) {
+    return detail; // Đã ở trong Chiến Khu này rồi -> mở luôn bản đồ!
+  }
+  if (w.status !== 'ACTIVE') {
+    return detail; // Map đã thống nhất -> cho xem sử sách bản đồ!
+  }
+  if (w.mode === 'SOLO_BOT' && detail.world.hostUserId !== userId) {
+    throw new Error('Đây là Chiến Khu Đấu Bot cá nhân của người chơi khác.');
+  }
+  if (!detail.openBotRegions.length) {
+    throw new Error('Chiến Khu này đã kín 22 vùng đất hoặc không còn vùng Bot trống để khởi binh.');
+  }
+
+  const skill = await computeUserSkillProfile(userId);
+  if (!skill) throw new Error('Không tìm thấy hồ sơ người chơi.');
+
+  const spawnCode = pickBestSpawnRegion(detail.openBotRegions, detail.seats, preferredRegion);
+  await pool.query(
+    `INSERT INTO season_world_seats
+     (world_id, region_code, user_id, display_name, skill_power, rank_tier, status, max_regions_held)
+     VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 1)`,
+    [w.id, spawnCode, userId, skill.displayName, skill.skillPower, skill.rankTier],
+  );
+
+  return getWorldDetail(w.id, userId);
+}
+
+export async function getUserSeasonTrophies(userId) {
+  const [rows] = await pool.query(
+    `SELECT * FROM season_trophies
+     WHERE user_id = ?
+     ORDER BY FIELD(title_tier, 'IMPERIAL', 'GOLD', 'SILVER', 'BRONZE', 'IRON'), awarded_at DESC
+     LIMIT 30`,
+    [userId],
+  );
+  return rows.map(serializeTrophyRow);
+}
+
+export async function listWorldsOverview(userId) {
+  const skill = await computeUserSkillProfile(userId);
+  const myTrophies = await getUserSeasonTrophies(userId);
+
+  const [rows] = await pool.query(
+    `SELECT w.*,
+            COUNT(s.user_id) AS human_count,
+            SUM(CASE WHEN s.status = 'ACTIVE' THEN 1 ELSE 0 END) AS active_human_count,
+            MAX(CASE WHEN s.user_id = ? THEN s.region_code ELSE NULL END) AS my_region_code,
+            MAX(CASE WHEN s.user_id = ? THEN s.status ELSE NULL END) AS my_seat_status
+     FROM season_worlds w
+     LEFT JOIN season_world_seats s ON s.world_id = w.id
+     WHERE w.mode IN ('PUBLIC_MATCH', 'FRIENDS_PRIVATE')
+        OR w.host_user_id = ?
+        OR EXISTS (SELECT 1 FROM season_world_seats s2 WHERE s2.world_id = w.id AND s2.user_id = ?)
+     GROUP BY w.id
+     ORDER BY (my_seat_status = 'ACTIVE') DESC, (w.status = 'ACTIVE') DESC, w.world_number DESC
+     LIMIT 36`,
+    [userId, userId, userId, userId],
+  );
+
+  const summaries = rows.map((w) => {
+    const rawSeason = parseJsonSafe(w.state_json, null);
+    const emps = rawSeason ? computeSeasonEmpires(rawSeason) : [];
+    const top = emps[0] || null;
+    const bracket = getBracketByCode(w.skill_bracket);
+    return {
+      id: w.id,
+      worldNumber: Number(w.world_number),
+      seasonNumber: Number(w.season_number || 1),
+      name: w.name,
+      mode: w.mode,
+      skillBracket: w.skill_bracket,
+      bracket,
+      status: w.status,
+      inviteCode: w.invite_code,
+      hostUserId: w.host_user_id,
+      humanCount: Number(w.human_count || 0),
+      activeHumanCount: Number(w.active_human_count || 0),
+      maxSeats: ALL_REGION_CODES.length,
+      myRegionCode: w.my_region_code || null,
+      myRegionName: w.my_region_code ? (REGION_BY_CODE[w.my_region_code]?.name || w.my_region_code) : null,
+      mySeatStatus: w.my_seat_status || null,
+      championName: w.champion_name || null,
+      championRegion: w.champion_region || null,
+      championRegionName: w.champion_region ? (REGION_BY_CODE[w.champion_region]?.name || w.champion_region) : null,
+      topEmpireName: top?.empireName || null,
+      topEmpireRegions: top ? Math.round(top.weightedRegions * 10) / 10 : 1,
+      startedAt: w.started_at,
+      unifiedAt: w.unified_at,
+      updatedAt: w.updated_at,
+    };
+  });
+
+  return {
+    mySkill: skill,
+    myActiveWorlds: summaries.filter((w) => w.mySeatStatus === 'ACTIVE' && w.status === 'ACTIVE'),
+    activeWorlds: summaries.filter((w) => w.status === 'ACTIVE'),
+    unifiedWorlds: summaries.filter((w) => w.status === 'UNIFIED'),
+    myTrophies,
+  };
+}
+
+function buildSeatTrophySpec(seat, placement, worldRow, durationHours, isChampion) {
+  const honors = [];
+  if (isChampion) {
+    honors.push('👑 Thống Nhất 22/22 Vùng');
+    if (seat.losses === 0 && seat.wins >= 3) honors.push('🔥 Bách Chiến Bất Bại');
+    if (durationHours > 0 && durationHours <= 12) honors.push('⚡ Thần Tốc Bình Định');
+  } else if (placement === 2) {
+    honors.push('🥈 Á Quân Tranh Bá');
+  } else if (placement === 3) {
+    honors.push('🥉 Đệ Tam Chư Hầu');
+  }
+  if (seat.wins >= 8) honors.push(`⚔️ ${seat.wins} Trận Toàn Thắng`);
+  if (seat.maxRegionsHeld >= 10 && !isChampion) honors.push(`🏯 Bá Chủ ${seat.maxRegionsHeld} Vùng`);
+  if (seat.troopsKilled >= 3000) honors.push(`💀 Chém ${seat.troopsKilled.toLocaleString('vi-VN')} Quân`);
+  if (worldRow.mode === 'PUBLIC_MATCH' && isChampion) honors.push('🏆 Thiên Tử Liên Server');
+  if (worldRow.mode === 'SOLO_BOT' && isChampion) honors.push('🤖 Chinh Phục 21 AI');
+
+  let titleBadge = 'Chiến Tướng Tham Chiến';
+  let titleTier = 'IRON';
+  if (isChampion) {
+    titleBadge = worldRow.mode === 'SOLO_BOT' ? 'Bá Chủ Độc Bộ Thiên Hạ' : 'Thiên Tử Thống Nhất';
+    titleTier = 'IMPERIAL';
+  } else if (placement === 2) {
+    titleBadge = 'Nhiếp Chính Vương';
+    titleTier = 'GOLD';
+  } else if (placement === 3) {
+    titleBadge = 'Trấn Quốc Đại Đô Đốc';
+    titleTier = 'SILVER';
+  } else if (seat.maxRegionsHeld >= 4 || seat.wins >= 3) {
+    titleBadge = 'Phương Bá Chư Hầu';
+    titleTier = 'BRONZE';
+  }
+
+  return { titleBadge, titleTier, honors: honors.slice(0, 4) };
+}
+
+async function grantTrophyToSeat(worldRow, seat, placement, isChampion) {
+  const startedMs = worldRow.started_at ? new Date(worldRow.started_at).getTime() : Date.now();
+  const durationHours = Math.max(0.1, Math.round(((Date.now() - startedMs) / 3600000) * 100) / 100);
+  const { titleBadge, titleTier, honors } = buildSeatTrophySpec(seat, placement, worldRow, durationHours, isChampion);
+
+  await pool.query(
+    `INSERT INTO season_trophies
+     (user_id, world_id, world_number, season_number, world_name, world_mode, placement, title_badge, title_tier, home_region, regions_peak, wins, losses, troops_killed, duration_hours, honors_json)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       placement = LEAST(placement, VALUES(placement)),
+       title_badge = IF(VALUES(placement) <= placement, VALUES(title_badge), title_badge),
+       title_tier = IF(VALUES(placement) <= placement, VALUES(title_tier), title_tier),
+       regions_peak = GREATEST(regions_peak, VALUES(regions_peak)),
+       wins = GREATEST(wins, VALUES(wins)),
+       losses = GREATEST(losses, VALUES(losses)),
+       troops_killed = GREATEST(troops_killed, VALUES(troops_killed)),
+       honors_json = VALUES(honors_json)`,
+    [
+      seat.userId,
+      worldRow.id,
+      Number(worldRow.world_number || 1),
+      Number(worldRow.season_number || 1),
+      worldRow.name,
+      worldRow.mode,
+      placement,
+      titleBadge,
+      titleTier,
+      seat.regionCode,
+      Math.max(1, Number(seat.maxRegionsHeld || 1)),
+      Number(seat.wins || 0),
+      Number(seat.losses || 0),
+      Number(seat.troopsKilled || 0),
+      durationHours,
+      JSON.stringify(honors),
+    ],
+  );
+}
+
+/**
+ * Ghi nhận kết quả một trận đánh biên giới trong Chiến Khu #N:
+ * - Cập nhật lãnh thổ 22 vùng theo đúng luật season.rules.js
+ * - Cấp Khiên Hậu Chiến 15 phút nếu người chơi phòng thủ bị mất đất lúc AI đánh hộ (Offline)
+ * - Xử lý Diệt Quốc (0 vùng -> status = ELIMINATED + khắc Chiến Tích tham chiến vào Profile)
+ * - Xử lý Thống Nhất Thiên Hạ (22/22 vùng -> UNIFIED + khắc Ngọc Tỷ Hoàng Đế & Ấn Ký Top 1–3!)
+ */
+export async function recordWorldBattle(worldId, battlePayload = {}, { isAiDefense = false } = {}) {
+  const [[w]] = await pool.query('SELECT * FROM season_worlds WHERE id = ? LIMIT 1', [worldId]);
+  if (!w) throw new Error('Không tìm thấy Chiến Khu.');
+
+  const currentSeason = parseJsonSafe(w.state_json, createFreshSeason(w.season_number || 1));
+  const { season, changedRegions, unifiedNow, empires } = applySeasonBattleResult(currentSeason, battlePayload);
+
+  const [seatRows] = await pool.query(
+    `SELECT s.*, u.username, u.display_name AS user_display_name, u.avatar_url, u.is_online
+     FROM season_world_seats s
+     LEFT JOIN users u ON u.id = s.user_id
+     WHERE s.world_id = ?`,
+    [worldId],
+  );
+  const seats = seatRows.map(serializeSeatRow);
+  const empByCode = new Map((empires || []).map((e) => [e.empireCode, e]));
+
+  const isDraw = battlePayload?.outcome === 'DRAW';
+  const winnerCode = battlePayload?.winnerEmpireCode || battlePayload?.winnerRegionCode || null;
+
+  for (const p of battlePayload?.participants || []) {
+    const empCode = p.empireCode || p.regionCode;
+    const seat = seats.find((s) => s.regionCode === empCode);
+    if (!seat) continue;
+    const kills = Math.max(0, Number(p.troopsKilled ?? p.enemyTroopsDefeated ?? 0));
+    const caps = Math.max(0, Number(p.citiesCaptured || 0));
+    const won = !isDraw && (Boolean(p.won) || (winnerCode && empCode === winnerCode));
+    const lost = !isDraw && !won;
+
+    seat.wins += won ? 1 : 0;
+    seat.losses += lost ? 1 : 0;
+    seat.draws += isDraw ? 1 : 0;
+    seat.troopsKilled += kills;
+    seat.citiesCaptured += caps;
+
+    const empInfo = empByCode.get(empCode);
+    const curHeld = Math.max(0, Math.round(empInfo?.weightedRegions || 0));
+    seat.maxRegionsHeld = Math.max(seat.maxRegionsHeld, curHeld);
+
+    // Nếu người chơi này vừa bị đánh thua lúc AI thủ thành hộ -> cấp Khiên Hậu Chiến 15 phút chống bị hội đồng lúc offline!
+    const grantShield = lost && isAiDefense && curHeld > 0;
+    await pool.query(
+      `UPDATE season_world_seats
+       SET wins = ?, losses = ?, draws = ?, troops_killed = ?, cities_captured = ?, max_regions_held = ?,
+           shield_until = CASE WHEN ? THEN DATE_ADD(NOW(3), INTERVAL ? MINUTE) ELSE shield_until END
+       WHERE world_id = ? AND region_code = ?`,
+      [
+        seat.wins,
+        seat.losses,
+        seat.draws,
+        seat.troopsKilled,
+        seat.citiesCaptured,
+        seat.maxRegionsHeld,
+        grantShield ? 1 : 0,
+        OFFLINE_SHIELD_MINUTES,
+        worldId,
+        seat.regionCode,
+      ],
+    );
+  }
+
+  // Kiểm tra các lãnh chúa vừa bị DIỆT QUỐC (0 vùng đất còn lại) -> ELIMINATED + trao chiến tích tham chiến!
+  const newlyEliminated = [];
+  for (const seat of seats) {
+    if (seat.status !== 'ACTIVE') continue;
+    const empInfo = empByCode.get(seat.regionCode);
+    const remaining = Number(empInfo?.weightedRegions || 0);
+    if (remaining <= 0.01) {
+      seat.status = 'ELIMINATED';
+      const aliveCount = seats.filter((s) => s.status === 'ACTIVE').length;
+      const placement = Math.max(2, aliveCount + 1);
+      await pool.query(
+        `UPDATE season_world_seats SET status = 'ELIMINATED', eliminated_at = NOW(3) WHERE world_id = ? AND region_code = ?`,
+        [worldId, seat.regionCode],
+      );
+      await grantTrophyToSeat(w, seat, placement, false);
+      newlyEliminated.push({ userId: seat.userId, displayName: seat.displayName, regionCode: seat.regionCode, placement });
+    } else {
+      const heldRounded = Math.max(1, Math.round(remaining));
+      if (heldRounded > seat.maxRegionsHeld) {
+        seat.maxRegionsHeld = heldRounded;
+        await pool.query(
+          'UPDATE season_world_seats SET max_regions_held = GREATEST(max_regions_held, ?) WHERE world_id = ? AND region_code = ?',
+          [heldRounded, worldId, seat.regionCode],
+        );
+      }
+    }
+  }
+
+  let championInfo = null;
+  if (unifiedNow || season.status === 'UNIFIED') {
+    const champCode = season.champion?.empireCode || empires?.[0]?.empireCode || winnerCode;
+    const champSeat = seats.find((s) => s.regionCode === champCode) || null;
+    const champName = champSeat?.displayName || REGION_BY_CODE[champCode]?.name || champCode;
+
+    if (champSeat) {
+      season.champion = {
+        ...(season.champion || {}),
+        empireCode: champCode,
+        empireName: REGION_BY_CODE[champCode]?.name || champCode,
+        lordUserId: champSeat.userId,
+        lordName: champSeat.displayName,
+      };
+    }
+
+    await pool.query(
+      `UPDATE season_worlds
+       SET status = 'UNIFIED', unified_at = NOW(3), champion_user_id = ?, champion_name = ?, champion_region = ?, state_json = ?
+       WHERE id = ?`,
+      [champSeat?.userId || null, champName, champCode || null, JSON.stringify(season), worldId],
+    );
+
+    // Xếp hạng toàn bộ người chơi trong Map #N và khắc Ngọc Tỷ / Ấn Ký vào Trang Cá Nhân!
+    const rankedSeats = [...seats].sort((a, b) => {
+      if (a.regionCode === champCode) return -1;
+      if (b.regionCode === champCode) return 1;
+      return b.maxRegionsHeld - a.maxRegionsHeld || b.wins - a.wins || b.troopsKilled - a.troopsKilled;
+    });
+
+    for (let idx = 0; idx < rankedSeats.length; idx += 1) {
+      const st = rankedSeats[idx];
+      const isChamp = st.regionCode === champCode;
+      if (isChamp) {
+        await pool.query(
+          `UPDATE season_world_seats SET status = 'CHAMPION', max_regions_held = 22 WHERE world_id = ? AND region_code = ?`,
+          [worldId, st.regionCode],
+        );
+        st.maxRegionsHeld = 22;
+      }
+      await grantTrophyToSeat(w, st, idx + 1, isChamp);
+    }
+
+    championInfo = {
+      userId: champSeat?.userId || null,
+      displayName: champName,
+      regionCode: champCode,
+      regionName: REGION_BY_CODE[champCode]?.name || champCode,
+      worldNumber: Number(w.world_number),
+      seasonNumber: Number(w.season_number || 1),
+    };
+  } else {
+    await pool.query(
+      'UPDATE season_worlds SET state_json = ? WHERE id = ?',
+      [JSON.stringify(season), worldId],
+    );
+  }
+
+  const detail = await getWorldDetail(worldId, null);
+  return {
+    ...detail,
+    changedRegions,
+    unifiedNow: Boolean(unifiedNow || season.status === 'UNIFIED'),
+    newlyEliminated,
+    championInfo,
+  };
+}
+
+export async function leaveWorldSeat(worldId, userId) {
+  const [[w]] = await pool.query('SELECT * FROM season_worlds WHERE id = ? LIMIT 1', [worldId]);
+  if (!w) throw new Error('Không tìm thấy Chiến Khu.');
+
+  const [[seatRow]] = await pool.query(
+    `SELECT s.*, u.username, u.display_name AS user_display_name, u.avatar_url, u.is_online
+     FROM season_world_seats s LEFT JOIN users u ON u.id = s.user_id
+     WHERE s.world_id = ? AND s.user_id = ? LIMIT 1`,
+    [worldId, userId],
+  );
+  if (!seatRow) return { ok: true };
+
+  if (seatRow.status === 'ACTIVE' && w.status === 'ACTIVE') {
+    await pool.query(
+      `UPDATE season_world_seats SET status = 'ELIMINATED', eliminated_at = NOW(3) WHERE world_id = ? AND user_id = ?`,
+      [worldId, userId],
+    );
+  }
+  return { ok: true };
+}
+
+/**
+ * Tìm chủ đất thực tế (nếu là người chơi thật) đang nắm giữ `targetRegionCode` trong `worldId`.
+ */
+export async function resolveRegionDefender(worldId, targetRegionCode) {
+  const detail = await getWorldDetail(worldId, null);
+  if (!detail) return null;
+  const defEmpireCode = resolveControllingEmpire(detail.season, targetRegionCode);
+  const defSeat = detail.seats.find((s) => s.regionCode === defEmpireCode && s.status === 'ACTIVE') || null;
+  return {
+    world: detail.world,
+    season: detail.season,
+    targetRegionCode,
+    defenderEmpireCode: defEmpireCode,
+    defenderSeat: defSeat,
+  };
+}

@@ -8,6 +8,7 @@ import {
   getGradeMeta,
   getRankTier,
 } from '../../../src/data/rank.data.js';
+import { getUserSeasonTrophies } from '../services/seasonWorld.service.js';
 
 const router = Router();
 
@@ -126,9 +127,12 @@ router.get('/me', requireAuth, async (req, res) => {
       [rank.rankTierIndex, rank.rankTierIndex, rank.rankStars, rank.rankTierIndex, rank.rankStars, rank.rankPoints],
     );
 
+    const seasonTrophies = await getUserSeasonTrophies(req.user.id).catch(() => []);
+
     return res.json({
       rank,
       ladderPosition: Number(posRows[0]?.ladder_rank || 1),
+      seasonTrophies,
       stats: (() => {
         const totalMatches = Number(g.total_matches || 0);
         const totalWins = Number(g.total_wins || 0);

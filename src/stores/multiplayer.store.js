@@ -11,6 +11,8 @@ const startListeners = new Set();
 const matchFoundListeners = new Set();
 const friendListeners = new Set();
 const connectListeners = new Set();
+const worldChallengeListeners = new Set();
+const worldInviteAcceptedListeners = new Set();
 
 function getSocketUrl() {
   const explicit = String(import.meta.env.VITE_SOCKET_URL || '').trim().replace(/\/+$/, '');
@@ -37,6 +39,13 @@ const state = reactive({
   roomMessages: [],
   season: null,
   empires: [],
+  activeWorld: null,
+  worldSeats: [],
+  myWorldSeat: null,
+  worldOverview: null,
+  incomingWorldChallenge: null,
+  outgoingWorldChallenge: null,
+  worldNotice: '',
   mmQueue: null,
   lastMatched: null,
   incomingInvites: [],
@@ -71,6 +80,9 @@ const state = reactive({
       socket.emit('rooms:list');
       if (state.currentRoom?.id) {
         socket.emit('room:subscribe', { roomId: state.currentRoom.id });
+      }
+      if (state.activeWorld?.id) {
+        socket.emit('world:subscribe', { worldId: state.activeWorld.id });
       }
       for (const fn of connectListeners) {
         try { fn(); } catch { /* ignore */ }
@@ -131,8 +143,74 @@ const state = reactive({
     });
 
     socket.on('season:updated', ({ season, empires } = {}) => {
+      // Nếu đang xem 1 Chiến Khu #N riêng biệt -> không bị sự kiện season toàn cục ghi đè
+      if (state.activeWorld?.id) return;
       if (season) state.season = season;
       if (Array.isArray(empires)) state.empires = empires;
+    });
+
+    socket.on('world:updated', ({ worldId, world, season, empires, seats } = {}) => {
+      if (!worldId || state.activeWorld?.id !== worldId) return;
+      if (world) state.activeWorld = world;
+      if (season) state.season = season;
+      if (Array.isArray(empires)) state.empires = empires;
+      if (Array.isArray(seats)) {
+        state.worldSeats = seats;
+        const myUid = state.myWorldSeat?.userId;
+        if (myUid) {
+          state.myWorldSeat = seats.find((s) => s.userId === myUid) || state.myWorldSeat;
+        }
+      }
+    });
+
+    socket.on('world:unified', ({ worldId, champion } = {}) => {
+      if (worldId && state.activeWorld?.id === worldId && champion) {
+        state.worldNotice = `👑 ${champion.displayName} đã Thống Nhất Thiên Hạ 22/22 tại Chiến Khu #${String(champion.worldNumber || 1).padStart(2, '0')}!`;
+      }
+    });
+
+    socket.on('world:eliminated', ({ worldNumber, placement } = {}) => {
+      state.worldNotice = `⚔️ Lãnh thổ tại Chiến Khu #${String(worldNumber || 1).padStart(2, '0')} đã thất thủ (Hạng #${placement || '?'}). Chiến tích đã được lưu vào Trang Cá Nhân!`;
+    });
+
+    socket.on('world:challenge:incoming', (payload) => {
+      if (!payload?.challengeId) return;
+      state.incomingWorldChallenge = payload;
+    });
+
+    socket.on('world:challenge:waiting', (payload) => {
+      if (!payload?.challengeId) return;
+      state.outgoingWorldChallenge = payload;
+    });
+
+    socket.on('world:challenge:expired', ({ challengeId } = {}) => {
+      if (state.incomingWorldChallenge?.challengeId === challengeId) state.incomingWorldChallenge = null;
+      if (state.outgoingWorldChallenge?.challengeId === challengeId) state.outgoingWorldChallenge = null;
+    });
+
+    socket.on('world:challenge:error', ({ message } = {}) => {
+      state.outgoingWorldChallenge = null;
+      state.worldNotice = message || 'Không thể gửi chiến thư.';
+      for (const fn of worldChallengeListeners) {
+        try { fn('error', { message }); } catch { /* ignore */ }
+      }
+    });
+
+    socket.on('world:challenge:resolved', (payload) => {
+      state.outgoingWorldChallenge = null;
+      for (const fn of worldChallengeListeners) {
+        try { fn('resolved', payload); } catch { /* ignore */ }
+      }
+    });
+
+    socket.on('world:challenge:pvp_start', (payload) => {
+      state.incomingWorldChallenge = null;
+      state.outgoingWorldChallenge = null;
+      if (payload?.room) state.currentRoom = payload.room;
+      if (payload?.matched) state.lastMatched = payload.matched;
+      for (const fn of worldChallengeListeners) {
+        try { fn('pvp_start', payload); } catch { /* ignore */ }
+      }
     });
 
     socket.on('mp:packet', (packet) => {
@@ -187,6 +265,12 @@ const state = reactive({
     });
 
     socket.on('invite:accepted', (payload = {}) => {
+      if (payload.kind === 'world' && payload.worldDetail?.world) {
+        state.applyWorldDetail(payload.worldDetail);
+        for (const fn of worldInviteAcceptedListeners) {
+          try { fn(payload); } catch { /* ignore */ }
+        }
+      }
       if (payload.room) state.currentRoom = payload.room;
       const who = payload.acceptedBy?.displayName || t('mp.playerFallback');
       state.inviteNotice = t('mp.inviteAccepted', { name: who });
@@ -429,6 +513,107 @@ const state = reactive({
     state.season = data.season;
     state.empires = data.empires || [];
     return data;
+  },
+
+  // ========================================================================
+  // CHIẾN KHU MÙA GIẢI (22 VÙNG · CHIA MAP #01, #02... · CHIẾN THƯ PvP 25s)
+  // ========================================================================
+  applyWorldDetail(detail) {
+    if (!detail?.world) return detail;
+    const prevId = state.activeWorld?.id;
+    if (prevId && prevId !== detail.world.id && socket?.connected) {
+      socket.emit('world:unsubscribe', { worldId: prevId });
+    }
+    state.activeWorld = detail.world;
+    if (detail.season) state.season = detail.season;
+    if (Array.isArray(detail.empires)) state.empires = detail.empires;
+    state.worldSeats = Array.isArray(detail.seats) ? detail.seats : [];
+    state.myWorldSeat = detail.mySeat || null;
+    if (socket?.connected) {
+      socket.emit('world:subscribe', { worldId: detail.world.id });
+    }
+    return detail;
+  },
+
+  async fetchWorldsOverview() {
+    const { data } = await api.get('/worlds/overview');
+    state.worldOverview = data;
+    return data;
+  },
+
+  async loadWorld(worldId) {
+    const { data } = await api.get(`/worlds/${worldId}`);
+    return state.applyWorldDetail(data);
+  },
+
+  async autoJoinWorld(preferredRegion = null) {
+    const { data } = await api.post('/worlds/auto-join', { preferredRegion });
+    return state.applyWorldDetail(data);
+  },
+
+  async createWorld({ mode = 'FRIENDS_PRIVATE', name = '', preferredRegion = null } = {}) {
+    const { data } = await api.post('/worlds/create', { mode, name, preferredRegion });
+    return state.applyWorldDetail(data);
+  },
+
+  async joinWorld(worldIdOrCode, preferredRegion = null) {
+    const { data } = await api.post(`/worlds/${encodeURIComponent(String(worldIdOrCode).trim())}/join`, { preferredRegion });
+    return state.applyWorldDetail(data);
+  },
+
+  async leaveWorld(worldId = state.activeWorld?.id) {
+    if (!worldId) return;
+    await api.post(`/worlds/${worldId}/leave`);
+    if (socket?.connected) socket.emit('world:unsubscribe', { worldId });
+    if (state.activeWorld?.id === worldId) {
+      state.activeWorld = null;
+      state.worldSeats = [];
+      state.myWorldSeat = null;
+    }
+  },
+
+  async reportWorldBattle(worldId, payload = {}) {
+    const { data } = await api.post(`/worlds/${worldId}/battle`, payload);
+    if (data?.world && state.activeWorld?.id === data.world.id) {
+      state.activeWorld = data.world;
+      if (data.season) state.season = data.season;
+      if (Array.isArray(data.empires)) state.empires = data.empires;
+      if (Array.isArray(data.seats)) state.worldSeats = data.seats;
+    }
+    return data;
+  },
+
+  inviteFriendToWorld(targetUserId, worldId = state.activeWorld?.id) {
+    if (!targetUserId || !worldId) return;
+    if (!socket) state.connect();
+    socket?.emit('world:invite', { targetUserId, worldId });
+  },
+
+  sendWorldChallenge({ worldId, attackerRegionCode, targetRegionCode, theaterMode = 'LAND' }) {
+    if (!socket) state.connect();
+    socket?.emit('world:challenge', { worldId, attackerRegionCode, targetRegionCode, theaterMode });
+  },
+
+  respondWorldChallenge(challengeId, accept = false) {
+    if (!challengeId) return;
+    state.incomingWorldChallenge = null;
+    socket?.emit('world:challenge:respond', { challengeId, accept: Boolean(accept) });
+  },
+
+  cancelWorldChallenge(challengeId = state.outgoingWorldChallenge?.challengeId) {
+    if (!challengeId) return;
+    state.outgoingWorldChallenge = null;
+    socket?.emit('world:challenge:cancel', { challengeId });
+  },
+
+  onWorldChallenge(fn) {
+    worldChallengeListeners.add(fn);
+    return () => worldChallengeListeners.delete(fn);
+  },
+
+  onWorldInviteAccepted(fn) {
+    worldInviteAcceptedListeners.add(fn);
+    return () => worldInviteAcceptedListeners.delete(fn);
   },
 });
 

@@ -259,6 +259,87 @@ export async function initDatabase() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
 
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`season_worlds\` (
+        \`id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`world_number\` int unsigned NOT NULL,
+        \`season_number\` int unsigned NOT NULL DEFAULT '1',
+        \`name\` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`mode\` enum('PUBLIC_MATCH','FRIENDS_PRIVATE','SOLO_BOT') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PUBLIC_MATCH',
+        \`skill_bracket\` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'CHU_HAU',
+        \`min_power\` int NOT NULL DEFAULT '0',
+        \`max_power\` int NOT NULL DEFAULT '99999',
+        \`status\` enum('ACTIVE','UNIFIED','ARCHIVED') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',
+        \`host_user_id\` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`invite_code\` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`champion_user_id\` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`champion_name\` varchar(120) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`champion_region\` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`state_json\` longtext COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`started_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`unified_at\` datetime(3) DEFAULT NULL,
+        \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        UNIQUE KEY \`season_worlds_number_key\` (\`world_number\`),
+        UNIQUE KEY \`season_worlds_invite_key\` (\`invite_code\`),
+        KEY \`season_worlds_match_idx\` (\`mode\`,\`status\`,\`skill_bracket\`,\`world_number\`),
+        KEY \`season_worlds_host_idx\` (\`host_user_id\`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`season_world_seats\` (
+        \`world_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`region_code\` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`user_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`display_name\` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`skill_power\` int NOT NULL DEFAULT '100',
+        \`rank_tier\` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'SAT',
+        \`status\` enum('ACTIVE','ELIMINATED','CHAMPION') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',
+        \`wins\` int unsigned NOT NULL DEFAULT '0',
+        \`losses\` int unsigned NOT NULL DEFAULT '0',
+        \`draws\` int unsigned NOT NULL DEFAULT '0',
+        \`troops_killed\` int unsigned NOT NULL DEFAULT '0',
+        \`cities_captured\` int unsigned NOT NULL DEFAULT '0',
+        \`max_regions_held\` tinyint unsigned NOT NULL DEFAULT '1',
+        \`shield_until\` datetime(3) DEFAULT NULL,
+        \`joined_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`eliminated_at\` datetime(3) DEFAULT NULL,
+        PRIMARY KEY (\`world_id\`,\`region_code\`),
+        UNIQUE KEY \`season_world_seats_world_user_key\` (\`world_id\`,\`user_id\`),
+        KEY \`season_world_seats_user_status_idx\` (\`user_id\`,\`status\`),
+        CONSTRAINT \`season_world_seats_world_fkey\` FOREIGN KEY (\`world_id\`) REFERENCES \`season_worlds\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE,
+        CONSTRAINT \`season_world_seats_user_fkey\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`season_trophies\` (
+        \`id\` bigint unsigned NOT NULL AUTO_INCREMENT,
+        \`user_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`world_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`world_number\` int unsigned NOT NULL DEFAULT '1',
+        \`season_number\` int unsigned NOT NULL DEFAULT '1',
+        \`world_name\` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`world_mode\` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PUBLIC_MATCH',
+        \`placement\` tinyint unsigned NOT NULL DEFAULT '1',
+        \`title_badge\` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`title_tier\` enum('IMPERIAL','GOLD','SILVER','BRONZE','IRON') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'BRONZE',
+        \`home_region\` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`regions_peak\` tinyint unsigned NOT NULL DEFAULT '1',
+        \`wins\` int unsigned NOT NULL DEFAULT '0',
+        \`losses\` int unsigned NOT NULL DEFAULT '0',
+        \`troops_killed\` int unsigned NOT NULL DEFAULT '0',
+        \`duration_hours\` decimal(8,2) NOT NULL DEFAULT '0.00',
+        \`honors_json\` json DEFAULT NULL,
+        \`awarded_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        UNIQUE KEY \`season_trophies_world_user_key\` (\`world_id\`,\`user_id\`),
+        KEY \`season_trophies_user_idx\` (\`user_id\`,\`awarded_at\`),
+        CONSTRAINT \`season_trophies_user_fkey\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
     // Tự nâng cấp cột cho DB cũ đã tạo trước đó (idempotent)
     await ensureColumn(conn, 'users', 'email', 'varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL');
     await conn.query('ALTER TABLE `users` ADD UNIQUE KEY `users_email_key` (`email`)').catch(() => {});

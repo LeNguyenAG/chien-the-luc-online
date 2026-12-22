@@ -27,12 +27,15 @@ import {
   saveActiveMatchSnapshot,
 } from '../services/matchmaking.service.js';
 import { getRankTier } from '../../../src/data/rank.data.js';
+import { getWorldDetail, joinSpecificWorld, resolveRegionDefender } from '../services/seasonWorld.service.js';
 
 const roomSnapshots = new Map();
 const disconnectGraceTimers = new Map(); // userId -> timeout handle
 const DISCONNECT_FORFEIT_MS = 90000; // 90s chờ kết nối lại trước khi xử thua bỏ trận Online/Rank
 const pendingInvites = new Map(); // inviteId -> invite object (tự hết hạn sau 60s)
 const INVITE_TTL_MS = 60000;
+const pendingWorldChallenges = new Map(); // challengeId -> { ... , timer }
+const WORLD_CHALLENGE_TIMEOUT_MS = 25000; // 25 giây chờ chủ đất Online ứng chiến PvP trực tiếp!
 
 function cleanupExpiredInvites() {
   const now = Date.now();
@@ -360,6 +363,35 @@ export function setupSocket(io) {
         }
         pendingInvites.delete(inviteId);
 
+        if (inv.kind === 'world' && inv.worldId) {
+          const detail = await joinSpecificWorld(socket.user.id, inv.worldId);
+          socket.join(`world:${inv.worldId}`);
+          if (detail?.world) {
+            io.to(`world:${inv.worldId}`).emit('world:updated', {
+              worldId: detail.world.id,
+              world: detail.world,
+              season: detail.season,
+              empires: detail.empires,
+              seats: detail.seats,
+            });
+          }
+          const worldPayload = {
+            inviteId,
+            kind: 'world',
+            worldId: inv.worldId,
+            worldDetail: detail,
+            acceptedBy: {
+              userId: socket.user.id,
+              username: socket.user.username,
+              displayName: socket.user.displayName,
+              isBot: false,
+            },
+          };
+          socket.emit('invite:accepted', worldPayload);
+          io.to(`user:${inv.fromUser.userId}`).emit('invite:accepted', worldPayload);
+          return;
+        }
+
         let updatedRoom = null;
         if (inv.roomId) {
           const raw = await getRoomRawById(inv.roomId);
@@ -648,6 +680,309 @@ export function setupSocket(io) {
         type,
         payload: { ...payload, senderUserId: socket.user.id },
       });
+    });
+
+    // ========================================================================
+    // 5. CHIẾN KHU MÙA GIẢI (22 VÙNG ĐẤT): ĐỒNG BỘ REALTIME, MỜI BẠN & CHIẾN THƯ PvP 25s
+    // ========================================================================
+    socket.on('world:subscribe', ({ worldId } = {}) => {
+      if (!worldId) return;
+      socket.join(`world:${worldId}`);
+    });
+
+    socket.on('world:unsubscribe', ({ worldId } = {}) => {
+      if (!worldId) return;
+      socket.leave(`world:${worldId}`);
+    });
+
+    socket.on('world:invite', async ({ targetUserId, worldId } = {}) => {
+      try {
+        const tid = String(targetUserId || '').trim();
+        if (!tid || !worldId || tid === socket.user.id) return;
+        const detail = await getWorldDetail(worldId, socket.user.id);
+        if (!detail?.world) {
+          socket.emit('invite:error', { message: 'Chiến Khu không còn tồn tại.' });
+          return;
+        }
+        const [targets] = await pool.query(
+          'SELECT id, display_name, is_active FROM users WHERE id = ? LIMIT 1',
+          [tid],
+        );
+        const target = targets[0];
+        if (!target || !target.is_active) {
+          socket.emit('invite:error', { message: 'Không tìm thấy người bạn này.' });
+          return;
+        }
+        const targetSockets = io.sockets.adapter.rooms.get(`user:${target.id}`);
+        if (!targetSockets || targetSockets.size === 0) {
+          socket.emit('invite:error', { message: `${target.display_name} hiện đang ngoại tuyến. Hãy gửi mã mời ${detail.world.inviteCode}!` });
+          return;
+        }
+        const myRankRow = await getUserRankSnapshot(socket.user.id);
+        const myTier = getRankTier(myRankRow?.rank_tier || 'SAT');
+        const inviteId = crypto.randomUUID();
+        const invitePayload = {
+          inviteId,
+          kind: 'world',
+          worldId: detail.world.id,
+          worldNumber: detail.world.worldNumber,
+          worldName: detail.world.name,
+          inviteCode: detail.world.inviteCode,
+          roomName: detail.world.name,
+          roomCode: detail.world.inviteCode,
+          fromUser: {
+            userId: socket.user.id,
+            username: socket.user.username,
+            displayName: socket.user.displayName,
+            rankTier: myTier.code,
+            rankName: myTier.name,
+            rankIcon: myTier.icon,
+          },
+          targetUserId: target.id,
+          createdAt: Date.now(),
+        };
+        pendingInvites.set(inviteId, invitePayload);
+        io.to(`user:${target.id}`).emit('friend:invite', invitePayload);
+        socket.emit('invite:sent', { inviteId, targetDisplayName: target.display_name });
+      } catch (err) {
+        console.error('[SOCKET world:invite]', err);
+        socket.emit('invite:error', { message: 'Không thể gửi lời mời vào Chiến Khu.' });
+      }
+    });
+
+    socket.on('world:challenge', async ({ worldId, attackerRegionCode, targetRegionCode, theaterMode = 'LAND' } = {}) => {
+      try {
+        if (!worldId || !attackerRegionCode || !targetRegionCode) return;
+        const info = await resolveRegionDefender(worldId, targetRegionCode);
+        if (!info?.world) {
+          socket.emit('world:challenge:error', { message: 'Chiến Khu không tồn tại.' });
+          return;
+        }
+        if (info.world.status !== 'ACTIVE') {
+          socket.emit('world:challenge:error', { message: 'Chiến Khu này đã kết thúc Mùa Giải!' });
+          return;
+        }
+
+        const defSeat = info.defenderSeat;
+        // 1. Nếu vùng đích thuộc về Bot hoặc chính mình -> đánh AI ngay lập tức!
+        if (!defSeat || defSeat.userId === socket.user.id) {
+          socket.emit('world:challenge:resolved', {
+            mode: 'AI_DEFENSE',
+            reason: 'BOT_TERRITORY',
+            worldId,
+            attackerRegionCode,
+            targetRegionCode,
+            defenderEmpireCode: info.defenderEmpireCode,
+            defenderSeat: null,
+            theaterMode,
+          });
+          return;
+        }
+
+        // 2. Kiểm tra Khiên Hậu Chiến 15 phút bảo hộ chống đánh dồn khi offline
+        if (defSeat.shieldRemainingSec > 0) {
+          const mins = Math.max(1, Math.ceil(defSeat.shieldRemainingSec / 60));
+          socket.emit('world:challenge:error', {
+            message: `🛡️ ${defSeat.displayName} đang có Khiên Hậu Chiến bảo hộ (còn ~${mins} phút). Hãy đánh vùng khác trước!`,
+          });
+          return;
+        }
+
+        // 3. Kiểm tra chủ đất có đang Online hay không (A1!)
+        const defSockets = io.sockets.adapter.rooms.get(`user:${defSeat.userId}`);
+        if (!defSockets || defSockets.size === 0) {
+          socket.emit('world:challenge:resolved', {
+            mode: 'AI_DEFENSE',
+            reason: 'DEFENDER_OFFLINE',
+            worldId,
+            attackerRegionCode,
+            targetRegionCode,
+            defenderEmpireCode: info.defenderEmpireCode,
+            defenderSeat: defSeat,
+            theaterMode,
+          });
+          return;
+        }
+
+        // 4. Chủ đất đang Online -> Gửi CHIẾN THƯ PvP 25 GIÂY!
+        const myRankRow = await getUserRankSnapshot(socket.user.id);
+        const myTier = getRankTier(myRankRow?.rank_tier || 'SAT');
+        const challengeId = crypto.randomUUID();
+        const expiresAt = Date.now() + WORLD_CHALLENGE_TIMEOUT_MS;
+
+        const timer = setTimeout(() => {
+          const ch = pendingWorldChallenges.get(challengeId);
+          if (!ch) return;
+          pendingWorldChallenges.delete(challengeId);
+          io.to(`user:${ch.attackerUserId}`).emit('world:challenge:resolved', {
+            challengeId,
+            mode: 'AI_DEFENSE',
+            reason: 'TIMEOUT',
+            worldId: ch.worldId,
+            attackerRegionCode: ch.attackerRegionCode,
+            targetRegionCode: ch.targetRegionCode,
+            defenderEmpireCode: ch.defenderEmpireCode,
+            defenderSeat: ch.defenderSeat,
+            theaterMode: ch.theaterMode,
+          });
+          io.to(`user:${ch.defenderUserId}`).emit('world:challenge:expired', { challengeId });
+        }, WORLD_CHALLENGE_TIMEOUT_MS);
+
+        const challenge = {
+          challengeId,
+          worldId,
+          worldNumber: info.world.worldNumber,
+          worldName: info.world.name,
+          attackerUserId: socket.user.id,
+          attackerName: socket.user.displayName,
+          attackerRankIcon: myTier.icon,
+          attackerRegionCode,
+          defenderUserId: defSeat.userId,
+          defenderName: defSeat.displayName,
+          defenderEmpireCode: info.defenderEmpireCode,
+          defenderSeat: defSeat,
+          targetRegionCode,
+          theaterMode,
+          expiresAt,
+          timer,
+        };
+        pendingWorldChallenges.set(challengeId, challenge);
+
+        socket.emit('world:challenge:waiting', {
+          challengeId,
+          worldId,
+          worldNumber: info.world.worldNumber,
+          worldName: info.world.name,
+          defenderName: defSeat.displayName,
+          defenderRankIcon: defSeat.rankIcon,
+          attackerRegionCode,
+          targetRegionCode,
+          expiresInSec: Math.round(WORLD_CHALLENGE_TIMEOUT_MS / 1000),
+          expiresAt,
+        });
+
+        io.to(`user:${defSeat.userId}`).emit('world:challenge:incoming', {
+          challengeId,
+          worldId,
+          worldNumber: info.world.worldNumber,
+          worldName: info.world.name,
+          attackerUserId: socket.user.id,
+          attackerName: socket.user.displayName,
+          attackerRankIcon: myTier.icon,
+          attackerRegionCode,
+          targetRegionCode,
+          defenderEmpireCode: info.defenderEmpireCode,
+          theaterMode,
+          expiresInSec: Math.round(WORLD_CHALLENGE_TIMEOUT_MS / 1000),
+          expiresAt,
+        });
+      } catch (err) {
+        console.error('[SOCKET world:challenge]', err);
+        socket.emit('world:challenge:error', { message: 'Không thể gửi chiến thư vào lúc này.' });
+      }
+    });
+
+    socket.on('world:challenge:cancel', ({ challengeId } = {}) => {
+      const ch = pendingWorldChallenges.get(challengeId);
+      if (!ch || ch.attackerUserId !== socket.user.id) return;
+      clearTimeout(ch.timer);
+      pendingWorldChallenges.delete(challengeId);
+      io.to(`user:${ch.defenderUserId}`).emit('world:challenge:expired', { challengeId, cancelled: true });
+      socket.emit('world:challenge:expired', { challengeId, cancelled: true });
+    });
+
+    socket.on('world:challenge:respond', async ({ challengeId, accept = false } = {}) => {
+      try {
+        const ch = pendingWorldChallenges.get(challengeId);
+        if (!ch || ch.defenderUserId !== socket.user.id) return;
+        clearTimeout(ch.timer);
+        pendingWorldChallenges.delete(challengeId);
+
+        if (!accept) {
+          io.to(`user:${ch.attackerUserId}`).emit('world:challenge:resolved', {
+            challengeId,
+            mode: 'AI_DEFENSE',
+            reason: 'DECLINED',
+            worldId: ch.worldId,
+            attackerRegionCode: ch.attackerRegionCode,
+            targetRegionCode: ch.targetRegionCode,
+            defenderEmpireCode: ch.defenderEmpireCode,
+            defenderSeat: ch.defenderSeat,
+            theaterMode: ch.theaterMode,
+          });
+          return;
+        }
+
+        // Chủ đất CHẤP NHẬN ỨNG CHIẾN -> Tạo phòng PvP trực tiếp ngay lập tức cho 2 người!
+        const roomId = crypto.randomUUID();
+        const code = `WD${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+        const roomName = `⚔️ Map #${String(ch.worldNumber).padStart(2, '0')} · ${ch.attackerName} vs ${ch.defenderName}`.slice(0, 120);
+
+        await pool.query(
+          `INSERT INTO rooms (id, code, name, host_user_id, is_private, password_hash, max_players, status)
+           VALUES (?, ?, ?, ?, 1, NULL, 2, 'PLAYING')`,
+          [roomId, code, roomName, ch.attackerUserId],
+        );
+        await pool.query(
+          `INSERT INTO room_players (room_id, user_id, slot_index, region_code, team_id, is_ready)
+           VALUES (?, ?, 0, ?, 'TEAM_1', 1), (?, ?, 1, ?, 'TEAM_2', 1)`,
+          [roomId, ch.attackerUserId, ch.attackerRegionCode, roomId, ch.defenderUserId, ch.targetRegionCode],
+        );
+
+        const room = await getRoomById(roomId);
+        if (!room) throw new Error('Không thể khởi tạo phòng PvP Chiến Khu.');
+        room.factionCount = 2;
+        room.factionRegions = [ch.attackerRegionCode, ch.targetRegionCode];
+        room.slotTeams = ['TEAM_1', 'TEAM_2'];
+        room.worldMeta = {
+          worldId: ch.worldId,
+          worldNumber: ch.worldNumber,
+          worldName: ch.worldName,
+          attackerRegionCode: ch.attackerRegionCode,
+          targetRegionCode: ch.targetRegionCode,
+          defenderEmpireCode: ch.defenderEmpireCode,
+          theaterMode: ch.theaterMode,
+        };
+
+        // Gắn tất cả socket của 2 người chơi vào room:${roomId}
+        const attSockets = io.sockets.adapter.rooms.get(`user:${ch.attackerUserId}`);
+        if (attSockets) {
+          for (const sid of attSockets) io.sockets.sockets.get(sid)?.join(`room:${roomId}`);
+        }
+        const defSockets = io.sockets.adapter.rooms.get(`user:${ch.defenderUserId}`);
+        if (defSockets) {
+          for (const sid of defSockets) io.sockets.sockets.get(sid)?.join(`room:${roomId}`);
+        }
+
+        const baseMatched = {
+          roomId,
+          roomCode: code,
+          roomName,
+          matchKey: `world-${ch.worldId}-${roomId}`,
+          mode: 'world_pvp',
+          targetPlayers: 2,
+          humanCount: 2,
+          factionRegions: [ch.attackerRegionCode, ch.targetRegionCode],
+          slotTeams: ['TEAM_1', 'TEAM_2'],
+          worldMeta: room.worldMeta,
+        };
+
+        io.to(`user:${ch.attackerUserId}`).emit('world:challenge:pvp_start', {
+          challengeId,
+          room,
+          worldMeta: room.worldMeta,
+          matched: { ...baseMatched, myFactionId: 'F1', isHost: true },
+        });
+        io.to(`user:${ch.defenderUserId}`).emit('world:challenge:pvp_start', {
+          challengeId,
+          room,
+          worldMeta: room.worldMeta,
+          matched: { ...baseMatched, myFactionId: 'F2', isHost: false },
+        });
+      } catch (err) {
+        console.error('[SOCKET world:challenge:respond]', err);
+        io.to(`user:${socket.user.id}`).emit('world:challenge:error', { message: 'Không thể khởi động trận PvP trực tiếp.' });
+      }
     });
   });
 }

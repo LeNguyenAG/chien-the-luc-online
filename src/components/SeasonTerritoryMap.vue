@@ -357,7 +357,12 @@ async function handleDeleteHof(idx) {
       <div class="season-title-wrap">
         <span class="season-pill" :class="{ unified: season?.status === 'UNIFIED' }">
           <Trophy :size="13" />
-          {{ season?.status === 'UNIFIED' ? t('stm.unified', { n: season?.seasonNumber || 1 }) : t('stm.activeTitle', { n: season?.seasonNumber || 1 }) }}
+          <template v-if="season?.worldNumber">
+            {{ season?.status === 'UNIFIED' ? `👑 Đã Thống Nhất · Map #${String(season.worldNumber).padStart(2, '0')} · Mùa ${season.seasonNumber || 1}` : `🗺️ Map #${String(season.worldNumber).padStart(2, '0')} · Mùa ${season.seasonNumber || 1}` }}
+          </template>
+          <template v-else>
+            {{ season?.status === 'UNIFIED' ? t('stm.unified', { n: season?.seasonNumber || 1 }) : t('stm.activeTitle', { n: season?.seasonNumber || 1 }) }}
+          </template>
         </span>
         <div class="season-stats">
           <span v-if="topEmpire">
@@ -642,7 +647,15 @@ async function handleDeleteHof(idx) {
             <span class="rank-no">{{ idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}` }}</span>
             <i class="emp-swatch" :style="{ background: emp.color }" />
             <div class="emp-info">
-              <b>{{ localizeEmpireLabel(emp.displayTitle, emp.empireCode) }}</b>
+              <b class="emp-title-line">
+                {{ localizeEmpireLabel(emp.displayTitle, emp.empireCode) }}
+                <span v-if="emp.lordName" class="lord-pill" :class="{ online: emp.lordIsOnline, fallen: emp.lordStatus === 'ELIMINATED' }">
+                  <i class="lord-dot" :class="{ on: emp.lordIsOnline }" />
+                  {{ emp.lordRankIcon || '⚔️' }} {{ emp.lordName }}
+                  <em v-if="emp.shieldRemainingSec > 0">🛡️</em>
+                </span>
+                <span v-else-if="season?.worldNumber" class="lord-pill bot">🤖 Bot</span>
+              </b>
               <small>
                 {{ emp.weightedRegions }}/22 {{ t('stm.regionsUnit') }} ({{ emp.sharePct }}%)
                 <template v-if="emp.battles > 0"> · {{ emp.wins }}{{ t('stm.wShort') }}-{{ emp.draws }}{{ t('stm.dShort') }}-{{ emp.losses }}{{ t('stm.lShort') }} ({{ emp.winRate }}%)</template>
@@ -819,6 +832,13 @@ async function handleDeleteHof(idx) {
 .rank-no{color:#e6bc5a;font-weight:800;min-width:22px}
 .emp-swatch{width:10px;height:10px;border-radius:3px;flex-shrink:0}
 .emp-info b,.battle-row b,.hof-row b{display:block;color:#f3e2bb;font-family:Inter,'Segoe UI',Roboto,system-ui,sans-serif;letter-spacing:0}
+.emp-title-line{display:flex !important;flex-wrap:wrap;align-items:center;gap:5px}
+.lord-pill{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:99px;font-size:.65rem;font-weight:700;background:rgba(56,189,248,.14);border:1px solid rgba(56,189,248,.4);color:#bae6fd}
+.lord-pill.online{background:rgba(34,197,94,.16);border-color:rgba(74,222,128,.55);color:#bbf7d0}
+.lord-pill.fallen{opacity:.55;text-decoration:line-through}
+.lord-pill.bot{background:rgba(148,163,184,.12);border-color:rgba(148,163,184,.3);color:#cbd5e1}
+.lord-dot{width:6px;height:6px;border-radius:50%;background:#64748b;display:inline-block}
+.lord-dot.on{background:#4ade80;box-shadow:0 0 6px #4ade80}
 .emp-info small,.battle-row small,.hof-row small{color:#a89a81;font-size:.7rem;font-family:Inter,'Segoe UI',Roboto,system-ui,sans-serif;letter-spacing:0;font-variant-numeric:tabular-nums}
 .battle-row{flex-direction:column;align-items:flex-start;gap:2px}
 .empty-note{margin:0;color:#9f927a;font-size:.76rem;line-height:1.45}

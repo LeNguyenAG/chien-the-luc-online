@@ -98,12 +98,177 @@ const showGuide = ref(false);
 const showControlSetup = ref(false);
 const bootstrap = ref(null);
 
-// Chơi Đấu Tự Do cùng bạn bè (mời bạn trực tiếp ngay tại sảnh Đấu Tự Do, giữ nguyên vùng khởi đầu tự chọn & logic đất chiếm được)
+// Chơi Đấu Tự Do cùng bạn bè & Hệ thống Chiến Khu Mùa Giải 22 Vùng (Map #01, #02...)
 const showFriendCoop = ref(false);
 const freeFriends = ref([]);
 const loadingFriends = ref(false);
 const creatingFriendRoom = ref(false);
 let unsubRoomStart = null;
+let unsubWorldChallenge = null;
+
+const worldBusy = ref(false);
+const worldJoinCode = ref('');
+const showWorldInvitePanel = ref(false);
+const activeWorldBattleMeta = ref(null); // { worldId, isAiDefense, defenderSeat }
+const outgoingChallengeSecLeft = ref(0);
+let outgoingChallengeTimer = null;
+
+const activeWorld = computed(() => mp.activeWorld);
+const worldOverview = computed(() => mp.worldOverview);
+const myWorldSeat = computed(() => mp.myWorldSeat);
+const myWorldEmpire = computed(() => {
+  const code = myWorldSeat.value?.regionCode;
+  if (!code) return null;
+  return (mp.empires || []).find((e) => e.empireCode === code) || null;
+});
+const canBattleInActiveWorld = computed(() => (
+  Boolean(activeWorld.value && activeWorld.value.status === 'ACTIVE' && myWorldSeat.value?.status === 'ACTIVE')
+));
+
+watch(() => mp.outgoingWorldChallenge, (ch) => {
+  if (outgoingChallengeTimer) { clearInterval(outgoingChallengeTimer); outgoingChallengeTimer = null; }
+  if (ch?.expiresAt) {
+    const tick = () => {
+      outgoingChallengeSecLeft.value = Math.max(0, Math.ceil((ch.expiresAt - Date.now()) / 1000));
+    };
+    tick();
+    outgoingChallengeTimer = setInterval(tick, 300);
+  } else {
+    outgoingChallengeSecLeft.value = 0;
+  }
+});
+
+watch(() => mp.worldNotice, (msg) => {
+  if (msg) {
+    notice.value = msg;
+    mp.worldNotice = '';
+  }
+});
+
+function anchorSlotsToMyWorldSeat() {
+  const home = myWorldSeat.value?.regionCode;
+  if (!home || !Object.keys(regionsByCode.value).length) return;
+  const targets = computeEmpireAttackableTargets(mp.season, home, regionsByCode.value, regionRecords.value)?.targets || [];
+  const next = [home];
+  for (const tg of targets) {
+    if (next.length >= 6) break;
+    if (!next.includes(tg.regionCode)) next.push(tg.regionCode);
+  }
+  const fallback = ['TU_LE', 'KINH_CHAU', 'DUONG_CHAU', 'KY_CHAU', 'ICH_CHAU', 'LUONG_CHAU'];
+  for (const f of fallback) {
+    if (next.length >= 6) break;
+    if (!next.includes(f)) next.push(f);
+  }
+  selectedCodes.value = next.slice(0, 6);
+  if (factionCount.value > 2 && activeWorld.value?.mode === 'PUBLIC_MATCH') {
+    factionCount.value = 2;
+  }
+}
+
+async function refreshWorldsHub(autoOpenActive = false) {
+  try {
+    const ov = await mp.fetchWorldsOverview();
+    if (autoOpenActive) {
+      if (mp.activeWorld?.id) {
+        await mp.loadWorld(mp.activeWorld.id);
+        anchorSlotsToMyWorldSeat();
+      } else if (ov?.myActiveWorlds?.length) {
+        await mp.loadWorld(ov.myActiveWorlds[0].id);
+        anchorSlotsToMyWorldSeat();
+      }
+    }
+  } catch { /* ignore */ }
+}
+
+async function handleAutoJoinPublicWorld() {
+  worldBusy.value = true;
+  notice.value = '';
+  try {
+    const detail = await mp.autoJoinWorld();
+    await mp.fetchWorldsOverview().catch(() => {});
+    anchorSlotsToMyWorldSeat();
+    const wNum = String(detail?.world?.worldNumber || 1).padStart(2, '0');
+    const regName = regionsByCode.value[detail?.mySeat?.regionCode]?.name || detail?.mySeat?.regionCode || '';
+    notice.value = `⚔️ Đã vào Chiến Khu #${wNum} (${detail?.world?.bracket?.name || 'Công khai'}) — Lãnh địa khởi binh: ${regName}!`;
+  } catch (err) {
+    notice.value = err?.response?.data?.message || err?.message || 'Không thể ghép Chiến Khu tự động.';
+  } finally {
+    worldBusy.value = false;
+  }
+}
+
+async function handleCreateCustomWorld(mode) {
+  worldBusy.value = true;
+  notice.value = '';
+  try {
+    const pref = selectedCodes.value[0] || null;
+    const detail = await mp.createWorld({ mode, preferredRegion: pref });
+    await mp.fetchWorldsOverview().catch(() => {});
+    anchorSlotsToMyWorldSeat();
+    const wNum = String(detail?.world?.worldNumber || 1).padStart(2, '0');
+    notice.value = mode === 'SOLO_BOT'
+      ? `🤖 Đã mở Chiến Khu Đấu Bot #${wNum} (22 vùng) — Khởi binh từ ${regionsByCode.value[detail?.mySeat?.regionCode]?.name || pref}!`
+      : `🤝 Đã tạo Chiến Khu Phòng Bạn #${wNum} · Mã mời: ${detail?.world?.inviteCode} — Hãy mời bạn bè cùng tranh bá!`;
+    if (mode === 'FRIENDS_PRIVATE') {
+      showWorldInvitePanel.value = true;
+      await loadFreeFriends();
+    }
+  } catch (err) {
+    notice.value = err?.response?.data?.message || err?.message || 'Không thể tạo Chiến Khu mới.';
+  } finally {
+    worldBusy.value = false;
+  }
+}
+
+async function handleSelectOrJoinWorld(worldIdOrCode) {
+  const key = String(worldIdOrCode || '').trim();
+  if (!key) return;
+  worldBusy.value = true;
+  notice.value = '';
+  try {
+    const detail = await mp.joinWorld(key);
+    worldJoinCode.value = '';
+    await mp.fetchWorldsOverview().catch(() => {});
+    anchorSlotsToMyWorldSeat();
+    const wNum = String(detail?.world?.worldNumber || 1).padStart(2, '0');
+    notice.value = `🗺️ Đã mở Chiến Khu #${wNum} (${detail?.world?.name || ''})!`;
+  } catch (err) {
+    notice.value = err?.response?.data?.message || err?.message || 'Không thể vào Chiến Khu này.';
+  } finally {
+    worldBusy.value = false;
+  }
+}
+
+async function handleLeaveActiveWorld() {
+  if (!activeWorld.value?.id) return;
+  if (!window.confirm(`Rời khỏi Chiến Khu #${String(activeWorld.value.worldNumber).padStart(2, '0')} để đăng ký Chiến Khu khác?`)) return;
+  worldBusy.value = true;
+  try {
+    await mp.leaveWorld(activeWorld.value.id);
+    await mp.fetchWorldsOverview().catch(() => {});
+    mp.fetchSeason().catch(() => {});
+    notice.value = 'Đã rời Chiến Khu. Bạn có thể ghép ngay vào một Chiến Khu # mới!';
+  } catch (err) {
+    notice.value = err?.response?.data?.message || 'Không thể rời Chiến Khu.';
+  } finally {
+    worldBusy.value = false;
+  }
+}
+
+async function openWorldInviteFriends() {
+  showWorldInvitePanel.value = !showWorldInvitePanel.value;
+  if (showWorldInvitePanel.value) await loadFreeFriends();
+}
+
+function copyWorldInviteCode(code) {
+  if (!code) return;
+  try {
+    navigator.clipboard?.writeText(code);
+    notice.value = `📋 Đã sao chép mã mời Chiến Khu: ${code}`;
+  } catch {
+    notice.value = `Mã mời Chiến Khu: ${code}`;
+  }
+}
 
 const factionCount = ref(2); // 2 đến 6 vùng giao chiến trên bản đồ thành trì thật!
 const selectedCodes = ref(['TU_LE', 'KINH_CHAU', 'DUONG_CHAU', 'KY_CHAU', 'ICH_CHAU', 'LUONG_CHAU']);
@@ -210,9 +375,14 @@ let matchHistoryRecorded = false;
 function reportLocalSeasonOnce(result) {
   if (localSeasonRecorded || !result?.factions) return;
   localSeasonRecorded = true;
-  mp.reportSeasonBattle({
+  const worldMeta = props.activeRoom?.worldMeta || mp.lastMatched?.worldMeta || activeWorldBattleMeta.value || null;
+  const targetWorldId = worldMeta?.worldId || activeWorld.value?.id || null;
+  const isAiDefense = worldMeta?.isAiDefense !== undefined ? Boolean(worldMeta.isAiDefense) : !props.activeRoom;
+
+  const payload = {
     gameType: 'CONQUEST',
-    mode: 'LOCAL',
+    mode: props.activeRoom ? 'WORLD_PVP' : 'LOCAL',
+    isAiDefense,
     outcome: result.outcome || 'FULL_CONQUEST',
     winnerEmpireCode: result.winnerEmpireCode || result.winnerRegionCode || null,
     regionCityBreakdown: result.regionCityBreakdown || undefined,
@@ -226,8 +396,32 @@ function reportLocalSeasonOnce(result) {
       won: Boolean(f.won),
       surrendered: Boolean(f.surrendered),
       citiesHeld: Number(f.citiesHeld || f.territories || 0),
+      troopsKilled: Number(f.troopsKilled ?? f.enemyTroopsDefeated ?? 0),
+      citiesCaptured: Number(f.citiesCaptured || 0),
     })),
-  }).then(() => mp.fetchSeason()).catch(() => {});
+  };
+
+  if (targetWorldId) {
+    // Trong trận PvP trực tiếp giữa 2 người chơi -> chỉ Host báo kết quả để tránh gửi trùng 2 lần!
+    if (props.activeRoom && battleOnlineCtx.value && !battleOnlineCtx.value.isHost) {
+      setTimeout(() => {
+        mp.loadWorld(targetWorldId).catch(() => {});
+        mp.fetchWorldsOverview().catch(() => {});
+      }, 900);
+      return;
+    }
+    mp.reportWorldBattle(targetWorldId, payload)
+      .then((res) => {
+        mp.fetchWorldsOverview().catch(() => {});
+        if (res?.unifiedNow && res?.championInfo) {
+          notice.value = `👑 CHÚC MỪNG! ${res.championInfo.displayName} đã Thống Nhất 22/22 vùng tại Map #${String(res.championInfo.worldNumber).padStart(2, '0')}! Ngọc Tỷ đã khắc vào Trang Cá Nhân!`;
+        }
+      })
+      .catch(() => {});
+    return;
+  }
+
+  mp.reportSeasonBattle(payload).then(() => mp.fetchSeason()).catch(() => {});
 }
 
 const allMapPolys = [...outerTerritories, ...provinceMap];
@@ -778,6 +972,18 @@ function drawRandomBorderMatchup(anchorSelf = false) {
   notice.value = t('cv.randNotice', { score: rolled.balanceScore, names });
 }
 
+function launchLocalBattleNow(worldMeta = null) {
+  for (const code of activeRegionCodes.value) {
+    const rec = regionRecords.value[code];
+    if (rec) rec.generals = recoverGeneralsAfterBattle(rec.generals);
+  }
+  activeWorldBattleMeta.value = worldMeta;
+  localSeasonRecorded = false;
+  matchHistoryRecorded = false;
+  resumeSnapshot.value = null;
+  stage.value = 'BATTLE';
+}
+
 function startBattle() {
   const unique = new Set(activeRegionCodes.value);
   if (unique.size < factionCount.value) {
@@ -789,14 +995,27 @@ function startBattle() {
     notice.value = matchupCheck.reason;
     return;
   }
-  for (const code of activeRegionCodes.value) {
-    const rec = regionRecords.value[code];
-    if (rec) rec.generals = recoverGeneralsAfterBattle(rec.generals);
+
+  // Nếu đang ở trong Chiến Khu Tranh Bá (PUBLIC_MATCH / FRIENDS_PRIVATE) -> gửi Chiến Thư PvP 25s nếu chủ đất đang Online!
+  if (activeWorld.value?.id && activeWorld.value.status === 'ACTIVE' && activeWorld.value.mode !== 'SOLO_BOT') {
+    if (myWorldSeat.value?.status === 'ELIMINATED') {
+      notice.value = '⚔️ Lãnh thổ của bạn tại Chiến Khu này đã bị diệt quốc. Hãy bấm "Ghép Chiến Khu # Mới" để chinh chiến tiếp!';
+      return;
+    }
+    const attCode = myWorldSeat.value?.regionCode || activeRegionCodes.value[0];
+    const tgtCode = activeRegionCodes.value[1];
+    if (attCode && tgtCode && attCode !== tgtCode) {
+      mp.sendWorldChallenge({
+        worldId: activeWorld.value.id,
+        attackerRegionCode: attCode,
+        targetRegionCode: tgtCode,
+        theaterMode: battleTheaterMode.value || 'LAND',
+      });
+      return;
+    }
   }
-  localSeasonRecorded = false;
-  matchHistoryRecorded = false;
-  resumeSnapshot.value = null;
-  stage.value = 'BATTLE';
+
+  launchLocalBattleNow(activeWorld.value?.id ? { worldId: activeWorld.value.id, isAiDefense: true } : null);
 }
 
 function ransomGeneral(code, role) {
@@ -871,7 +1090,7 @@ function recordMatchHistoryOnce(result) {
     totalCitiesChanged: totalCitiesChangedLocal,
     enemySiegeKilled: enemySiegeKilledLocal,
   });
-  const isRanked = Boolean(!props.campaignStage && (matched || String(props.activeRoom?.code || '').startsWith('RK')));
+  const isRanked = Boolean(!props.campaignStage && ((matched && matched.mode !== 'world_pvp') || String(props.activeRoom?.code || '').startsWith('RK')));
   const localRankUpd = isRanked
     ? applyRankMatchDelta(currentUserRank.value || {}, {
         result: finalResultStr,
@@ -1135,7 +1354,7 @@ const battleOnlineCtx = computed(() => {
 const battleSessionMeta = computed(() => {
   const room = props.activeRoom || props.resumeSession?.room || null;
   const matched = room?.id && mp.lastMatched?.roomId === room.id ? mp.lastMatched : (props.resumeSession?.matched || null);
-  const isRanked = Boolean(matched || String(room?.code || '').startsWith('RK'));
+  const isRanked = Boolean((matched && matched.mode !== 'world_pvp') || String(room?.code || '').startsWith('RK'));
   const cs = props.campaignStage || props.resumeSession?.campaignStage || null;
   const mode = cs ? 'campaign' : (room ? 'multiplayer' : 'campaign');
   const title = cs
@@ -1210,6 +1429,11 @@ function applyActiveRoomAndLaunch(room) {
   if (serverTeams) {
     slotTeams.value = [...serverTeams, 'FFA', 'FFA', 'FFA', 'FFA', 'FFA', 'FFA'].slice(0, 6);
   }
+  const wMeta = room.worldMeta || matched?.worldMeta || null;
+  if (wMeta?.theaterMode) {
+    battleTheaterMode.value = wMeta.theaterMode;
+  }
+  activeWorldBattleMeta.value = wMeta?.worldId ? { ...wMeta, isAiDefense: false } : null;
   if (room.status === 'PLAYING') {
     controlMode.value = 'PVE_1P';
     localSeasonRecorded = false;
@@ -1233,6 +1457,9 @@ onMounted(async () => {
   preloadBattleAssets();
   await loadBootstrap(false);
   mp.connect();
+  if (!props.campaignStage && !props.activeRoom) {
+    refreshWorldsHub(true);
+  }
   mp.fetchSeason().catch(() => {});
   api.get('/matches/leaderboard?limit=1').then(({ data }) => {
     prevPersonalRecords.value = data?.mySummary || null;
@@ -1297,10 +1524,34 @@ onMounted(async () => {
       emit('enter-room-game', room || mp.currentRoom);
     }
   });
+
+  unsubWorldChallenge = mp.onWorldChallenge((ev, payload) => {
+    if (ev === 'resolved' && payload?.mode === 'AI_DEFENSE' && stage.value === 'LOBBY') {
+      if (payload.reason === 'TIMEOUT') {
+        notice.value = '⏱️ Chủ đất không ứng chiến sau 25s — Tiến quân đánh với Quân Thủ Thành AI của đối thủ!';
+      } else if (payload.reason === 'DECLINED') {
+        notice.value = '🤖 Chủ đất chọn để AI thủ thành — Tiến quân công thành ngay!';
+      }
+      if (payload.attackerRegionCode && payload.targetRegionCode) {
+        const next = [payload.attackerRegionCode, payload.targetRegionCode, ...selectedCodes.value.filter((c) => c !== payload.attackerRegionCode && c !== payload.targetRegionCode)];
+        selectedCodes.value = next.slice(0, 6);
+        factionCount.value = 2;
+      }
+      launchLocalBattleNow({
+        worldId: payload.worldId,
+        isAiDefense: true,
+        defenderSeat: payload.defenderSeat || null,
+      });
+    } else if (ev === 'error' && payload?.message) {
+      notice.value = payload.message;
+    }
+  });
 });
 
 onBeforeUnmount(() => {
   if (unsubRoomStart) unsubRoomStart();
+  if (unsubWorldChallenge) unsubWorldChallenge();
+  if (outgoingChallengeTimer) clearInterval(outgoingChallengeTimer);
 });
 </script>
 
@@ -1329,6 +1580,127 @@ onBeforeUnmount(() => {
     </header>
 
     <div v-if="notice" class="alert alert-success">{{ notice }}</div>
+
+    <!-- TRUNG TÂM CHIẾN KHU MÙA GIẢI 22 VÙNG (TỰ CHIA MAP #01, #02... THEO TRÌNH ĐỘ · MỜI BẠN · ĐẤU BOT) -->
+    <section v-if="stage === 'LOBBY' && !props.campaignStage && !props.activeRoom" class="worlds-hub panel">
+      <div class="wh-top">
+        <div class="wh-title-wrap">
+          <span class="eyebrow">🏛️ TRANH BÁ THIÊN HẠ · 22 VÙNG ĐẤT / CHIẾN KHU · THỐNG NHẤT ĐỂ KHẮC NGỌC TỶ</span>
+          <h2>
+            <Crown :size="18" />
+            <template v-if="activeWorld">
+              Chiến Khu #{{ String(activeWorld.worldNumber).padStart(2, '0') }} · Mùa {{ activeWorld.seasonNumber }}
+              <span class="wh-mode-pill" :class="activeWorld.mode.toLowerCase()">
+                {{ activeWorld.mode === 'PUBLIC_MATCH' ? '⚔️ Ghép Ngang Trình' : activeWorld.mode === 'FRIENDS_PRIVATE' ? '🤝 Phòng Bạn Bè' : '🤖 Đấu Bot 22 Vùng' }}
+              </span>
+            </template>
+            <template v-else>Chọn hoặc Ghép Chiến Khu Mùa Giải (Map #01, #02...)</template>
+          </h2>
+        </div>
+
+        <div v-if="worldOverview?.mySkill" class="wh-skill-badge" :style="{ '--bc': worldOverview.mySkill.bracket.color }">
+          <span>{{ worldOverview.mySkill.bracket.icon }} Nhóm: <b>{{ worldOverview.mySkill.bracket.name }}</b></span>
+          <small>{{ worldOverview.mySkill.rankIcon }} {{ worldOverview.mySkill.rankName }} · Lực chiến ghép: {{ worldOverview.mySkill.skillPower }}</small>
+        </div>
+      </div>
+
+      <!-- HÀNG NÚT HÀNH ĐỘNG NHANH -->
+      <div class="wh-actions-row">
+        <button type="button" class="button wh-btn-match" :disabled="worldBusy" @click="handleAutoJoinPublicWorld">
+          <Swords :size="15" /> {{ worldBusy ? 'Đang ghép...' : '⚔️ Ghép Chiến Khu Ngang Trình' }}
+        </button>
+        <button type="button" class="button button-secondary" :disabled="worldBusy" @click="handleCreateCustomWorld('FRIENDS_PRIVATE')">
+          <Users :size="15" /> 🤝 Tạo Map Mời Bạn (22 Vùng)
+        </button>
+        <button type="button" class="button button-secondary" :disabled="worldBusy" @click="handleCreateCustomWorld('SOLO_BOT')">
+          <Bot :size="15" /> 🤖 Tạo Map Solo Bot (22 Vùng)
+        </button>
+        <div class="wh-code-join">
+          <input v-model="worldJoinCode" type="text" maxlength="12" placeholder="Nhập mã mời (VD: CK01AB)..." @keyup.enter="handleSelectOrJoinWorld(worldJoinCode)" />
+          <button type="button" class="button button-secondary" :disabled="worldBusy || !worldJoinCode.trim()" @click="handleSelectOrJoinWorld(worldJoinCode)">Vào</button>
+        </div>
+      </div>
+
+      <!-- TRẠNG THÁI LÃNH CHÚA TRONG MAP # HIỆN TẠI -->
+      <div v-if="activeWorld" class="wh-active-bar" :class="{ unified: activeWorld.status === 'UNIFIED', fallen: myWorldSeat?.status === 'ELIMINATED' }">
+        <div v-if="activeWorld.status === 'UNIFIED'" class="wh-status-msg">
+          👑 <b>MÙA {{ activeWorld.seasonNumber }} · MAP #{{ String(activeWorld.worldNumber).padStart(2, '0') }} ĐÃ THỐNG NHẤT THIÊN HẠ!</b>
+          Thiên Tử: <b>{{ activeWorld.championName }}</b> ({{ activeWorld.championRegionName }}) — Ngọc Tỷ đã được khắc vĩnh viễn vào Trang Cá Nhân!
+          <button type="button" class="tiny-cfg-btn" @click="handleAutoJoinPublicWorld">⚔️ Đăng Ký Chiến Khu # Mới</button>
+        </div>
+        <div v-else-if="myWorldSeat?.status === 'ELIMINATED'" class="wh-status-msg">
+          ⚔️ <b>Lãnh thổ của bạn tại Map #{{ String(activeWorld.worldNumber).padStart(2, '0') }} đã thất thủ!</b>
+          Chiến tích tham chiến đã được ghi vào Trang Cá Nhân. Bạn có thể đăng ký sang một Chiến Khu # mới ngay lập tức!
+          <button type="button" class="tiny-cfg-btn" @click="handleAutoJoinPublicWorld">🔄 Ghép Chiến Khu # Mới Ngay</button>
+        </div>
+        <div v-else-if="myWorldSeat" class="wh-lord-strip">
+          <div class="wh-lord-info">
+            <span>🏯 Lãnh địa của bạn: <b>{{ regionsByCode[myWorldSeat.regionCode]?.name || myWorldSeat.regionName }}</b></span>
+            <span>🗺️ Đang nắm: <b>{{ myWorldEmpire?.weightedRegions || 1 }}/22 vùng</b></span>
+            <span>👥 Trong Map: <b>{{ activeWorld.activeHumanCount }} Người · {{ Math.max(0, 22 - activeWorld.activeHumanCount) }} Bot</b></span>
+            <span v-if="myWorldSeat.shieldRemainingSec > 0" class="wh-shield-pill">🛡️ Khiên bảo hộ: {{ Math.ceil(myWorldSeat.shieldRemainingSec / 60) }}p</span>
+          </div>
+          <div class="wh-lord-tools">
+            <button type="button" class="tiny-cfg-btn" @click="copyWorldInviteCode(activeWorld.inviteCode)">📋 Mã mời: {{ activeWorld.inviteCode }}</button>
+            <button type="button" class="tiny-cfg-btn" @click="openWorldInviteFriends">👥 Mời bạn vào Map #{{ String(activeWorld.worldNumber).padStart(2, '0') }}</button>
+            <button type="button" class="tiny-cfg-btn danger-mini" @click="handleLeaveActiveWorld">Rời Map</button>
+          </div>
+        </div>
+        <div v-else class="wh-status-msg">
+          👁️ Đang xem <b>Map #{{ String(activeWorld.worldNumber).padStart(2, '0') }}</b> ({{ activeWorld.activeHumanCount }}/22 người thật · còn {{ activeWorld.botRegionsOpen }} vùng Bot trống).
+          <button v-if="activeWorld.status === 'ACTIVE' && activeWorld.botRegionsOpen > 0" type="button" class="tiny-cfg-btn" @click="handleSelectOrJoinWorld(activeWorld.id)">⚔️ Tham Gia Map Này Ngay</button>
+        </div>
+
+        <!-- KHUNG MỜI BẠN BÈ VÀO CHUNG MAP #N -->
+        <div v-if="showWorldInvitePanel && activeWorld" class="wh-invite-drawer">
+          <small>Chọn bạn bè để mời trực tiếp vào <b>Map #{{ String(activeWorld.worldNumber).padStart(2, '0') }}</b> (nhận vùng đất riêng trên cùng bản đồ 22 vùng):</small>
+          <div v-if="freeFriends.length" class="fc-friends-list">
+            <div v-for="fr in freeFriends" :key="fr.userId" class="fc-friend-chip">
+              <span><i class="fc-dot" :class="{ on: fr.isOnline }" /> {{ fr.displayName }}</span>
+              <button type="button" class="tiny-cfg-btn" @click="mp.inviteFriendToWorld(fr.userId, activeWorld.id); notice = `📨 Đã gửi lời mời vào Map #${String(activeWorld.worldNumber).padStart(2, '0')} cho ${fr.displayName}!`">Mời vào Map</button>
+            </div>
+          </div>
+          <small v-else class="fc-wait-note">Chưa có bạn bè trong danh sách. Bạn có thể gửi mã mời <b>{{ activeWorld.inviteCode }}</b> cho bạn bè nhập ở trên!</small>
+        </div>
+      </div>
+
+      <!-- DANH SÁCH CÁC CHIẾN KHU ĐANG MỞ & ĐÃ THỐNG NHẤT (PHÂN BIỆT THEO SỐ #01, #02, #03...) -->
+      <div v-if="(worldOverview?.activeWorlds?.length || 0) + (worldOverview?.unifiedWorlds?.length || 0) > 0" class="wh-maps-strip">
+        <button
+          v-for="w in [...(worldOverview?.activeWorlds || []), ...(worldOverview?.unifiedWorlds || []).slice(0, 4)]"
+          :key="w.id"
+          type="button"
+          class="wh-map-card"
+          :class="{ selected: activeWorld?.id === w.id, unified: w.status === 'UNIFIED', joined: w.mySeatStatus === 'ACTIVE' }"
+          @click="mp.loadWorld(w.id).then(() => anchorSlotsToMyWorldSeat())"
+        >
+          <div class="wmc-head">
+            <span class="wmc-num">MAP #{{ String(w.worldNumber).padStart(2, '0') }}</span>
+            <span class="wmc-season">Mùa {{ w.seasonNumber }}</span>
+            <span class="wmc-tag" :style="{ color: w.bracket?.color || '#f5d07a' }">{{ w.bracket?.icon || '🗺️' }} {{ w.mode === 'SOLO_BOT' ? 'Bot' : (w.mode === 'FRIENDS_PRIVATE' ? 'Bạn bè' : w.bracket?.name) }}</span>
+          </div>
+          <div class="wmc-meta">
+            <span>👥 {{ w.activeHumanCount }}/22 Người</span>
+            <span v-if="w.status === 'UNIFIED'" class="wmc-champ">👑 {{ w.championName }}</span>
+            <span v-else-if="w.topEmpireName">🏆 {{ w.topEmpireName }} ({{ w.topEmpireRegions }}/22)</span>
+          </div>
+          <small v-if="w.mySeatStatus === 'ACTIVE'" class="wmc-mine">★ Bạn đang giữ {{ w.myRegionName }}</small>
+          <small v-else-if="w.mySeatStatus === 'ELIMINATED'" class="wmc-fallen">Đã diệt quốc</small>
+        </button>
+      </div>
+    </section>
+
+    <!-- OVERLAY ĐẾM NGƯỢC CHIẾN THƯ PvP 25 GIÂY (BÊN CÔNG ĐANG CHỜ CHỦ ĐẤT ONLINE ỨNG CHIẾN) -->
+    <div v-if="mp.outgoingWorldChallenge" class="challenge-wait-backdrop">
+      <div class="challenge-wait-modal panel">
+        <Swords :size="36" class="gold-crown" />
+        <span class="eyebrow">⚔️ CHIẾN THƯ TRỰC TIẾP · MAP #{{ String(mp.outgoingWorldChallenge.worldNumber || 1).padStart(2, '0') }}</span>
+        <h3>Đang gửi Chiến Thư tới {{ mp.outgoingWorldChallenge.defenderRankIcon }} {{ mp.outgoingWorldChallenge.defenderName }}</h3>
+        <p>Chủ đất đang Online! Nếu đối thủ chấp nhận trong <b>{{ outgoingChallengeSecLeft }}s</b>, hai bên sẽ giao chiến <b>PvP thời gian thực</b>. Hết giờ hoặc từ chối sẽ tự động đánh với <b>Quân Thủ Thành AI</b> của chủ đất!</p>
+        <div class="cwm-countdown">{{ outgoingChallengeSecLeft }}s</div>
+        <button type="button" class="button button-ghost" @click="mp.cancelWorldChallenge()">Rút lại chiến thư</button>
+      </div>
+    </div>
 
     <!-- BẢN ĐỒ CHIẾN TRƯỜNG MÙA GIẢI DÙNG CHUNG (SƠN MÀU & CHIA NỬA MÀU 2 PHE) -->
     <SeasonTerritoryMap
@@ -2123,5 +2495,52 @@ onBeforeUnmount(() => {
 .fc-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#6b7280;margin-right:4px}
 .fc-dot.on{background:#4ade80;box-shadow:0 0 6px #4ade80}
 
-@media(max-width:1050px){.lobby-top-grid,.trait-grid,.participants-grid{grid-template-columns:1fr}.slot-selects,.quick-presets{grid-template-columns:1fr}}
+.worlds-hub{padding:14px 16px;display:grid;gap:12px;border-color:rgba(235,193,102,.46);background:linear-gradient(160deg,rgba(36,26,16,.95),rgba(17,13,9,.97))}
+.wh-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.wh-title-wrap h2{margin:3px 0 0;display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:1.12rem;color:#ffeaaf}
+.wh-mode-pill{font-size:.7rem;padding:2px 8px;border-radius:99px;border:1px solid #d4a64a;background:rgba(212,166,74,.16);color:#ffe49c;font-weight:700}
+.wh-mode-pill.friends_private{border-color:#60a5fa;background:rgba(96,165,250,.15);color:#bfdbfe}
+.wh-mode-pill.solo_bot{border-color:#4ade80;background:rgba(74,222,128,.15);color:#bbf7d0}
+.wh-skill-badge{display:grid;gap:2px;padding:7px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--bc) 55%,#524430);background:rgba(16,13,9,.82);text-align:right;font-size:.76rem;color:#f4e3be}
+.wh-skill-badge b{color:var(--bc)}
+.wh-skill-badge small{color:#bca988;font-size:.69rem}
+
+.wh-actions-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.wh-btn-match{color:#1b1104;font-weight:800;border-color:#fde047;background:linear-gradient(135deg,#fde047,#e59d1c)}
+.wh-code-join{display:inline-flex;gap:6px;margin-left:auto}
+.wh-code-join input{width:170px;padding:7px 10px;border-radius:8px;border:1px solid #6b5637;background:#14100b;color:#ffefc2;font-size:.78rem;text-transform:uppercase}
+
+.wh-active-bar{padding:10px 12px;border-radius:10px;border:1px solid #59462b;background:#17120c;display:grid;gap:8px}
+.wh-active-bar.unified{border-color:#facc15;background:linear-gradient(135deg,rgba(82,58,12,.6),rgba(24,18,10,.92))}
+.wh-active-bar.fallen{border-color:#ef4444;background:linear-gradient(135deg,rgba(78,22,20,.55),rgba(22,13,12,.92))}
+.wh-status-msg{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:.8rem;color:#f5e4be}
+.wh-lord-strip{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+.wh-lord-info{display:flex;flex-wrap:wrap;gap:12px;font-size:.79rem;color:#ecd9b3}
+.wh-lord-info b{color:#ffe699}
+.wh-shield-pill{padding:2px 8px;border-radius:99px;background:rgba(56,189,248,.18);border:1px solid #38bdf8;color:#bae6fd;font-weight:700;font-size:.72rem}
+.wh-lord-tools{display:flex;flex-wrap:wrap;gap:6px}
+.danger-mini{border-color:#b94a48 !important;background:#351514 !important;color:#fecaca !important}
+.wh-invite-drawer{padding-top:8px;border-top:1px dashed rgba(212,175,98,.28);display:grid;gap:7px;font-size:.75rem;color:#d6c39e}
+
+.wh-maps-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:8px}
+.wh-map-card{padding:9px 11px;border-radius:10px;border:1px solid #4a3d2a;background:#15110c;color:#f3e2be;text-align:left;cursor:pointer;display:grid;gap:4px;transition:border-color .16s,transform .16s}
+.wh-map-card:hover{border-color:#d8ae59;transform:translateY(-1px)}
+.wh-map-card.selected{border-color:#fde047;background:linear-gradient(155deg,#2e2210,#17120c);box-shadow:0 0 14px rgba(250,204,21,.22)}
+.wh-map-card.unified{border-color:#c084fc}
+.wmc-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.wmc-num{font-size:.74rem;font-weight:900;padding:1px 6px;border-radius:5px;background:#3a2b12;color:#ffe699;border:1px solid #c99b44}
+.wmc-season{font-size:.68rem;color:#baa786;font-weight:700}
+.wmc-tag{margin-left:auto;font-size:.67rem;font-weight:800}
+.wmc-meta{display:flex;justify-content:space-between;gap:6px;font-size:.71rem;color:#d8c6a4}
+.wmc-champ{color:#fde047;font-weight:800}
+.wmc-mine{font-size:.68rem;color:#86efac;font-weight:700}
+.wmc-fallen{font-size:.68rem;color:#fca5a5}
+
+.challenge-wait-backdrop{position:fixed;inset:0;z-index:10010;background:rgba(6,5,4,.78);backdrop-filter:blur(4px);display:grid;place-items:center;padding:16px}
+.challenge-wait-modal{width:min(440px,100%);padding:24px 22px;text-align:center;display:grid;justify-items:center;gap:10px;border:2px solid #f59e0b}
+.challenge-wait-modal h3{margin:0;color:#ffe7a6}
+.challenge-wait-modal p{margin:0;font-size:.82rem;color:#dfd0b2;line-height:1.45}
+.cwm-countdown{font-size:2.2rem;font-weight:900;color:#fde047;text-shadow:0 0 18px rgba(250,204,21,.45)}
+
+@media(max-width:1050px){.lobby-top-grid,.trait-grid,.participants-grid{grid-template-columns:1fr}.slot-selects,.quick-presets{grid-template-columns:1fr}.wh-code-join{margin-left:0;width:100%}.wh-code-join input{flex:1}}
 </style>
