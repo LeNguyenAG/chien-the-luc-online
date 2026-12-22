@@ -265,7 +265,7 @@ function handlePolyClick(poly) {
 const topEmpire = computed(() => props.empires?.[0] || null);
 const showNextSeasonBtn = computed(() => props.season?.status === 'UNIFIED' || props.canAdvanceSeason);
 
-// Danh sách TOÀN BỘ THÀNH TRÌ thực tế trên toàn cõi 22 vùng (có lọc tìm kiếm + xếp hạng sức mạnh + chủ quản mùa hiện tại!)
+// Danh sách TOÀN BỘ THÀNH TRÌ (chỉ lưu tên thành, vùng & tọa độ vị trí trên bản đồ Đại Hán)
 const allSeasonCities = computed(() => {
   const list = [];
   const q = citySearch.value.trim().toLowerCase();
@@ -280,7 +280,6 @@ const allSeasonCities = computed(() => {
       const ownerPoly = polyByCode[ownerEmpCode];
       const ownerName = localizeRegion(ownerEmpCode, props.regionsByCode[ownerEmpCode]?.name || ownerPoly?.name || ownerEmpCode);
       const ownerColor = ownerPoly?.color || terr?.shares?.find((s) => s.empireCode === ownerEmpCode)?.color || '#d4aa48';
-      const powerScore = Math.round(Number(c.capDoThanh || 1) * 18 + Number(c.danSo || 0) / 500 + Number(c.phongThu || 50) * 0.6);
       const item = {
         id: c.id || cCode,
         code: cCode,
@@ -290,19 +289,16 @@ const allSeasonCities = computed(() => {
         ownerEmpCode,
         ownerName,
         ownerColor,
+        isCapital: Boolean(c.isCapital),
         isConquered: ownerEmpCode !== rCode,
-        level: Number(c.capDoThanh || 1),
-        population: Number(c.danSo || 0),
-        defense: Number(c.phongThu || 50),
-        terrain: c.loaiDiaHinh || 'DONG_BANG',
-        governor: c.tenThaiThu || reg.governorName || t('stm.unassigned'),
-        powerScore,
+        x: Number(c.toaDoX ?? 0),
+        y: Number(c.toaDoY ?? 0),
       };
-      if (q && !`${item.name} ${item.regionName} ${item.ownerName} ${item.governor}`.toLowerCase().includes(q)) continue;
+      if (q && !`${item.name} ${item.regionName} ${item.ownerName}`.toLowerCase().includes(q)) continue;
       list.push(item);
     }
   }
-  return list.sort((a, b) => b.powerScore - a.powerScore || b.level - a.level);
+  return list.sort((a, b) => Number(b.isCapital) - Number(a.isCapital) || a.regionName.localeCompare(b.regionName, 'vi') || a.name.localeCompare(b.name, 'vi'));
 });
 
 function openSeasonAdminEditor() {
@@ -728,10 +724,10 @@ async function handleDeleteHof(idx) {
               <div class="emp-info">
                 <b>
                   {{ c.name }}
-                  <span class="cr-lv">{{ t('stm.lv', { n: c.level }) }}</span>
+                  <span v-if="c.isCapital" class="cr-lv">👑 Đô Thành</span>
                   <span v-if="c.isConquered" class="cr-conq">{{ t('stm.conqueredBy', { name: c.ownerName }) }}</span>
                 </b>
-                <small>{{ c.regionName }} · 👥{{ c.population.toLocaleString('vi-VN') }} · 🛡️{{ c.defense }} · {{ c.governor }} · ⚡{{ c.powerScore }}{{ t('histExtra.ptsShort') }}</small>
+                <small>📍 {{ c.regionName }} · Vị trí ({{ c.x.toFixed(1) }}, {{ c.y.toFixed(1) }})</small>
               </div>
             </article>
             <p v-if="!allSeasonCities.length" class="empty-note">{{ t('stm.noCities') }}</p>

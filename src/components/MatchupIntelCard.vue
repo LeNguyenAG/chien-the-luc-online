@@ -43,8 +43,7 @@ const emit = defineEmits(['apply-coalition', 'auto-balance']);
         <div class="mic-metrics">
           <span>🗺️ <b>{{ s.totalRegions }}</b> {{ t('mic.regions') }}</span>
           <span>🏰 <b>{{ s.totalCities }}</b> {{ t('mic.cities') }}</span>
-          <span>⭐ Lv.<b>{{ s.avgCityLevel }}</b></span>
-          <span v-if="s.strongestCity">👑 {{ s.strongestCity.name }} (Lv.{{ s.strongestCity.level }})</span>
+          <span v-if="s.strongestCity">👑 {{ s.strongestCity.name }}</span>
         </div>
         <div class="mic-regions-list">
           <em

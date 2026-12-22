@@ -1173,8 +1173,8 @@ export function areAlliedFactions(factionA, factionB) {
 }
 
 export function classifyCityTier(city, indexInRegion = 0) {
-  if (city?.isCapital || indexInRegion === 0 || Number(city?.capDoThanh || 1) >= 6 || Number(city?.danSo || 0) >= 18000) return CITY_TIER_RULES.DO_THANH;
-  if (indexInRegion <= 2 || Number(city?.capDoThanh || 1) >= 3 || Number(city?.danSo || 0) >= 9500) return CITY_TIER_RULES.TRONG_TRAN;
+  if (city?.isCapital || indexInRegion === 0) return CITY_TIER_RULES.DO_THANH;
+  if (indexInRegion <= 2) return CITY_TIER_RULES.TRONG_TRAN;
   return CITY_TIER_RULES.HUYEN_THANH;
 }
 

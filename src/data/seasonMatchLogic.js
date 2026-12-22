@@ -422,8 +422,8 @@ export function computeRegionPowerRating(season, regionCode, regionsByCode = {},
   const reg = regionsByCode[regionCode];
   const baseCities = Array.isArray(reg?.cities) ? reg.cities.length : 4;
   const avgLv = reg?.cities?.length
-    ? reg.cities.reduce((s, c) => s + Number(c.capDoThanh || 3), 0) / reg.cities.length
-    : 4;
+    ? reg.cities.reduce((s, c) => s + (c.isCapital ? 5 : 3), 0) / reg.cities.length
+    : 3;
   let extraWeight = 0;
   for (const ex of bundle.extraRegionShares || []) {
     extraWeight += Math.max(0.25, Number(ex.share || 50) / 100);
@@ -510,9 +510,9 @@ function summarizeSingleRegionEmpire(season, regionCode, regionsByCode = {}, fal
     const effectiveCities = Math.max(1, Math.round(cities.length * frac));
     totalCities += cities.length ? effectiveCities : 4;
     for (const c of cities) {
-      const lv = Number(c.capDoThanh || 3);
+      const lv = c.isCapital ? 5 : 3;
       levelSum += lv * frac;
-      if (!strongestCity || lv > strongestCity.level) {
+      if (!strongestCity || c.isCapital) {
         strongestCity = { name: c.ten || c.code, level: lv, regionName: reg?.name || rCode };
       }
     }
@@ -748,7 +748,7 @@ export function buildPreBattleTerritoryReport(season, participants = [], regions
       totalRegions += frac;
       const regCities = regionsByCode[r.code]?.cities || [];
       totalCities += regCities.length ? Math.max(1, Math.round(regCities.length * frac)) : 4;
-      for (const c of regCities) lvSum += Number(c.capDoThanh || 3) * frac;
+      for (const c of regCities) lvSum += (c.isCapital ? 5 : 3) * frac;
     }
     return {
       sideId: b.sideId,
