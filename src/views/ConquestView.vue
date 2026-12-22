@@ -151,6 +151,129 @@ const myLockedEmpireCode = computed(() => {
   return activeRegionCodes.value[0] || '';
 });
 
+// Bảng tổng hợp thời gian thực của Chiến Khu đang mở: Top 1 đất đai, Khu vực bị loại, Vùng đất bị chiếm mới nhất
+const worldTopEmpires = computed(() => {
+  const list = Array.isArray(mp.empires) ? mp.empires : [];
+  const seatsMap = mp.season?.worldSeats || {};
+  return list.slice(0, 3).map((emp, idx) => {
+    const lordName = emp.lordName || seatsMap[emp.empireCode]?.displayName || null;
+    const conqueredNames = (emp.fullRegions || [])
+      .filter((c) => c !== emp.empireCode)
+      .map((c) => localizeRegion(c, regionsByCode.value[c]?.name || c));
+    return {
+      rank: idx + 1,
+      empireCode: emp.empireCode,
+      regionName: localizeRegion(emp.empireCode, emp.empireName),
+      lordName,
+      color: emp.color || '#f5d07a',
+      weightedRegions: Math.round((Number(emp.weightedRegions || 0)) * 10) / 10,
+      sharePct: emp.sharePct ?? Math.round(((Number(emp.weightedRegions || 0)) / 22) * 1000) / 10,
+      conqueredNames,
+    };
+  });
+});
+
+const worldEliminatedRegions = computed(() => {
+  const fromServer = activeWorld.value?.eliminatedRegions;
+  if (Array.isArray(fromServer)) {
+    return fromServer.map((el) => ({
+      ...el,
+      regionName: localizeRegion(el.regionCode, el.regionName),
+      conqueredByName: el.conqueredByCode ? localizeRegion(el.conqueredByCode, el.conqueredByCode) : null,
+    }));
+  }
+  const aliveSet = new Set((mp.empires || []).map((e) => e.empireCode));
+  const seatsMap = mp.season?.worldSeats || {};
+  const terrs = mp.season?.territories || {};
+  if (!aliveSet.size) return [];
+  return regionsList.value
+    .filter((r) => !aliveSet.has(r.code))
+    .map((r) => {
+      const domCode = terrs[r.code]?.dominantEmpireCode || terrs[r.code]?.shares?.[0]?.empireCode || null;
+      return {
+        regionCode: r.code,
+        regionName: localizeRegion(r.code, r.name),
+        lordName: seatsMap[r.code]?.displayName || null,
+        conqueredByCode: domCode,
+        conqueredByName: domCode ? localizeRegion(domCode, domCode) : null,
+        conqueredByLordName: domCode ? (seatsMap[domCode]?.displayName || null) : null,
+      };
+    });
+});
+
+function formatEventClock(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+const worldLiveEvents = computed(() => {
+  const raw = activeWorld.value?.worldEvents?.length
+    ? activeWorld.value.worldEvents
+    : (Array.isArray(mp.season?.worldEvents) ? mp.season.worldEvents : []);
+  if (raw.length) {
+    return raw.slice(0, 12).map((ev) => {
+      const regName = localizeRegion(ev.regionCode, ev.regionCode);
+      const attName = ev.attackerEmpireCode ? localizeRegion(ev.attackerEmpireCode, ev.attackerEmpireCode) : '';
+      const byName = ev.eliminatedByEmpireCode ? localizeRegion(ev.eliminatedByEmpireCode, ev.eliminatedByEmpireCode) : '';
+      const timeStr = formatEventClock(ev.at);
+      if (ev.type === 'UNIFIED') {
+        return {
+          id: ev.id || `${ev.type}-${ev.at}`,
+          kind: 'unified',
+          timeStr,
+          text: `👑 ${ev.lordName ? `${ev.lordName} (${regName})` : regName} đã Thống Nhất Thiên Hạ 22/22 vùng!`,
+        };
+      }
+      if (ev.type === 'ELIMINATED') {
+        const victim = `${regName}${ev.lordName ? ` · ${ev.lordName}` : ''}`;
+        const killer = byName ? ` bởi ${ev.eliminatedByLordName ? `${ev.eliminatedByLordName} (${byName})` : byName}` : '';
+        return {
+          id: ev.id || `${ev.type}-${ev.regionCode}-${ev.at}`,
+          kind: 'eliminated',
+          timeStr,
+          text: `☠️ Khu vực ${victim} đã bị loại${killer}${ev.placement ? ` (Hạng #${ev.placement})` : ''}`,
+        };
+      }
+      const actor = ev.attackerLordName ? `${ev.attackerLordName} (${attName})` : attName;
+      if (ev.type === 'SPLIT') {
+        return {
+          id: ev.id || `${ev.type}-${ev.regionCode}-${ev.at}`,
+          kind: 'split',
+          timeStr,
+          text: `⚔️ ${actor} chiếm ${ev.sharePct || 50}% vùng ${regName}`,
+        };
+      }
+      return {
+        id: ev.id || `${ev.type}-${ev.regionCode}-${ev.at}`,
+        kind: 'conquest',
+        timeStr,
+        text: `🚩 ${actor} đã chiếm trọn vùng ${regName}`,
+      };
+    });
+  }
+  // Fallback cho các Chiến Khu cũ chưa có mảng worldEvents: đọc từ season.battles
+  const battles = Array.isArray(mp.season?.battles) ? mp.season.battles : [];
+  return battles.slice(0, 8).map((b, idx) => {
+    const winCode = b.winnerEmpireCode || b.participants?.find((p) => p.won)?.empireCode;
+    const winName = winCode ? localizeRegion(winCode, winCode) : 'Phe thắng';
+    const loserNames = (b.participants || [])
+      .filter((p) => !p.won && (p.regionCode || p.empireCode) !== winCode)
+      .map((p) => localizeRegion(p.regionCode || p.empireCode, p.regionCode || p.empireCode));
+    return {
+      id: b.id || `b-${idx}`,
+      kind: 'conquest',
+      timeStr: formatEventClock(b.at),
+      text: loserNames.length
+        ? `🚩 ${winName} vừa giao tranh chiếm đất tại ${loserNames.join(', ')}`
+        : `⚔️ ${winName} vừa giành chiến thắng biên giới`,
+    };
+  });
+});
+
 watch(() => mp.outgoingWorldChallenge, (ch) => {
   if (outgoingChallengeTimer) { clearInterval(outgoingChallengeTimer); outgoingChallengeTimer = null; }
   if (ch?.expiresAt) {
@@ -179,6 +302,13 @@ function anchorSlotsToMyWorldSeat() {
   for (const tg of targets) {
     if (next.length >= 6) break;
     if (!next.includes(tg.regionCode)) next.push(tg.regionCode);
+  }
+  if (next.length < 2) {
+    const auto = autoBuildContiguousMatchup(mp.season, home, 6, regionsByCode.value, regionRecords.value);
+    for (const c of auto) {
+      if (next.length >= 6) break;
+      if (!next.includes(c)) next.push(c);
+    }
   }
   const fallback = ['TU_LE', 'KINH_CHAU', 'DUONG_CHAU', 'KY_CHAU', 'ICH_CHAU', 'LUONG_CHAU'];
   for (const f of fallback) {
@@ -443,15 +573,16 @@ function pickAutoSurroundingOpponents(baseCode, totalSlots = Number(factionCount
 }
 
 function allowedRegionsForSlot(slotIdx) {
-  // Đấu Tự Do: cho phép chọn BẤT KỲ vùng khởi đầu nào trên 22 vùng, chỉ chặn trùng vùng hoặc trùng cùng 1 đế chế đã chiếm trọn!
-  return getAllowedRegionsForSlot(mp.season, selectedCodes.value.slice(0, factionCount.value), slotIdx, regionsByCode.value, regionRecords.value, { allowAnyStart: true });
+  // Đấu Luyện (100% Bot AI): tự do chọn bất kỳ vùng nào.
+  // Tranh Bá & Phòng Bạn Bè: CHỈ được chọn vùng giáp biên giới với lãnh thổ gốc hoặc vùng đất bạn đã chiếm được!
+  return getAllowedRegionsForSlot(mp.season, selectedCodes.value.slice(0, factionCount.value), slotIdx, regionsByCode.value, regionRecords.value, { allowAnyStart: isTrainingMode.value });
 }
 
 watch(factionCount, (nextCnt) => {
   const n = Number(nextCnt) || 2;
   if (!Object.keys(regionsByCode.value).length) return;
   const cur = selectedCodes.value.slice(0, n);
-  const check = validateClientMatchup(mp.season, cur, regionsByCode.value, regionRecords.value, { allowAnyStart: true });
+  const check = validateClientMatchup(mp.season, cur, regionsByCode.value, regionRecords.value, { allowAnyStart: isTrainingMode.value });
   if (!check.ok || cur.length < n) {
     const auto = pickAutoSurroundingOpponents(selectedCodes.value[0] || 'TU_LE', n);
     selectedCodes.value = auto.codes;
@@ -824,10 +955,10 @@ function setSlotRegion(slotIdx, code) {
     next[slotIdx] = code;
   }
 
-  // Cho phép chọn BẤT KỲ vùng khởi đầu nào (giữ nguyên luật không 2 phe thuộc trọn vẹn cùng 1 Đế chế!)
-  const check = validateClientMatchup(mp.season, next.slice(0, n), regionsByCode.value, regionRecords.value, { allowAnyStart: true });
+  // Đấu Luyện: cho phép chọn bất kỳ vùng nào. Tranh Bá / Bạn Bè: BẮT BUỘC giáp biên giới với lãnh thổ đang sở hữu!
+  const check = validateClientMatchup(mp.season, next.slice(0, n), regionsByCode.value, regionRecords.value, { allowAnyStart: isTrainingMode.value });
   if (!check.ok) {
-    if (slotIdx === 0) {
+    if (slotIdx === 0 && !isFactionLocked.value) {
       const auto = pickAutoSurroundingOpponents(code, n);
       selectedCodes.value = auto.codes;
       notice.value = auto.suggestedNames.length
@@ -835,6 +966,14 @@ function setSlotRegion(slotIdx, code) {
         : '';
       if (mp.currentRoom && mp.currentRoom.status === 'WAITING') mp.selectRegion(code);
       return true;
+    }
+    if (!isTrainingMode.value) {
+      const tgtName = localizeRegion(code, regionsByCode.value[code]?.name || code);
+      const validNames = empireFrontierSuggestion.value.targets.map((tg) => localizeRegion(tg.regionCode, tg.regionName)).join(', ');
+      notice.value = validNames
+        ? `🚫 Không thể đánh vượt biên sang ${tgtName}! Chỉ được đánh các vùng giáp biên giới: ${validNames}.`
+        : check.reason;
+      return false;
     }
     notice.value = check.reason;
     return false;
@@ -955,8 +1094,16 @@ function startFreeFriendRoomBattle() {
 
 function onMapRegionClick(code) {
   if (isFactionLocked.value) {
-    // Trong Tranh Bá / Bạn Bè: Phe 1 đã khóa cứng -> bấm lên bản đồ chỉ chọn Mục tiêu địch (Phe 2)!
+    // Trong Tranh Bá / Bạn Bè: Phe 1 đã khóa cứng -> bấm lên bản đồ chỉ chọn Mục tiêu địch giáp biên giới (Phe 2)!
     if (code === myWorldSeat.value?.regionCode) return;
+    if (!attackableRegionSet.value.has(code)) {
+      const tgtName = localizeRegion(code, regionsByCode.value[code]?.name || code);
+      const validNames = empireFrontierSuggestion.value.targets.map((tg) => localizeRegion(tg.regionCode, tg.regionName)).join(', ');
+      notice.value = validNames
+        ? `🚫 ${tgtName} chưa giáp biên giới lãnh thổ của bạn! Hãy chọn các vùng đánh được: ${validNames}.`
+        : `🚫 ${tgtName} không thể tiến đánh lúc này.`;
+      return;
+    }
     setSlotRegion(1, code);
     activeSlot.value = 1;
     return;
@@ -1015,7 +1162,7 @@ function applyCoalitionSuggestion(coalition) {
 }
 
 function quickSelectFrontierTarget(tg) {
-  if (tg?.fairness && ['BOSS_1V3', 'STRONG_1V2'].includes(tg.fairness.tier) && tg.fairness.helpers?.length) {
+  if (!isFactionLocked.value && tg?.fairness && ['BOSS_1V3', 'STRONG_1V2'].includes(tg.fairness.tier) && tg.fairness.helpers?.length) {
     const selfCode = activeRegionCodes.value[0];
     const codes = [selfCode, tg.regionCode, ...tg.fairness.helpers.map((h) => h.regionCode)];
     const teams = codes.map((c) => (c === tg.regionCode ? 'TEAM_1' : 'TEAM_2'));
@@ -1079,8 +1226,15 @@ function startBattle() {
     notice.value = t('cv.pickDistinct');
     return;
   }
-  const matchupCheck = validateClientMatchup(mp.season, activeRegionCodes.value, regionsByCode.value, regionRecords.value, { allowAnyStart: true });
+  const matchupCheck = validateClientMatchup(mp.season, activeRegionCodes.value, regionsByCode.value, regionRecords.value, { allowAnyStart: isTrainingMode.value });
   if (!matchupCheck.ok) {
+    if (!isTrainingMode.value) {
+      const validNames = empireFrontierSuggestion.value.targets.map((tg) => localizeRegion(tg.regionCode, tg.regionName)).join(', ');
+      notice.value = validNames
+        ? `🚫 Chỉ được tiến đánh vùng giáp biên giới với lãnh thổ bạn đang sở hữu! Các vùng đánh được: ${validNames}.`
+        : matchupCheck.reason;
+      return;
+    }
     notice.value = matchupCheck.reason;
     return;
   }
@@ -1813,6 +1967,64 @@ onBeforeUnmount(() => {
           </div>
           <small v-else class="fc-wait-note">Bấm "Tải danh sách bạn" hoặc gửi mã mời <b>{{ activeWorld.inviteCode }}</b> cho bạn bè nhập ở ô Mã mời phía trên!</small>
         </div>
+
+        <!-- BẢNG DIỄN BIẾN CHIẾN KHU TRỰC TIẾP: TOP 1 ĐẤT ĐAI · KHU VỰC BỊ LOẠI · VÙNG ĐẤT BỊ CHIẾM -->
+        <div class="wh-intel-grid">
+          <div class="wh-intel-box top1">
+            <div class="wib-head">
+              <b>🏆 Top Đất Đai Trong Phòng</b>
+              <small>{{ 22 - worldEliminatedRegions.length }}/22 khu vực còn lại</small>
+            </div>
+            <div v-if="worldTopEmpires.length" class="wib-top-list">
+              <div v-for="emp in worldTopEmpires" :key="emp.empireCode" class="wib-top-row" :class="{ first: emp.rank === 1 }">
+                <span class="wib-rank">{{ emp.rank === 1 ? '👑 #1' : emp.rank === 2 ? '🥈 #2' : '🥉 #3' }}</span>
+                <span class="wib-dot" :style="{ background: emp.color }" />
+                <span class="wib-who">
+                  <b>{{ emp.lordName || emp.regionName }}</b>
+                  <small v-if="emp.lordName">({{ emp.regionName }})</small>
+                </span>
+                <span class="wib-land"><b>{{ emp.weightedRegions }}/22</b> <small>({{ emp.sharePct }}%)</small></span>
+              </div>
+              <small v-if="worldTopEmpires[0]?.conqueredNames?.length" class="wib-conq-line">
+                🚩 Top 1 đã chiếm: <b>{{ worldTopEmpires[0].conqueredNames.join(', ') }}</b>
+              </small>
+            </div>
+            <small v-else class="wib-empty">Đang khởi tạo bản đồ 22 vùng...</small>
+          </div>
+
+          <div class="wh-intel-box elim">
+            <div class="wib-head">
+              <b>☠️ Khu Vực Đã Bị Loại ({{ worldEliminatedRegions.length }})</b>
+              <small>Mất toàn bộ lãnh thổ</small>
+            </div>
+            <div v-if="worldEliminatedRegions.length" class="wib-elim-chips">
+              <span
+                v-for="el in worldEliminatedRegions"
+                :key="el.regionCode"
+                class="wib-elim-chip"
+                :title="el.conqueredByName ? `Bị ${el.conqueredByLordName || el.conqueredByName} chiếm` : 'Đã bị loại'"
+              >
+                ☠️ <b>{{ el.regionName }}</b>
+                <small v-if="el.lordName">· {{ el.lordName }}</small>
+              </span>
+            </div>
+            <small v-else class="wib-empty">Chưa có khu vực nào bị loại — cả 22 vùng vẫn đang tranh bá!</small>
+          </div>
+
+          <div class="wh-intel-box feed">
+            <div class="wib-head">
+              <b>📜 Vùng Đất Bị Chiếm &amp; Chiến Báo</b>
+              <small>{{ worldLiveEvents.length }} sự kiện gần nhất</small>
+            </div>
+            <div v-if="worldLiveEvents.length" class="wib-feed-list">
+              <div v-for="ev in worldLiveEvents.slice(0, 6)" :key="ev.id" class="wib-feed-item" :class="ev.kind">
+                <span>{{ ev.text }}</span>
+                <small v-if="ev.timeStr">{{ ev.timeStr }}</small>
+              </div>
+            </div>
+            <small v-else class="wib-empty">Chưa có vùng đất nào đổi chủ trong Chiến Khu này.</small>
+          </div>
+        </div>
       </div>
 
       <!-- DANH SÁCH CÁC CHIẾN KHU CỦA BẠN & CHIẾN KHU ĐANG MỞ (PHÂN BIỆT THEO SỐ #01, #02...) -->
@@ -1833,7 +2045,8 @@ onBeforeUnmount(() => {
           <div class="wmc-meta">
             <span>👥 {{ w.activeHumanCount }}/22 {{ w.mode === 'SOLO_BOT' ? 'Bot AI' : 'Lãnh chúa' }}</span>
             <span v-if="w.status === 'UNIFIED'" class="wmc-champ">👑 {{ w.championName }}</span>
-            <span v-else-if="w.topEmpireCode || w.topEmpireName">🏆 {{ localizeRegion(w.topEmpireCode, w.topEmpireName) }} ({{ w.topEmpireRegions }}/22)</span>
+            <span v-else-if="w.topEmpireCode || w.topEmpireName">🏆 Top 1: {{ w.topEmpireLordName ? `${w.topEmpireLordName} · ` : '' }}{{ localizeRegion(w.topEmpireCode, w.topEmpireName) }} ({{ w.topEmpireRegions }}/22)</span>
+            <span v-if="w.eliminatedCount > 0" class="wmc-elim">☠️ Loại {{ w.eliminatedCount }}</span>
           </div>
           <small v-if="w.mySeatStatus === 'ACTIVE'" class="wmc-mine">★ Phe của bạn: {{ localizeRegion(w.myRegionCode, w.myRegionName) }}</small>
           <small v-else-if="w.mySeatStatus === 'ELIMINATED'" class="wmc-fallen">Đã diệt quốc</small>
@@ -1971,11 +2184,11 @@ onBeforeUnmount(() => {
           <div v-if="empireFrontierSuggestion.targets.length" class="frontier-suggest-box">
             <small>
               🎯 <b>{{ t('cv.frontierHead', { name: localizeEmpireLabel(empireFrontierSuggestion.empireName, empireFrontierSuggestion.empireCode) }) }}</b>
-              ({{ t('cv.frontierSub') }}):
+              ({{ isFactionLocked ? 'chỉ đề xuất các vùng kế bên lãnh thổ gốc hoặc vùng đất bạn đã chiếm' : t('cv.frontierSub') }}):
             </small>
             <div class="frontier-chips">
               <button
-                v-for="tg in empireFrontierSuggestion.targets.slice(0, 8)"
+                v-for="tg in empireFrontierSuggestion.targets"
                 :key="tg.regionCode"
                 type="button"
                 class="frontier-chip"
@@ -1984,7 +2197,8 @@ onBeforeUnmount(() => {
                 @click="quickSelectFrontierTarget(tg)"
               >
                 ⚔️ {{ localizeEmpireLabel(tg.regionName, tg.regionCode) }}
-                <small v-if="tg.defenderEmpireCode !== tg.regionCode">({{ localizeEmpireLabel(tg.defenderEmpireName, tg.defenderEmpireCode) }})</small>
+                <small v-if="tg.viaRegionCode && tg.viaRegionCode !== empireFrontierSuggestion.empireCode">(giáp {{ localizeRegion(tg.viaRegionCode, tg.viaRegionName) }})</small>
+                <small v-else-if="tg.defenderEmpireCode !== tg.regionCode">({{ localizeEmpireLabel(tg.defenderEmpireName, tg.defenderEmpireCode) }})</small>
                 <small v-else-if="tg.isSplit">({{ t('stm.splitTag') }})</small>
                 <em
                   v-if="tg.fairness"
@@ -2043,14 +2257,25 @@ onBeforeUnmount(() => {
                   :disabled="isFactionLocked && i === 1"
                   @change="setSlotRegion(i - 1, $event.target.value)"
                 >
-                  <option
-                    v-for="r in regionsList"
-                    :key="r.code"
-                    :value="r.code"
-                    :disabled="i > 1 && selectedCodes[i - 1] !== r.code && !allowedRegionsForSlot(i - 1).has(r.code)"
-                  >
-                    {{ (i > 1 && attackableRegionSet.has(r.code)) ? '⚔️ ' : '' }}{{ r.name }} ({{ (r.cities || []).length }} {{ t('stm.citiesUnit') }} · ★{{ regionRecords[r.code]?.militaryScore || 0 }})
-                  </option>
+                  <template v-if="isFactionLocked && i > 1 && empireFrontierSuggestion.targets.length">
+                    <option
+                      v-for="tg in empireFrontierSuggestion.targets"
+                      :key="tg.regionCode"
+                      :value="tg.regionCode"
+                    >
+                      ⚔️ {{ localizeRegion(tg.regionCode, tg.regionName) }} (giáp {{ localizeRegion(tg.viaRegionCode, tg.viaRegionName) }}{{ tg.isSplit ? ' · Đang tranh chấp' : '' }})
+                    </option>
+                  </template>
+                  <template v-else>
+                    <option
+                      v-for="r in regionsList"
+                      :key="r.code"
+                      :value="r.code"
+                      :disabled="i > 1 && selectedCodes[i - 1] !== r.code && !allowedRegionsForSlot(i - 1).has(r.code)"
+                    >
+                      {{ (i > 1 && attackableRegionSet.has(r.code)) ? '⚔️ ' : '' }}{{ r.name }} ({{ (r.cities || []).length }} {{ t('stm.citiesUnit') }} · ★{{ regionRecords[r.code]?.militaryScore || 0 }})
+                    </option>
+                  </template>
                 </select>
               </div>
             </div>
@@ -2704,6 +2929,37 @@ onBeforeUnmount(() => {
 .wmc-champ{color:#fde047;font-weight:800}
 .wmc-mine{font-size:.69rem;color:#4ade80;font-weight:800}
 .wmc-fallen{font-size:.68rem;color:#fda4af}
+.wmc-elim{color:#fca5a5;font-weight:700}
+
+.wh-intel-grid{display:grid;grid-template-columns:1.05fr 0.95fr 1.25fr;gap:10px;margin-top:8px;padding-top:10px;border-top:1px dashed rgba(148,163,184,.22)}
+.wh-intel-box{padding:10px 12px;border-radius:11px;background:rgba(10,16,28,.82);border:1px solid rgba(148,163,184,.2);display:grid;gap:7px;align-content:start}
+.wh-intel-box.top1{border-color:rgba(250,204,21,.34);background:linear-gradient(145deg,rgba(44,32,12,.5),rgba(10,16,28,.88))}
+.wh-intel-box.elim{border-color:rgba(244,63,94,.3);background:linear-gradient(145deg,rgba(45,14,22,.46),rgba(10,16,28,.88))}
+.wh-intel-box.feed{border-color:rgba(56,189,248,.3);background:linear-gradient(145deg,rgba(12,32,48,.5),rgba(10,16,28,.88))}
+.wib-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.wib-head b{font-size:.76rem;color:#f8fafc}
+.wib-head small{font-size:.67rem;color:#94a3b8}
+.wib-top-list{display:grid;gap:5px}
+.wib-top-row{display:flex;align-items:center;gap:6px;padding:4px 7px;border-radius:7px;background:rgba(15,23,42,.72);font-size:.73rem;color:#e2e8f0}
+.wib-top-row.first{background:linear-gradient(90deg,rgba(250,204,21,.18),rgba(15,23,42,.82));border:1px solid rgba(250,204,21,.36);color:#fef08a}
+.wib-rank{font-weight:800;font-size:.7rem;white-space:nowrap}
+.wib-dot{width:8px;height:8px;border-radius:50%;flex:none}
+.wib-who{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wib-who small{color:#94a3b8;margin-left:4px}
+.wib-land{white-space:nowrap;font-size:.72rem;color:#fde047}
+.wib-land small{color:#cbd5e1;font-weight:400}
+.wib-conq-line{font-size:.69rem;color:#86efac;line-height:1.35}
+.wib-elim-chips{display:flex;flex-wrap:wrap;gap:5px;max-height:94px;overflow:auto}
+.wib-elim-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border-radius:7px;background:rgba(244,63,94,.16);border:1px solid rgba(251,113,133,.36);color:#fecdd3;font-size:.7rem}
+.wib-elim-chip small{color:#fda4af}
+.wib-feed-list{display:grid;gap:4px;max-height:98px;overflow:auto}
+.wib-feed-item{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:4px 7px;border-radius:7px;background:rgba(15,23,42,.74);border-left:2px solid #38bdf8;font-size:.71rem;color:#e2e8f0;line-height:1.3}
+.wib-feed-item.eliminated{border-left-color:#fb7185;color:#fecdd3}
+.wib-feed-item.unified{border-left-color:#facc15;color:#fef08a;font-weight:700}
+.wib-feed-item.split{border-left-color:#fb923c}
+.wib-feed-item small{color:#64748b;font-size:.65rem;flex:none}
+.wib-empty{font-size:.71rem;color:#94a3b8;font-style:italic}
+@media (max-width:980px){.wh-intel-grid{grid-template-columns:1fr}}
 
 .challenge-wait-backdrop{position:fixed;inset:0;z-index:10010;background:rgba(6,8,14,.82);backdrop-filter:blur(5px);display:grid;place-items:center;padding:16px}
 .challenge-wait-modal{width:min(440px,100%);padding:24px 22px;text-align:center;display:grid;justify-items:center;gap:10px;border:2px solid #f59e0b;background:linear-gradient(155deg,#1e1b2e,#111827)}

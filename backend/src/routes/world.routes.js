@@ -120,6 +120,8 @@ router.post('/:worldId/battle', requireAuth, async (req, res) => {
         season: result.season,
         empires: result.empires,
         seats: result.seats,
+        changedRegions: result.changedRegions || [],
+        newlyEliminated: result.newlyEliminated || [],
       });
       if (result.unifiedNow && result.championInfo) {
         io.to(`world:${result.world.id}`).emit('world:unified', {

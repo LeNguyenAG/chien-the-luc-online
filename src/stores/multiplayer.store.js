@@ -2,6 +2,7 @@ import { reactive } from 'vue';
 import { io } from 'socket.io-client';
 import api, { AUTH_TOKEN_KEY } from '../api/axios.js';
 import { t } from '../i18n/index.js';
+import { localizeRegion } from '../i18n/geo.js';
 
 const SNAP_PREFIX = 'tts_mp_snap_';
 
@@ -149,7 +150,7 @@ const state = reactive({
       if (Array.isArray(empires)) state.empires = empires;
     });
 
-    socket.on('world:updated', ({ worldId, world, season, empires, seats } = {}) => {
+    socket.on('world:updated', ({ worldId, world, season, empires, seats, changedRegions, newlyEliminated } = {}) => {
       if (!worldId || state.activeWorld?.id !== worldId) return;
       if (world) state.activeWorld = world;
       if (season) state.season = season;
@@ -160,6 +161,18 @@ const state = reactive({
         if (myUid) {
           state.myWorldSeat = seats.find((s) => s.userId === myUid) || state.myWorldSeat;
         }
+      }
+      if (Array.isArray(newlyEliminated) && newlyEliminated.length) {
+        const names = newlyEliminated.map((e) => `${localizeRegion(e.regionCode, e.regionCode)}${e.displayName ? ` (${e.displayName})` : ''}`).join(', ');
+        state.worldNotice = `☠️ Khu vực vừa bị diệt quốc: ${names}!`;
+      } else if (Array.isArray(changedRegions) && changedRegions.length) {
+        const first = changedRegions[0];
+        const rName = localizeRegion(first.regionCode, first.regionCode);
+        const ownerCode = first.dominantEmpireCode || first.shares?.[0]?.empireCode;
+        const ownerName = ownerCode ? localizeRegion(ownerCode, ownerCode) : '';
+        state.worldNotice = ownerName
+          ? `🚩 Diễn biến mới: ${ownerName} vừa chiếm ${first.isSplit ? '1 phần ' : 'trọn '}${rName}!`
+          : `🚩 Lãnh thổ ${rName} vừa thay đổi chủ sở hữu!`;
       }
     });
 

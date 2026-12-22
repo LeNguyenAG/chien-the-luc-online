@@ -28,6 +28,7 @@ import {
 } from '../services/matchmaking.service.js';
 import { getRankTier } from '../../../src/data/rank.data.js';
 import { getWorldDetail, joinSpecificWorld, resolveRegionDefender } from '../services/seasonWorld.service.js';
+import { areRegionsOrEmpiresBordering, isRegionFullyOwnedBy, resolveControllingEmpire } from '../../../src/offline/season.rules.js';
 
 const roomSnapshots = new Map();
 const disconnectGraceTimers = new Map(); // userId -> timeout handle
@@ -761,6 +762,28 @@ export function setupSocket(io) {
         if (info.world.status !== 'ACTIVE') {
           socket.emit('world:challenge:error', { message: 'Chiến Khu này đã kết thúc Mùa Giải!' });
           return;
+        }
+
+        // Ràng buộc giáp biên giới nghiêm ngặt cho Chiến Khu Tranh Bá & Bạn Bè (chỉ được đánh vùng kế bên lãnh thổ mình đang sở hữu/đã chiếm!)
+        if (info.world.mode !== 'SOLO_BOT') {
+          const attSeat = (info.seats || []).find((s) => s.userId === socket.user.id && s.status === 'ACTIVE') || null;
+          if (!attSeat) {
+            socket.emit('world:challenge:error', { message: 'Bạn không còn lãnh thổ hoạt động trong Chiến Khu này.' });
+            return;
+          }
+          const attCode = attSeat.regionCode;
+          const attEmpire = resolveControllingEmpire(info.season, attCode);
+          if (isRegionFullyOwnedBy(info.season, targetRegionCode, attEmpire)) {
+            socket.emit('world:challenge:error', { message: '🚫 Vùng đất này đã thuộc quyền kiểm soát trọn vẹn của bạn!' });
+            return;
+          }
+          if (!areRegionsOrEmpiresBordering(info.season, attCode, targetRegionCode)) {
+            socket.emit('world:challenge:error', {
+              message: '🚫 Không thể đánh vượt biên! Chỉ được tiến đánh vùng giáp ranh với lãnh thổ gốc hoặc vùng đất bạn đã chiếm được.',
+            });
+            return;
+          }
+          attackerRegionCode = attCode;
         }
 
         const defSeat = info.defenderSeat;

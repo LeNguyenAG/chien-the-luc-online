@@ -8,6 +8,7 @@ import {
   createFreshSeason,
   isRegionFullyOwnedBy,
   resolveControllingEmpire,
+  validateSeasonMatchup,
 } from '../../../src/offline/season.rules.js';
 import { getRankTier } from '../../../src/data/rank.data.js';
 
@@ -312,6 +313,25 @@ export async function getWorldDetail(worldId, currentUserId = null, { includeInt
   const openBotRegions = findAvailableBotRegions(season, rawSeats);
   const bracket = getBracketByCode(w.skill_bracket);
   const activeLordCount = seats.filter((s) => s.status === 'ACTIVE').length;
+  const activeEmpireCodeSet = new Set(empires.map((e) => e.empireCode));
+  const seatByCode = new Map(seats.map((s) => [s.regionCode, s]));
+  const eliminatedRegions = ALL_REGION_CODES
+    .filter((code) => !activeEmpireCodeSet.has(code))
+    .map((code) => {
+      const seat = seatByCode.get(code) || null;
+      const terr = season.territories?.[code] || null;
+      const conqueredByCode = terr?.dominantEmpireCode || terr?.shares?.[0]?.empireCode || null;
+      const conqueredBySeat = conqueredByCode ? (seatByCode.get(conqueredByCode) || null) : null;
+      return {
+        regionCode: code,
+        regionName: REGION_BY_CODE[code]?.name || code,
+        lordName: seat?.displayName || null,
+        eliminatedAt: seat?.eliminatedAt || terr?.lastBattleAt || null,
+        conqueredByCode,
+        conqueredByLordName: conqueredBySeat?.displayName || null,
+      };
+    });
+  const worldEvents = Array.isArray(season.worldEvents) ? season.worldEvents : [];
 
   return {
     world: {
@@ -337,12 +357,17 @@ export async function getWorldDetail(worldId, currentUserId = null, { includeInt
       unifiedAt: w.unified_at,
       updatedAt: w.updated_at,
       topEmpire: empires[0] || null,
+      eliminatedRegions,
+      eliminatedCount: eliminatedRegions.length,
+      worldEvents: worldEvents.slice(0, 30),
     },
     season,
     empires,
     seats,
     mySeat,
     openBotRegions,
+    eliminatedRegions,
+    worldEvents: worldEvents.slice(0, 30),
   };
 }
 
@@ -651,6 +676,7 @@ export async function listWorldsOverview(userId) {
     const rawSeason = parseJsonSafe(w.state_json, null);
     const emps = rawSeason ? computeSeasonEmpires(rawSeason) : [];
     const top = emps[0] || null;
+    const topSeatOverlay = top?.empireCode ? rawSeason?.worldSeats?.[top.empireCode] : null;
     const bracket = getBracketByCode(w.skill_bracket);
     return {
       id: w.id,
@@ -674,7 +700,9 @@ export async function listWorldsOverview(userId) {
       championRegionName: w.champion_region ? (REGION_BY_CODE[w.champion_region]?.name || w.champion_region) : null,
       topEmpireCode: top?.empireCode || null,
       topEmpireName: top?.empireName || null,
+      topEmpireLordName: topSeatOverlay?.displayName || null,
       topEmpireRegions: top ? Math.round(top.weightedRegions * 10) / 10 : 1,
+      eliminatedCount: Math.max(0, ALL_REGION_CODES.length - emps.length),
       startedAt: w.started_at,
       unifiedAt: w.unified_at,
       updatedAt: w.updated_at,
@@ -777,6 +805,27 @@ export async function recordWorldBattle(worldId, battlePayload = {}, { isAiDefen
   if (!w) throw new Error('Không tìm thấy Chiến Khu.');
 
   const currentSeason = parseJsonSafe(w.state_json, createFreshSeason(w.season_number || 1));
+
+  // Ràng buộc giáp biên giới nghiêm ngặt cho Chiến Khu Tranh Bá & Bạn Bè
+  if (w.mode !== 'SOLO_BOT' && Array.isArray(battlePayload?.participants) && battlePayload.participants.length >= 2) {
+    const pCodes = battlePayload.participants
+      .map((p) => p?.regionCode || p?.empireCode)
+      .filter((c) => c && REGION_BY_CODE[c]);
+    if (pCodes.length >= 2) {
+      const borderCheck = validateSeasonMatchup(currentSeason, pCodes);
+      if (!borderCheck.ok) {
+        throw new Error('Không thể ghi nhận trận đánh vượt biên giới trong Chiến Khu này.');
+      }
+    }
+  }
+
+  // Ghi nhớ chủ đất cũ trước trận để ghi chiến báo vùng đất bị chiếm chính xác
+  const prevOwnerByRegion = {};
+  for (const code of ALL_REGION_CODES) {
+    prevOwnerByRegion[code] = resolveControllingEmpire(currentSeason, code);
+  }
+  const prevAliveEmpires = new Set(computeSeasonEmpires(currentSeason).map((e) => e.empireCode));
+
   const { season, changedRegions, unifiedNow, empires } = applySeasonBattleResult(currentSeason, battlePayload);
 
   const [seatRows] = await pool.query(
@@ -861,11 +910,80 @@ export async function recordWorldBattle(worldId, battlePayload = {}, { isAiDefen
     }
   }
 
+  // Ghi lại chiến báo diễn biến phòng (vùng bị chiếm, khu vực bị loại, thống nhất) vào state_json
+  const nowIso = new Date().toISOString();
+  const seatByCode = new Map(seats.map((s) => [s.regionCode, s]));
+  const worldEvents = Array.isArray(season.worldEvents) ? [...season.worldEvents] : [];
+  const winnerSeatObj = winnerCode ? (seatByCode.get(winnerCode) || null) : null;
+
+  for (const ch of changedRegions || []) {
+    const terr = season.territories?.[ch.regionCode];
+    if (!terr) continue;
+    const domCode = terr.dominantEmpireCode || terr.shares?.[0]?.empireCode || winnerCode;
+    const domSeat = domCode ? (seatByCode.get(domCode) || null) : null;
+    const prevEmp = prevOwnerByRegion[ch.regionCode] || ch.regionCode;
+    const prevSeat = prevEmp ? (seatByCode.get(prevEmp) || null) : null;
+    const domShare = terr.shares?.find((s) => s.empireCode === domCode)?.share ?? 100;
+    worldEvents.unshift({
+      id: crypto.randomUUID(),
+      type: terr.isSplit ? 'SPLIT' : 'CONQUEST',
+      at: nowIso,
+      regionCode: ch.regionCode,
+      attackerEmpireCode: domCode,
+      attackerLordName: domSeat?.displayName || null,
+      prevOwnerEmpireCode: prevEmp,
+      prevOwnerLordName: prevSeat?.displayName || null,
+      sharePct: domShare,
+    });
+  }
+
+  // Ghi nhận toàn bộ khu vực vừa mất hết đất (kể cả Bot không có ghế) để hiển thị rõ tên khu vực bị loại
+  const afterAliveEmpires = new Set((empires || []).map((e) => e.empireCode));
+  const loggedElimCodes = new Set();
+  for (const el of newlyEliminated) {
+    loggedElimCodes.add(el.regionCode);
+    worldEvents.unshift({
+      id: crypto.randomUUID(),
+      type: 'ELIMINATED',
+      at: nowIso,
+      regionCode: el.regionCode,
+      lordName: el.displayName || null,
+      placement: el.placement,
+      eliminatedByEmpireCode: winnerCode,
+      eliminatedByLordName: winnerSeatObj?.displayName || null,
+    });
+  }
+  for (const prevCode of prevAliveEmpires) {
+    if (!afterAliveEmpires.has(prevCode) && !loggedElimCodes.has(prevCode)) {
+      const st = seatByCode.get(prevCode) || null;
+      worldEvents.unshift({
+        id: crypto.randomUUID(),
+        type: 'ELIMINATED',
+        at: nowIso,
+        regionCode: prevCode,
+        lordName: st?.displayName || null,
+        placement: Math.max(2, afterAliveEmpires.size + 1),
+        eliminatedByEmpireCode: winnerCode,
+        eliminatedByLordName: winnerSeatObj?.displayName || null,
+      });
+    }
+  }
+  season.worldEvents = worldEvents.slice(0, 40);
+
   let championInfo = null;
   if (unifiedNow || season.status === 'UNIFIED') {
     const champCode = season.champion?.empireCode || empires?.[0]?.empireCode || winnerCode;
     const champSeat = seats.find((s) => s.regionCode === champCode) || null;
     const champName = champSeat?.displayName || REGION_BY_CODE[champCode]?.name || champCode;
+
+    season.worldEvents.unshift({
+      id: crypto.randomUUID(),
+      type: 'UNIFIED',
+      at: nowIso,
+      regionCode: champCode,
+      lordName: champName,
+    });
+    season.worldEvents = season.worldEvents.slice(0, 40);
 
     if (champSeat) {
       season.champion = {
@@ -961,6 +1079,7 @@ export async function resolveRegionDefender(worldId, targetRegionCode) {
   return {
     world: detail.world,
     season: detail.season,
+    seats: detail.seats,
     targetRegionCode,
     defenderEmpireCode: defEmpireCode,
     defenderSeat: defSeat,
