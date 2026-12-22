@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import {
   BookOpen,
   Crown,
@@ -227,10 +227,6 @@ const muted = ref(typeof window !== 'undefined' && window.localStorage?.getItem(
 const bgmMuted = ref(typeof window !== 'undefined' && window.localStorage?.getItem('tts_battle_bgm_muted') === '1');
 const audioUnlocked = ref(isWarAudioUnlocked());
 let unsubAudioState = null;
-
-watch(paused, (isP) => {
-  syncWarBgmState({ paused: Boolean(isP) });
-});
 
 function toggleMute() {
   if (muted.value) {
