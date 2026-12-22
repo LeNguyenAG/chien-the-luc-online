@@ -6,6 +6,7 @@ import { useMultiplayerStore } from '../stores/multiplayer.store.js';
 import { POINTS_PER_BONUS_STAR, getRankTier } from '../data/rank.data.js';
 import api, { apiError } from '../api/axios.js';
 import { i18nState, setLocale, t } from '../i18n/index.js';
+import { localizeRegion } from '../i18n/geo.js';
 import UserAvatar from './UserAvatar.vue';
 import RankBadge from './icons/RankBadge.vue';
 
@@ -336,7 +337,7 @@ async function handleSave() {
                 <span class="ptc-map-tag">MAP #{{ String(tr.worldNumber).padStart(2, '0') }} · Mùa {{ tr.seasonNumber }}</span>
               </div>
               <p class="ptc-sub">
-                Khởi binh: <b>{{ tr.homeRegionName }}</b> · Đỉnh cao: <b>{{ tr.regionsPeak }}/22 vùng</b> · {{ tr.wins }}W–{{ tr.losses }}L · 💀{{ Number(tr.troopsKilled || 0).toLocaleString('vi-VN') }}
+                Khởi binh: <b>{{ localizeRegion(tr.homeRegion, tr.homeRegionName) }}</b> · Đỉnh cao: <b>{{ tr.regionsPeak }}/22 vùng</b> · {{ tr.wins }}W–{{ tr.losses }}L · 💀{{ Number(tr.troopsKilled || 0).toLocaleString('vi-VN') }}
               </p>
               <div v-if="tr.honors?.length" class="ptc-honors">
                 <span v-for="(h, hi) in tr.honors" :key="hi">{{ h }}</span>

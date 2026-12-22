@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   CheckCircle2,
   Circle,
@@ -29,12 +29,12 @@ import api, { apiError } from '../api/axios.js';
 import { t } from '../i18n/index.js';
 import CampaignMap from '../components/CampaignMap.vue';
 import LanguageSwitcher from '../components/LanguageSwitcher.vue';
-import ProfileModal from '../components/ProfileModal.vue';
 import UserAvatar from '../components/UserAvatar.vue';
-import ArmyUpgradeView from './ArmyUpgradeView.vue';
-import FriendsView from './FriendsView.vue';
-import HistoryView from './HistoryView.vue';
-import RankedLobbyView from './RankedLobbyView.vue';
+const ProfileModal = defineAsyncComponent(() => import('../components/ProfileModal.vue'));
+const ArmyUpgradeView = defineAsyncComponent(() => import('./ArmyUpgradeView.vue'));
+const FriendsView = defineAsyncComponent(() => import('./FriendsView.vue'));
+const HistoryView = defineAsyncComponent(() => import('./HistoryView.vue'));
+const RankedLobbyView = defineAsyncComponent(() => import('./RankedLobbyView.vue'));
 
 const REGION_OPTIONS = [
   { code: 'TU_LE', get label() { return t('data.map.prov.TU_LE.name'); } },

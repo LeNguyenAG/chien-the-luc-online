@@ -516,19 +516,8 @@ function syncCanvasDpr(rebuildBg = false, forceRebuild = false) {
   renderDirty = true;
 
   if (rebuildBg && state) {
-    releaseCanvas(bgCanvas);
-    bgCanvas = renderLivingBiomeBackground({
-      width: W,
-      height: H,
-      pixelScale,
-      biome: state.biome,
-      nodes: state.nodes,
-      edges: [],
-      nodeByCode: state.nodeByCode,
-      mode: 'CONQUEST',
-      terrainFeatures: state.terrainFeatures,
-    });
-    paintOfficialAtlasOntoBg(state.geoProjection, state.terrainFeatures);
+    staticSceneKey = '';
+    renderDirty = true;
   }
   return true;
 }
@@ -706,18 +695,7 @@ function initGame() {
     }
   }
 
-  // Vẽ nền tạm mượt 60fps rồi dán bản đồ gốc /assets/han-imperial-atlas-v1.5.1.png khớp 100% tọa độ địa lý!
-  bgCanvas = renderLivingBiomeBackground({
-    width: W,
-    height: H,
-    pixelScale,
-    biome,
-    nodes,
-    edges: [],
-    nodeByCode,
-    mode: 'CONQUEST',
-    seed: factions.map((f) => f.regionCode).join('').split('').reduce((s, ch) => s + ch.charCodeAt(0) * 31, 3200),
-  });
+  // Tối ưu GPU VRAM: không cấp phát thêm bgCanvas hay tải 4 mảnh 2048×2048 thừa nữa (lớp nền ghép ô 512px drawWorldSpaceCrispGround phủ trực tiếp sắc nét 1:1 & tiết kiệm ~85MB VRAM!)
   const ambient = createAmbientLife(W, H, biome);
 
   const cursors = {};
@@ -760,11 +738,9 @@ function initGame() {
   if (!isNaval) {
     // Uốn lại các tuyến quan đạo vòng qua Núi Khổng Lồ (Nam Man/Ba Thục/Tịnh Châu), Đầm Lầy & Hồ Nước!
     rerouteRoadsAroundObstacles(edgeWaypoints, edgeMeta, nodeByCode, terrainFeatures);
-    paintOfficialAtlasOntoBg(geoProjection, terrainFeatures);
-  } else {
-    atlasPaintVersion += 1;
-    staticSceneKey = '';
   }
+  atlasPaintVersion += 1;
+  staticSceneKey = '';
 
   state = {
     elapsed: 0,
@@ -6965,7 +6941,7 @@ function isConvoyCountRevealed(c, viewerFid) {
 }
 
 function ensureStaticSceneCache() {
-  if (!state || !bgCanvas) return;
+  if (!state) return;
   let ownerSig = '';
   for (let i = 0; i < state.nodes.length; i += 1) {
     const nd = state.nodes[i];
@@ -7002,7 +6978,6 @@ function ensureStaticSceneCache() {
     sctx.setTransform(pixelScale, 0, 0, pixelScale, 0, 0);
     drawNavalOceanAndIslands(sctx, state.navalIslands, W, H);
   } else {
-    sctx.drawImage(bgCanvas, 0, 0, bufW, bufH);
     sctx.setTransform(pixelScale, 0, 0, pixelScale, 0, 0);
     drawWorldSpaceCrispGround(sctx, state.biome?.code, W, H, state.terrainFeatures);
   }
@@ -7108,18 +7083,7 @@ function ensureZoomedStaticTile(z, tx, ty) {
   if (state.isNavalMode) {
     drawNavalOceanAndIslands(zctx, state.navalIslands, W, H);
   } else {
-    if (atlasCropUV && drawTiledAtlasOntoCtx(zctx, atlasCropUV, 0, 0, W, H)) {
-      zctx.fillStyle = 'rgba(14, 11, 7, 0.08)';
-      zctx.fillRect(0, 0, W, H);
-    } else if (cachedOfficialAtlasImg?.naturalWidth && atlasCropRect) {
-      const { sx, sy, sw, sh } = atlasCropRect;
-      zctx.drawImage(cachedOfficialAtlasImg, sx, sy, sw, sh, 0, 0, W, H);
-      zctx.fillStyle = 'rgba(14, 11, 7, 0.08)';
-      zctx.fillRect(0, 0, W, H);
-    } else if (bgCanvas) {
-      zctx.drawImage(bgCanvas, 0, 0, W, H);
-    }
-    // Phủ nền địa hình ghép ô 512px theo tọa độ thế giới -> zoom 200%-400% sỏi đá, cỏ, gợn cát vẫn nét căng 1:1 (0ms mỗi frame!)
+    // Phủ nền địa hình ghép ô 512px theo tọa độ thế giới -> zoom 200%-400% sỏi đá, cỏ, gợn cát vẫn nét căng 1:1 (0ms mỗi frame & không tốn 64MB VRAM!)
     drawWorldSpaceCrispGround(zctx, state.biome?.code, W, H, state.terrainFeatures);
   }
 
@@ -7278,8 +7242,12 @@ function drawMinimap() {
 }
 
 function render() {
+  if (!state) return;
+  if (!cachedCtx && canvasRef.value) {
+    cachedCtx = canvasRef.value.getContext('2d', { alpha: false });
+  }
   const ctx = cachedCtx;
-  if (!ctx || !state) return;
+  if (!ctx) return;
   ensureStaticSceneCache();
   const z = Math.max(1, zoomLevel.value);
   const tx = bufW / 2 - (W / 2 + camPanX) * pixelScale * z;

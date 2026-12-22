@@ -672,6 +672,7 @@ export async function listWorldsOverview(userId) {
       championName: w.champion_name || null,
       championRegion: w.champion_region || null,
       championRegionName: w.champion_region ? (REGION_BY_CODE[w.champion_region]?.name || w.champion_region) : null,
+      topEmpireCode: top?.empireCode || null,
       topEmpireName: top?.empireName || null,
       topEmpireRegions: top ? Math.round(top.weightedRegions * 10) / 10 : 1,
       startedAt: w.started_at,
@@ -683,7 +684,7 @@ export async function listWorldsOverview(userId) {
   return {
     mySkill: skill,
     myActiveWorlds: summaries.filter((w) => w.mySeatStatus === 'ACTIVE' && w.status === 'ACTIVE'),
-    activeWorlds: summaries.filter((w) => w.status === 'ACTIVE'),
+    activeWorlds: summaries.filter((w) => w.status === 'ACTIVE' && w.activeHumanCount > 0),
     unifiedWorlds: summaries.filter((w) => w.status === 'UNIFIED'),
     myTrophies,
   };

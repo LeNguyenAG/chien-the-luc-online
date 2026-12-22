@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ArrowLeft, Bell, Flag, LogOut, Play, Swords, Users } from '@lucide/vue';
 import api from './api/axios.js';
 import { clearActiveMatchState, loadActiveMatchState } from './utils/activeMatchStorage.js';
@@ -10,7 +10,7 @@ import { useCampaignStore } from './stores/campaign.store.js';
 import { useMultiplayerStore } from './stores/multiplayer.store.js';
 import AuthView from './views/AuthView.vue';
 import LobbyView from './views/LobbyView.vue';
-import ConquestView from './views/ConquestView.vue';
+const ConquestView = defineAsyncComponent(() => import('./views/ConquestView.vue'));
 import LoadingState from './components/LoadingState.vue';
 import MobileLandscapeGuard from './components/MobileLandscapeGuard.vue';
 

@@ -1,8 +1,8 @@
 <script setup>
 import { t } from '../i18n/index.js';
-import { localizeBootstrap, localizeEmpireLabel, localizeGeneralRole, localizeRegionRecords } from '../i18n/geo.js';
+import { localizeBootstrap, localizeEmpireLabel, localizeGeneralRole, localizeRegion, localizeRegionRecords } from '../i18n/geo.js';
 import { getGradeMeta } from '../data/rank.data.js';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   Award,
   BookOpen,
@@ -22,11 +22,15 @@ import {
 } from '@lucide/vue';
 import api from '../api/axios.js';
 import LoadingState from '../components/LoadingState.vue';
-import ConquestBattleCanvas from '../components/ConquestBattleCanvas.vue';
 import { preloadBattleAssets } from '../data/battleAssetManager.js';
-import ConquestControlModal from '../components/ConquestControlModal.vue';
 import MatchupIntelCard from '../components/MatchupIntelCard.vue';
 import SeasonTerritoryMap from '../components/SeasonTerritoryMap.vue';
+const ConquestBattleCanvas = defineAsyncComponent({
+  loader: () => import('../components/ConquestBattleCanvas.vue'),
+  loadingComponent: LoadingState,
+  delay: 120,
+});
+const ConquestControlModal = defineAsyncComponent(() => import('../components/ConquestControlModal.vue'));
 import { useAuthStore } from '../stores/auth.store.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
 import { useCampaignStore } from '../stores/campaign.store.js';
@@ -726,63 +730,6 @@ const battleConfig = computed(() => {
     factions,
   };
 });
-
-const ownershipStats = computed(() => {
-  if (mp.empires?.length) {
-    return mp.empires.slice(0, 6).map((e) => ({
-      code: e.empireCode,
-      name: e.empireName,
-      color: e.color || '#b8944f',
-      count: e.weightedRegions,
-      score: regionRecords.value[e.empireCode]?.militaryScore || 0,
-    }));
-  }
-  const counts = {};
-  for (const rec of Object.values(regionRecords.value)) {
-    const owner = rec.ownerCode || rec.code;
-    counts[owner] = (counts[owner] || 0) + 1;
-  }
-  return Object.entries(counts)
-    .map(([code, count]) => ({ code, name: regionsByCode.value[code]?.name || code, color: regionRecords.value[code]?.color || '#b8944f', count, score: regionRecords.value[code]?.militaryScore || 0 }))
-    .sort((a, b) => b.count - a.count || b.score - a.score)
-    .slice(0, 6);
-});
-
-const localMapSplitGradients = computed(() => {
-  const terrs = mp.season?.territories || {};
-  const list = [];
-  for (const poly of allMapPolys) {
-    const t = terrs[poly.code];
-    if (!t || !t.isSplit || !t.shares?.length) continue;
-    const stops = [];
-    let cursor = 0;
-    t.shares.forEach((s, idx) => {
-      const start = Math.max(0, Math.min(100, cursor));
-      const end = idx === t.shares.length - 1 ? 100 : Math.max(start, Math.min(100, cursor + Number(s.share || 0)));
-      stops.push({ offset: `${start}%`, color: s.color || poly.color });
-      stops.push({ offset: `${Math.max(start, end - 0.8)}%`, color: s.color || poly.color });
-      cursor = end;
-    });
-    list.push({ id: `cq-split-${poly.code}`, stops });
-  }
-  return list;
-});
-
-function pointsAttr(points) {
-  return (points || []).map(([x, y]) => `${x},${100 - y}`).join(' ');
-}
-
-function ownerColorOf(code) {
-  // ĐỒNG BỘ 100% MÀU CHIẾM ĐƯỢC & CHIA MÀU TỪ MÙA GIẢI!
-  const terr = mp.season?.territories?.[code];
-  if (terr?.shares?.length) {
-    if (terr.isSplit && terr.shares.length > 1) return `url(#cq-split-${code})`;
-    return terr.shares[0].color || allMapPolys.find((p) => p.code === terr.shares[0].empireCode)?.color || '#5e5342';
-  }
-  const rec = regionRecords.value[code];
-  const owner = rec?.ownerCode || code;
-  return regionRecords.value[owner]?.color || allMapPolys.find((p) => p.code === code)?.color || '#5e5342';
-}
 
 function buildFreshRecords(dbRegions) {
   const out = {};
@@ -1813,7 +1760,7 @@ onBeforeUnmount(() => {
       <div v-if="activeWorld" class="wh-active-bar" :class="{ unified: activeWorld.status === 'UNIFIED', fallen: myWorldSeat?.status === 'ELIMINATED' }">
         <div v-if="activeWorld.status === 'UNIFIED'" class="wh-status-msg">
           👑 <b>MÙA {{ activeWorld.seasonNumber }} · MAP #{{ String(activeWorld.worldNumber).padStart(2, '0') }} ĐÃ THỐNG NHẤT THIÊN HẠ!</b>
-          Thiên Tử: <b>{{ activeWorld.championName }}</b> ({{ activeWorld.championRegionName }}) — Ngọc Tỷ đã được khắc vĩnh viễn vào Trang Cá Nhân!
+          Thiên Tử: <b>{{ activeWorld.championName }}</b> ({{ localizeRegion(activeWorld.championRegion, activeWorld.championRegionName) }}) — Ngọc Tỷ đã được khắc vĩnh viễn vào Trang Cá Nhân!
           <button type="button" class="tiny-cfg-btn" @click="handleAutoJoinPublicWorld">⚔️ Đăng Ký Chiến Khu # Mới</button>
         </div>
         <div v-else-if="myWorldSeat?.status === 'ELIMINATED'" class="wh-status-msg">
@@ -1823,7 +1770,7 @@ onBeforeUnmount(() => {
         </div>
         <div v-else-if="myWorldSeat" class="wh-lord-strip">
           <div class="wh-lord-info">
-            <span v-if="isFactionLocked" class="wh-lock-pill">🔒 Khóa Phe: <b>{{ regionsByCode[myWorldSeat.regionCode]?.name || myWorldSeat.regionName }}</b></span>
+            <span v-if="isFactionLocked" class="wh-lock-pill">🔒 Khóa Phe: <b>{{ localizeRegion(myWorldSeat.regionCode, regionsByCode[myWorldSeat.regionCode]?.name || myWorldSeat.regionName) }}</b></span>
             <span v-else class="wh-free-pill">🎯 Đấu Luyện Tự Do · Tự chọn bất kỳ phe &amp; vùng nào</span>
             <span>🗺️ Sở hữu: <b>{{ myWorldEmpire?.weightedRegions || 1 }}/22 vùng</b></span>
             <span v-if="activeWorld.mode === 'PUBLIC_MATCH' || mp.season?.opponentsFilled">👥 Chiến Khu: <b>{{ activeWorld.activeHumanCount }}/22 Lãnh Chúa</b></span>
@@ -1886,9 +1833,9 @@ onBeforeUnmount(() => {
           <div class="wmc-meta">
             <span>👥 {{ w.activeHumanCount }}/22 {{ w.mode === 'SOLO_BOT' ? 'Bot AI' : 'Lãnh chúa' }}</span>
             <span v-if="w.status === 'UNIFIED'" class="wmc-champ">👑 {{ w.championName }}</span>
-            <span v-else-if="w.topEmpireName">🏆 {{ w.topEmpireName }} ({{ w.topEmpireRegions }}/22)</span>
+            <span v-else-if="w.topEmpireCode || w.topEmpireName">🏆 {{ localizeRegion(w.topEmpireCode, w.topEmpireName) }} ({{ w.topEmpireRegions }}/22)</span>
           </div>
-          <small v-if="w.mySeatStatus === 'ACTIVE'" class="wmc-mine">★ Phe của bạn: {{ w.myRegionName }}</small>
+          <small v-if="w.mySeatStatus === 'ACTIVE'" class="wmc-mine">★ Phe của bạn: {{ localizeRegion(w.myRegionCode, w.myRegionName) }}</small>
           <small v-else-if="w.mySeatStatus === 'ELIMINATED'" class="wmc-fallen">Đã diệt quốc</small>
         </button>
       </div>
