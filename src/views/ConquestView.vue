@@ -79,6 +79,7 @@ const props = defineProps({
   activeRoom: { type: Object, default: null },
   campaignStage: { type: Object, default: null },
   resumeSession: { type: Object, default: null },
+  navalPreset: { type: Object, default: null },
 });
 const emit = defineEmits(['open-lobby', 'enter-room-game']);
 const campaign = useCampaignStore();
@@ -124,6 +125,27 @@ const myWorldEmpire = computed(() => {
 const canBattleInActiveWorld = computed(() => (
   Boolean(activeWorld.value && activeWorld.value.status === 'ACTIVE' && myWorldSeat.value?.status === 'ACTIVE')
 ));
+const myWorldByMode = computed(() => {
+  const list = worldOverview.value?.myActiveWorlds || [];
+  return {
+    PUBLIC_MATCH: list.find((w) => w.mode === 'PUBLIC_MATCH') || null,
+    FRIENDS_PRIVATE: list.find((w) => w.mode === 'FRIENDS_PRIVATE') || null,
+    SOLO_BOT: list.find((w) => w.mode === 'SOLO_BOT') || null,
+  };
+});
+const myActiveWorldCount = computed(() => (worldOverview.value?.myActiveWorlds || []).length);
+// Chế độ Đấu Luyện (100% Bot AI): tự do chọn phe, chọn vùng đánh, chọn số phe & độ khó.
+// Chế độ Tranh Bá & Phòng Bạn Bè: KHÓA CỨNG PHE 1 vào đúng vùng đất ngẫu nhiên của bạn suốt mùa!
+const isTrainingMode = computed(() => !activeWorld.value || activeWorld.value.mode === 'SOLO_BOT');
+const isFactionLocked = computed(() => Boolean(
+  activeWorld.value
+  && activeWorld.value.mode !== 'SOLO_BOT'
+  && myWorldSeat.value?.status === 'ACTIVE',
+));
+const myLockedEmpireCode = computed(() => {
+  if (isFactionLocked.value && myWorldSeat.value?.regionCode) return myWorldSeat.value.regionCode;
+  return activeRegionCodes.value[0] || '';
+});
 
 watch(() => mp.outgoingWorldChallenge, (ch) => {
   if (outgoingChallengeTimer) { clearInterval(outgoingChallengeTimer); outgoingChallengeTimer = null; }
@@ -160,8 +182,26 @@ function anchorSlotsToMyWorldSeat() {
     if (!next.includes(f)) next.push(f);
   }
   selectedCodes.value = next.slice(0, 6);
-  if (factionCount.value > 2 && activeWorld.value?.mode === 'PUBLIC_MATCH') {
+  if (activeWorld.value?.mode !== 'SOLO_BOT') {
     factionCount.value = 2;
+    controlMode.value = 'PVE_1P';
+    activeSlot.value = 1;
+  }
+}
+
+async function handleFillFriendsOpponents() {
+  if (!activeWorld.value?.id || activeWorld.value.mode !== 'FRIENDS_PRIVATE') return;
+  worldBusy.value = true;
+  notice.value = '';
+  try {
+    const detail = await mp.fillFriendsWorldOpponents(activeWorld.value.id);
+    await mp.fetchWorldsOverview().catch(() => {});
+    anchorSlotsToMyWorldSeat();
+    notice.value = `⚔️ Đã ghép đủ ${detail?.world?.activeHumanCount || 22}/22 Lãnh Chúa ngang trình vào Chiến Khu Bạn Bè #${String(detail?.world?.worldNumber || 1).padStart(2, '0')}!`;
+  } catch (err) {
+    notice.value = err?.response?.data?.message || err?.message || 'Không thể ghép bù đối thủ.';
+  } finally {
+    worldBusy.value = false;
   }
 }
 
@@ -198,17 +238,33 @@ async function handleAutoJoinPublicWorld() {
 }
 
 async function handleCreateCustomWorld(mode) {
+  const existing = myWorldByMode.value[mode];
+  if (existing?.id) {
+    worldBusy.value = true;
+    try {
+      await mp.loadWorld(existing.id);
+      anchorSlotsToMyWorldSeat();
+      if (mode === 'FRIENDS_PRIVATE') {
+        showWorldInvitePanel.value = true;
+        await loadFreeFriends();
+      }
+      notice.value = `🗺️ Đã mở lại ${mode === 'SOLO_BOT' ? 'Đấu Luyện' : 'Chiến Khu Bạn Bè'} #${String(existing.worldNumber).padStart(2, '0')} đang chơi (mỗi chế độ tối đa 1 phòng)!`;
+    } finally {
+      worldBusy.value = false;
+    }
+    return;
+  }
   worldBusy.value = true;
   notice.value = '';
   try {
-    const pref = selectedCodes.value[0] || null;
+    const pref = mode === 'SOLO_BOT' ? (selectedCodes.value[0] || null) : null;
     const detail = await mp.createWorld({ mode, preferredRegion: pref });
     await mp.fetchWorldsOverview().catch(() => {});
     anchorSlotsToMyWorldSeat();
     const wNum = String(detail?.world?.worldNumber || 1).padStart(2, '0');
     notice.value = mode === 'SOLO_BOT'
-      ? `🤖 Đã mở Chiến Khu Đấu Bot #${wNum} (22 vùng) — Khởi binh từ ${regionsByCode.value[detail?.mySeat?.regionCode]?.name || pref}!`
-      : `🤝 Đã tạo Chiến Khu Phòng Bạn #${wNum} · Mã mời: ${detail?.world?.inviteCode} — Hãy mời bạn bè cùng tranh bá!`;
+      ? `🎯 Đã mở Đấu Luyện #${wNum} (100% Bot AI · Tự do chọn phe & vùng đánh)!`
+      : `🤝 Đã tạo Chiến Khu Bạn Bè #${wNum} (Random vùng: ${regionsByCode.value[detail?.mySeat?.regionCode]?.name || ''}) · Mã mời: ${detail?.world?.inviteCode}!`;
     if (mode === 'FRIENDS_PRIVATE') {
       showWorldInvitePanel.value = true;
       await loadFreeFriends();
@@ -801,10 +857,19 @@ function resetAll() {
 }
 
 function setSlotRegion(slotIdx, code) {
+  if (slotIdx === 0 && isFactionLocked.value) {
+    const myReg = regionsByCode.value[myWorldSeat.value?.regionCode]?.name || myWorldSeat.value?.regionCode || '';
+    notice.value = `🔒 Phe của bạn đã được cố định là ${myReg} trong suốt mùa giải (không thể đổi phe)! Hãy chọn vùng địch để tiến đánh.`;
+    return false;
+  }
   const n = Number(factionCount.value) || 2;
   const next = [...selectedCodes.value];
   const existingIdx = next.slice(0, n).indexOf(code);
   if (existingIdx >= 0 && existingIdx !== slotIdx) {
+    if (existingIdx === 0 && isFactionLocked.value) {
+      notice.value = '🔒 Không thể chọn chính lãnh địa gốc của bạn làm đối thủ!';
+      return false;
+    }
     const old = next[slotIdx];
     next[slotIdx] = code;
     next[existingIdx] = old;
@@ -942,6 +1007,13 @@ function startFreeFriendRoomBattle() {
 }
 
 function onMapRegionClick(code) {
+  if (isFactionLocked.value) {
+    // Trong Tranh Bá / Bạn Bè: Phe 1 đã khóa cứng -> bấm lên bản đồ chỉ chọn Mục tiêu địch (Phe 2)!
+    if (code === myWorldSeat.value?.regionCode) return;
+    setSlotRegion(1, code);
+    activeSlot.value = 1;
+    return;
+  }
   const ok = setSlotRegion(activeSlot.value, code);
   if (ok) activeSlot.value = (activeSlot.value + 1) % factionCount.value;
 }
@@ -1527,7 +1599,8 @@ onMounted(async () => {
   preloadBattleAssets();
   await loadBootstrap(false);
   mp.connect();
-  if (!props.campaignStage && !props.activeRoom) {
+  if (!props.campaignStage && !props.activeRoom && !props.navalPreset) {
+    battleTheaterMode.value = 'LAND';
     refreshWorldsHub(true);
   }
   mp.fetchSeason().catch(() => {});
@@ -1577,6 +1650,26 @@ onMounted(async () => {
     controlMode.value = rs.controlMode || 'PVE_1P';
     resumeSnapshot.value = rs.snapshot || null;
     matchHistoryRecorded = false;
+    battleKey.value += 1;
+    stage.value = 'BATTLE';
+  } else if (props.navalPreset && bootstrap.value) {
+    const np = props.navalPreset;
+    battleTheaterMode.value = 'NAVAL';
+    controlMode.value = 'PVE_1P';
+    factionCount.value = Math.min(4, Math.max(2, Number(np.factionCount || 2)));
+    if (np.botDifficulty) setBotDifficulty(np.botDifficulty);
+    const baseCodes = Array.isArray(np.codes) && np.codes.length >= 2
+      ? [...np.codes]
+      : ['DUONG_CHAU', 'KINH_CHAU', 'GIAO_CHAU', 'THANH_CHAU'];
+    const defaults = ['DUONG_CHAU', 'KINH_CHAU', 'GIAO_CHAU', 'THANH_CHAU', 'TU_CHAU', 'NAM_MAN'];
+    for (const d of defaults) {
+      if (baseCodes.length >= 6) break;
+      if (!baseCodes.includes(d)) baseCodes.push(d);
+    }
+    selectedCodes.value = baseCodes.slice(0, 6);
+    slotTeams.value = ['FFA', 'FFA', 'FFA', 'FFA', 'FFA', 'FFA'];
+    matchHistoryRecorded = false;
+    localSeasonRecorded = true; // Thủy Chiến là chế độ riêng, không ghi đè bản đồ lục chiến 22 vùng!
     battleKey.value += 1;
     stage.value = 'BATTLE';
   } else if (props.campaignStage && bootstrap.value) {
@@ -1651,20 +1744,20 @@ onBeforeUnmount(() => {
 
     <div v-if="notice" class="alert alert-success">{{ notice }}</div>
 
-    <!-- TRUNG TÂM CHIẾN KHU MÙA GIẢI 22 VÙNG (TỰ CHIA MAP #01, #02... THEO TRÌNH ĐỘ · MỜI BẠN · LUYỆN BOT) -->
-    <section v-if="stage === 'LOBBY' && !props.campaignStage && !props.activeRoom" class="worlds-hub panel">
+    <!-- TRUNG TÂM 3 CHẾ ĐỘ ĐẤU TỰ DO (CHỐNG SPAM: TỐI ĐA DUY NHẤT 3 PHÒNG KHÁC LOẠI · 1 PHÒNG / CHẾ ĐỘ!) -->
+    <section v-if="stage === 'LOBBY' && !props.campaignStage && !props.activeRoom && !props.navalPreset" class="worlds-hub panel">
       <div class="wh-top">
         <div class="wh-title-wrap">
-          <span class="eyebrow wh-eyebrow-aurora">🏛️ TRANH BÁ THIÊN HẠ · 22 LÃNH CHÚA / CHIẾN KHU · THỐNG NHẤT ĐỂ KHẮC NGỌC TỶ</span>
+          <span class="eyebrow wh-eyebrow-aurora">🏛️ CHẾ ĐỘ CHIẾN KHU 22 VÙNG · TỐI ĐA 3 PHÒNG KHÁC LOẠI ({{ myActiveWorldCount }}/3 ĐANG MỞ)</span>
           <h2>
             <Crown :size="18" class="wh-crown-glow" />
             <template v-if="activeWorld">
               Chiến Khu #{{ String(activeWorld.worldNumber).padStart(2, '0') }} · Mùa {{ activeWorld.seasonNumber }}
               <span class="wh-mode-pill" :class="activeWorld.mode.toLowerCase()">
-                {{ activeWorld.mode === 'PUBLIC_MATCH' ? '⚔️ Ghép Ngang Trình (22 Lãnh Chúa)' : activeWorld.mode === 'FRIENDS_PRIVATE' ? '🤝 Phòng Bạn Bè' : '🤖 Luyện Tập Bot 22 Vùng' }}
+                {{ activeWorld.mode === 'PUBLIC_MATCH' ? '⚔️ Tranh Bá (Khóa Phe · Random Vùng)' : activeWorld.mode === 'FRIENDS_PRIVATE' ? '🤝 Phòng Bạn Bè (Mời Bạn + Ghép Bù)' : '🎯 Đấu Luyện (100% Bot · Tự Do)' }}
               </span>
             </template>
-            <template v-else>Chọn hoặc Ghép Chiến Khu Mùa Giải (Map #01, #02...)</template>
+            <template v-else>Chọn 1 trong 3 Chế Độ Chiến Khu (Mỗi chế độ tối đa 1 phòng)</template>
           </h2>
         </div>
 
@@ -1674,20 +1767,45 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- HÀNG NÚT HÀNH ĐỘNG NHANH BIẾN SẮC HIỆN ĐẠI -->
-      <div class="wh-actions-row">
-        <button type="button" class="wh-action-btn primary-aurora" :disabled="worldBusy" @click="handleAutoJoinPublicWorld">
-          <Swords :size="15" /> {{ worldBusy ? 'Đang ghép...' : '⚔️ Ghép Chiến Khu Ngang Trình' }}
-        </button>
-        <button type="button" class="wh-action-btn teal-aurora" :disabled="worldBusy" @click="handleCreateCustomWorld('FRIENDS_PRIVATE')">
-          <Users :size="15" /> 🤝 Tạo Map Mời Bạn (22 Vùng)
-        </button>
-        <button type="button" class="wh-action-btn violet-aurora" :disabled="worldBusy" @click="handleCreateCustomWorld('SOLO_BOT')">
-          <Bot :size="15" /> 🤖 Tạo Map Luyện Bot ({{ activeBotDiffMeta.label }})
-        </button>
-        <div class="wh-code-join">
-          <input v-model="worldJoinCode" type="text" maxlength="12" placeholder="Nhập mã mời (VD: CK01AB)..." @keyup.enter="handleSelectOrJoinWorld(worldJoinCode)" />
-          <button type="button" class="wh-code-go" :disabled="worldBusy || !worldJoinCode.trim()" @click="handleSelectOrJoinWorld(worldJoinCode)">Vào Map</button>
+      <!-- 3 THẺ CHẾ ĐỘ RÕ RÀNG (KHÔNG THỂ SPAM PHÒNG: MỖI CHẾ ĐỘ TỐI ĐA 1 PHÒNG ĐANG CHƠI!) -->
+      <div class="wh-modes-trio">
+        <div class="wh-mode-card pub" :class="{ active: activeWorld?.mode === 'PUBLIC_MATCH' }">
+          <div class="wmc-top">
+            <b>⚔️ 1. Tranh Bá Thiên Hạ</b>
+            <span class="wmc-slot-cap">{{ myWorldByMode.PUBLIC_MATCH ? `Map #${String(myWorldByMode.PUBLIC_MATCH.worldNumber).padStart(2, '0')}` : '0/1 Phòng' }}</span>
+          </div>
+          <p>Ghép ngang trình 22 Lãnh Chúa · <b>Random vùng công bằng</b> · Khóa phe suốt mùa · Thống nhất 22/22 khắc Ngọc Tỷ!</p>
+          <button type="button" class="wh-action-btn primary-aurora" :disabled="worldBusy" @click="handleAutoJoinPublicWorld">
+            <Swords :size="14" /> {{ myWorldByMode.PUBLIC_MATCH ? `Mở Map #${String(myWorldByMode.PUBLIC_MATCH.worldNumber).padStart(2, '0')} Đang Chơi` : '⚔️ Ghép Chiến Khu Ngay' }}
+          </button>
+        </div>
+
+        <div class="wh-mode-card frd" :class="{ active: activeWorld?.mode === 'FRIENDS_PRIVATE' }">
+          <div class="wmc-top">
+            <b>🤝 2. Chiến Khu Bạn Bè</b>
+            <span class="wmc-slot-cap">{{ myWorldByMode.FRIENDS_PRIVATE ? `Map #${String(myWorldByMode.FRIENDS_PRIVATE.worldNumber).padStart(2, '0')}` : '0/1 Phòng' }}</span>
+          </div>
+          <p>Mời bạn bè vào chung Map 22 vùng · <b>Random vùng công bằng</b> · Ghép bù người/bot ngang trình nếu thiếu người!</p>
+          <div class="wmc-frd-actions">
+            <button type="button" class="wh-action-btn teal-aurora" :disabled="worldBusy" @click="handleCreateCustomWorld('FRIENDS_PRIVATE')">
+              <Users :size="14" /> {{ myWorldByMode.FRIENDS_PRIVATE ? `Mở Map #${String(myWorldByMode.FRIENDS_PRIVATE.worldNumber).padStart(2, '0')}` : '🤝 Tạo Phòng Bạn Bè' }}
+            </button>
+            <div class="wh-code-mini">
+              <input v-model="worldJoinCode" type="text" maxlength="12" placeholder="Mã mời..." @keyup.enter="handleSelectOrJoinWorld(worldJoinCode)" />
+              <button type="button" class="wh-code-go" :disabled="worldBusy || !worldJoinCode.trim()" @click="handleSelectOrJoinWorld(worldJoinCode)">Vào</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="wh-mode-card trn" :class="{ active: activeWorld?.mode === 'SOLO_BOT' }">
+          <div class="wmc-top">
+            <b>🎯 3. Đấu Luyện (100% Bot AI)</b>
+            <span class="wmc-slot-cap">{{ myWorldByMode.SOLO_BOT ? `Map #${String(myWorldByMode.SOLO_BOT.worldNumber).padStart(2, '0')}` : '0/1 Phòng' }}</span>
+          </div>
+          <p><b>Tự do 100%:</b> tự chọn phe mình cầm, tự chọn vùng muốn đánh, chọn số phe &amp; độ khó Bot <b>Low → Extra High</b>!</p>
+          <button type="button" class="wh-action-btn violet-aurora" :disabled="worldBusy" @click="handleCreateCustomWorld('SOLO_BOT')">
+            <Bot :size="14" /> {{ myWorldByMode.SOLO_BOT ? `Mở Đấu Luyện #${String(myWorldByMode.SOLO_BOT.worldNumber).padStart(2, '0')}` : '🎯 Vào Đấu Luyện Ngay' }}
+          </button>
         </div>
       </div>
 
@@ -1705,16 +1823,28 @@ onBeforeUnmount(() => {
         </div>
         <div v-else-if="myWorldSeat" class="wh-lord-strip">
           <div class="wh-lord-info">
-            <span>🏯 Lãnh địa của bạn: <b>{{ regionsByCode[myWorldSeat.regionCode]?.name || myWorldSeat.regionName }}</b></span>
-            <span>🗺️ Đang nắm: <b>{{ myWorldEmpire?.weightedRegions || 1 }}/22 vùng</b></span>
-            <span v-if="activeWorld.mode === 'PUBLIC_MATCH'">👥 Chiến Khu: <b>{{ activeWorld.activeHumanCount }}/22 Lãnh Chúa</b></span>
-            <span v-else>👥 Trong Map: <b>{{ activeWorld.activeHumanCount }} Người · {{ Math.max(0, 22 - activeWorld.activeHumanCount) }} Bot</b></span>
+            <span v-if="isFactionLocked" class="wh-lock-pill">🔒 Khóa Phe: <b>{{ regionsByCode[myWorldSeat.regionCode]?.name || myWorldSeat.regionName }}</b></span>
+            <span v-else class="wh-free-pill">🎯 Đấu Luyện Tự Do · Tự chọn bất kỳ phe &amp; vùng nào</span>
+            <span>🗺️ Sở hữu: <b>{{ myWorldEmpire?.weightedRegions || 1 }}/22 vùng</b></span>
+            <span v-if="activeWorld.mode === 'PUBLIC_MATCH' || mp.season?.opponentsFilled">👥 Chiến Khu: <b>{{ activeWorld.activeHumanCount }}/22 Lãnh Chúa</b></span>
+            <span v-else-if="activeWorld.mode === 'FRIENDS_PRIVATE'">👥 Bạn bè đã vào: <b>{{ activeWorld.activeHumanCount }}/22</b> (còn {{ Math.max(0, 22 - activeWorld.activeHumanCount) }} vùng trống)</span>
             <span v-if="myWorldSeat.shieldRemainingSec > 0" class="wh-shield-pill">🛡️ Khiên bảo hộ: {{ Math.ceil(myWorldSeat.shieldRemainingSec / 60) }}p</span>
           </div>
           <div class="wh-lord-tools">
-            <button type="button" class="tiny-cfg-btn" @click="copyWorldInviteCode(activeWorld.inviteCode)">📋 Mã mời: {{ activeWorld.inviteCode }}</button>
-            <button type="button" class="tiny-cfg-btn" @click="openWorldInviteFriends">👥 Mời bạn vào Map #{{ String(activeWorld.worldNumber).padStart(2, '0') }}</button>
-            <button type="button" class="tiny-cfg-btn danger-mini" @click="handleLeaveActiveWorld">Rời Map</button>
+            <template v-if="activeWorld.mode === 'FRIENDS_PRIVATE'">
+              <button type="button" class="tiny-cfg-btn" @click="copyWorldInviteCode(activeWorld.inviteCode)">📋 Mã mời: {{ activeWorld.inviteCode }}</button>
+              <button type="button" class="tiny-cfg-btn" @click="openWorldInviteFriends">👥 Mời Bạn Bè</button>
+              <button
+                v-if="activeWorld.activeHumanCount < 22 && activeWorld.hostUserId === auth.user?.id"
+                type="button"
+                class="tiny-cfg-btn fill-btn"
+                :disabled="worldBusy"
+                @click="handleFillFriendsOpponents"
+              >
+                ⚔️ Ghép Đủ 22 Lãnh Chúa (Bù Ngang Trình)
+              </button>
+            </template>
+            <button type="button" class="tiny-cfg-btn danger-mini" @click="handleLeaveActiveWorld">Rời Map Này</button>
           </div>
         </div>
         <div v-else class="wh-status-msg">
@@ -1722,20 +1852,23 @@ onBeforeUnmount(() => {
           <button v-if="activeWorld.status === 'ACTIVE' && activeWorld.botRegionsOpen > 0" type="button" class="tiny-cfg-btn" @click="handleSelectOrJoinWorld(activeWorld.id)">⚔️ Tham Gia Map Này Ngay</button>
         </div>
 
-        <!-- KHUNG MỜI BẠN BÈ VÀO CHUNG MAP #N -->
-        <div v-if="showWorldInvitePanel && activeWorld" class="wh-invite-drawer">
-          <small>Chọn bạn bè để mời trực tiếp vào <b>Map #{{ String(activeWorld.worldNumber).padStart(2, '0') }}</b> (nhận vùng đất riêng trên cùng bản đồ 22 vùng):</small>
+        <!-- KHUNG MỜI BẠN BÈ RÕ RÀNG CHO PHÒNG BẠN BÈ -->
+        <div v-if="(showWorldInvitePanel || activeWorld.mode === 'FRIENDS_PRIVATE') && activeWorld.mode === 'FRIENDS_PRIVATE' && myWorldSeat?.status === 'ACTIVE'" class="wh-invite-drawer">
+          <div class="wid-head">
+            <small>🤝 <b>Mời bạn bè vào Map #{{ String(activeWorld.worldNumber).padStart(2, '0') }}</b> (mỗi người vào sẽ nhận 1 vùng đất ngẫu nhiên; phần vùng thiếu bấm <b>Ghép Đủ 22 Lãnh Chúa</b> để bù người/bot ngang trình):</small>
+            <button type="button" class="tiny-cfg-btn" @click="loadFreeFriends">🔄 Tải danh sách bạn</button>
+          </div>
           <div v-if="freeFriends.length" class="fc-friends-list">
             <div v-for="fr in freeFriends" :key="fr.userId" class="fc-friend-chip">
               <span><i class="fc-dot" :class="{ on: fr.isOnline }" /> {{ fr.displayName }}</span>
               <button type="button" class="tiny-cfg-btn" @click="mp.inviteFriendToWorld(fr.userId, activeWorld.id); notice = `📨 Đã gửi lời mời vào Map #${String(activeWorld.worldNumber).padStart(2, '0')} cho ${fr.displayName}!`">Mời vào Map</button>
             </div>
           </div>
-          <small v-else class="fc-wait-note">Chưa có bạn bè trong danh sách. Bạn có thể gửi mã mời <b>{{ activeWorld.inviteCode }}</b> cho bạn bè nhập ở trên!</small>
+          <small v-else class="fc-wait-note">Bấm "Tải danh sách bạn" hoặc gửi mã mời <b>{{ activeWorld.inviteCode }}</b> cho bạn bè nhập ở ô Mã mời phía trên!</small>
         </div>
       </div>
 
-      <!-- DANH SÁCH CÁC CHIẾN KHU ĐANG MỞ & ĐÃ THỐNG NHẤT (PHÂN BIỆT THEO SỐ #01, #02, #03...) -->
+      <!-- DANH SÁCH CÁC CHIẾN KHU CỦA BẠN & CHIẾN KHU ĐANG MỞ (PHÂN BIỆT THEO SỐ #01, #02...) -->
       <div v-if="(worldOverview?.activeWorlds?.length || 0) + (worldOverview?.unifiedWorlds?.length || 0) > 0" class="wh-maps-strip">
         <button
           v-for="w in [...(worldOverview?.activeWorlds || []), ...(worldOverview?.unifiedWorlds || []).slice(0, 4)]"
@@ -1743,19 +1876,19 @@ onBeforeUnmount(() => {
           type="button"
           class="wh-map-card"
           :class="{ selected: activeWorld?.id === w.id, unified: w.status === 'UNIFIED', joined: w.mySeatStatus === 'ACTIVE' }"
-          @click="mp.loadWorld(w.id).then(() => anchorSlotsToMyWorldSeat())"
+          @click="mp.loadWorld(w.id).then(() => { anchorSlotsToMyWorldSeat(); if (w.mode === 'FRIENDS_PRIVATE') loadFreeFriends(); })"
         >
           <div class="wmc-head">
             <span class="wmc-num">MAP #{{ String(w.worldNumber).padStart(2, '0') }}</span>
             <span class="wmc-season">Mùa {{ w.seasonNumber }}</span>
-            <span class="wmc-tag" :style="{ color: w.bracket?.color || '#f5d07a' }">{{ w.bracket?.icon || '🗺️' }} {{ w.mode === 'SOLO_BOT' ? 'Luyện Bot' : (w.mode === 'FRIENDS_PRIVATE' ? 'Bạn bè' : w.bracket?.name) }}</span>
+            <span class="wmc-tag" :style="{ color: w.bracket?.color || '#f5d07a' }">{{ w.mode === 'SOLO_BOT' ? '🎯 Đấu Luyện' : (w.mode === 'FRIENDS_PRIVATE' ? '🤝 Bạn bè' : `${w.bracket?.icon || '⚔️'} ${w.bracket?.name}`) }}</span>
           </div>
           <div class="wmc-meta">
-            <span>👥 {{ w.activeHumanCount }}/22 {{ w.mode === 'PUBLIC_MATCH' ? 'Lãnh chúa' : 'Người' }}</span>
+            <span>👥 {{ w.activeHumanCount }}/22 {{ w.mode === 'SOLO_BOT' ? 'Bot AI' : 'Lãnh chúa' }}</span>
             <span v-if="w.status === 'UNIFIED'" class="wmc-champ">👑 {{ w.championName }}</span>
             <span v-else-if="w.topEmpireName">🏆 {{ w.topEmpireName }} ({{ w.topEmpireRegions }}/22)</span>
           </div>
-          <small v-if="w.mySeatStatus === 'ACTIVE'" class="wmc-mine">★ Bạn đang giữ {{ w.myRegionName }}</small>
+          <small v-if="w.mySeatStatus === 'ACTIVE'" class="wmc-mine">★ Phe của bạn: {{ w.myRegionName }}</small>
           <small v-else-if="w.mySeatStatus === 'ELIMINATED'" class="wmc-fallen">Đã diệt quốc</small>
         </button>
       </div>
@@ -1830,19 +1963,24 @@ onBeforeUnmount(() => {
     <!-- LOBBY: BỐ CỤC 2 CỘT CÂN XỨNG GỌN GÀNG (TRÁI: BẢN ĐỒ TƯƠNG TÁC DUY NHẤT · PHẢI: BẢNG ĐIỀU KHIỂN & CHỌN ĐỘ KHÓ BOT) -->
     <template v-if="stage === 'LOBBY'">
       <section class="lobby-top-grid revamped-deck">
-        <!-- CỘT TRÁI: BẢN ĐỒ CHIẾN KHU 22 VÙNG TƯƠNG TÁC TRỰC TIẾP (KHÔNG CÒN LẶP 2 BẢN ĐỒ!) -->
+        <!-- CỘT TRÁI: BẢN ĐỒ CHIẾN KHU 22 VÙNG TƯƠNG TÁC (SÁNG RÕ THẾ LỰC MÌNH SỞ HỮU · LÀM MỜ NHẸ THẾ LỰC KHÁC!) -->
         <div class="deck-map-col">
           <div class="deck-slot-bar panel">
-            <span class="dsb-label"><MapIcon :size="14" /> Đang chọn vùng cho:</span>
+            <span class="dsb-label">
+              <MapIcon :size="14" />
+              <template v-if="isFactionLocked">🔒 Phe cố định: <b style="color:#fde047">{{ regionsByCode[myLockedEmpireCode]?.name || myLockedEmpireCode }}</b> · Bấm vùng địch để đánh</template>
+              <template v-else>🎯 Đấu Luyện Tự Do — Đang chọn vùng cho:</template>
+            </span>
             <div class="slot-indicator">
               <button
                 v-for="i in factionCount"
                 :key="i"
-                :class="{ active: activeSlot === i - 1 }"
+                :class="{ active: activeSlot === i - 1, locked: isFactionLocked && i === 1 }"
                 :style="{ '--sc': FACTION_PALETTE[(i - 1) % FACTION_PALETTE.length] }"
+                :disabled="isFactionLocked && i === 1"
                 @click="activeSlot = i - 1"
               >
-                Phe {{ i }}: {{ regionsByCode[activeRegionCodes[i - 1]]?.short || '?' }}
+                {{ isFactionLocked && i === 1 ? '🔒 ' : '' }}Phe {{ i }}: {{ regionsByCode[activeRegionCodes[i - 1]]?.short || '?' }}
               </button>
             </div>
           </div>
@@ -1854,6 +1992,7 @@ onBeforeUnmount(() => {
             :regions-by-code="regionsByCode"
             :active-slots="selectedParticipants.map((p, idx) => ({ factionId: p.id, regionCode: p.regionCode, displayName: p.regionName, teamId: slotTeams[idx] || 'FFA', color: p.color, kind: p.isAi ? 'AI' : 'HUMAN' }))"
             :selected-region-code="activeRegionCodes[activeSlot] || activeRegionCodes[0]"
+            :my-empire-code="myLockedEmpireCode"
             :attackable-codes="Array.from(attackableRegionSet)"
             :can-advance-season="canAdvanceSeason"
             :compact="true"
@@ -1877,7 +2016,7 @@ onBeforeUnmount(() => {
             <Gamepad2 :size="20" class="cfg-head-ico" />
           </header>
 
-          <div class="quick-presets">
+          <div v-if="isTrainingMode" class="quick-presets">
             <button class="fair-rand-btn" @click="drawRandomBorderMatchup(false)"><Dices :size="14" /> {{ t('cv.btnRandFair', { n: factionCount }) }}</button>
             <button @click="drawRandomBorderMatchup(true)"><Dices :size="14" /> 🎯 Random quanh {{ regionsByCode[selectedCodes[0]]?.short || 'Phe 1' }}</button>
           </div>
@@ -1909,10 +2048,10 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- ĐỘ KHÓ BOT AI (LOW · MEDIUM · HIGH · EXTRA HIGH — DÙNG CHO LUYỆN TẬP & ĐẤU BOT) -->
-          <div class="selector-group bot-diff-group">
+          <!-- ĐỘ KHÓ BOT AI (HIỆN TRONG ĐẤU LUYỆN 100% BOT AI) -->
+          <div v-if="isTrainingMode" class="selector-group bot-diff-group">
             <div class="bot-diff-head">
-              <label>🤖 Độ Khó Bot AI (Training)</label>
+              <label>🎯 Độ Khó Bot AI (Đấu Luyện)</label>
               <span class="bot-diff-active" :style="{ color: activeBotDiffMeta.color }">{{ activeBotDiffMeta.icon }} {{ activeBotDiffMeta.label }} · {{ activeBotDiffMeta.viName }}</span>
             </div>
             <div class="bot-diff-row">
@@ -1932,21 +2071,7 @@ onBeforeUnmount(() => {
             <small class="bot-diff-desc">{{ activeBotDiffMeta.desc }}</small>
           </div>
 
-          <div class="selector-group">
-            <label>🗺️ Loại Chiến Trường</label>
-            <div class="btn-row two-col">
-              <button type="button" :class="{ active: battleTheaterMode === 'LAND' }" @click="battleTheaterMode = 'LAND'">
-                <b>🏔️ Lục Chiến Đại Hán</b>
-                <small>Thành trì, quan đạo &amp; địa hình</small>
-              </button>
-              <button type="button" :class="{ active: battleTheaterMode === 'NAVAL' }" @click="battleTheaterMode = 'NAVAL'">
-                <b>⚓ Thủy Chiến Xích Bích</b>
-                <small>Gió · Thủy triều · Hỏa Thuyền</small>
-              </button>
-            </div>
-          </div>
-
-          <div class="selector-group">
+          <div v-if="isTrainingMode" class="selector-group">
             <label>{{ t('cv.numFactions') }}</label>
             <div class="btn-row five-col">
               <button v-for="n in [2, 3, 4, 5, 6]" :key="n" :class="{ active: factionCount === n }" @click="factionCount = n">
@@ -1957,16 +2082,20 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="selector-group">
-            <label>{{ t('cv.pickEach') }}</label>
+            <label>{{ isFactionLocked ? '⚔️ Phe Cố Định & Mục Tiêu Tiến Đánh' : t('cv.pickEach') }}</label>
             <div class="slot-selects">
               <div v-for="i in factionCount" :key="i" class="slot-select-item" :style="{ '--fc': FACTION_PALETTE[(i - 1) % FACTION_PALETTE.length] }">
                 <span>
-                  Phe {{ i }}
+                  {{ isFactionLocked && i === 1 ? '🔒 Phe của bạn (Cố định)' : isFactionLocked && i === 2 ? '🎯 Vùng địch tiến đánh' : `Phe ${i}` }}
                   <em v-if="slotTeams[i - 1] && slotTeams[i - 1] !== 'FFA'" class="team-mini-tag">
                     {{ slotTeams[i - 1] === 'TEAM_1' ? t('cv.team1') : slotTeams[i - 1] === 'TEAM_2' ? t('cv.team2') : t('cv.team3') }}
                   </em>
                 </span>
-                <select :value="selectedCodes[i - 1]" @change="setSlotRegion(i - 1, $event.target.value)">
+                <select
+                  :value="selectedCodes[i - 1]"
+                  :disabled="isFactionLocked && i === 1"
+                  @change="setSlotRegion(i - 1, $event.target.value)"
+                >
                   <option
                     v-for="r in regionsList"
                     :key="r.code"
@@ -1978,7 +2107,7 @@ onBeforeUnmount(() => {
                 </select>
               </div>
             </div>
-            <div v-if="factionCount >= 3" class="balance-team-bar">
+            <div v-if="isTrainingMode && factionCount >= 3" class="balance-team-bar">
               <button type="button" class="bal-btn gold" @click="applyAutoBalancedTeams(2)">{{ t('cv.bal2') }}</button>
               <button v-if="factionCount >= 5" type="button" class="bal-btn gold" @click="applyAutoBalancedTeams(3)">{{ t('cv.bal3') }}</button>
               <button type="button" class="bal-btn" @click="clearTeamsToFfa">{{ t('cv.btnFfa') }}</button>
@@ -1990,24 +2119,20 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div class="selector-group">
+          <div v-if="isTrainingMode" class="selector-group">
             <label>{{ t('cv.playMode') }}</label>
-            <div class="btn-row two-col">
+            <div class="btn-row three-col">
               <button :class="{ active: controlMode === 'PVE_1P' }" @click="controlMode = 'PVE_1P'">
-                <Swords :size="14" /><b>1P vs {{ factionCount - 1 }} AI</b>
+                <Swords :size="14" /><b>1P vs {{ factionCount - 1 }} Bot</b>
                 <small>{{ t('cv.pm1p') }}</small>
               </button>
               <button :class="{ active: controlMode === 'PVP_2P' }" @click="controlMode = 'PVP_2P'">
-                <Users :size="14" /><b>2P + {{ Math.max(0, factionCount - 2) }} AI</b>
+                <Users :size="14" /><b>2P + {{ Math.max(0, factionCount - 2) }} Bot</b>
                 <small>{{ t('cv.pm2p') }}</small>
               </button>
               <button :class="{ active: controlMode === 'AI_VS_AI' }" @click="controlMode = 'AI_VS_AI'">
                 <Bot :size="14" /><b>{{ t('cv.pmObs', { n: factionCount }) }}</b>
                 <small>{{ t('cv.pmObsSub') }}</small>
-              </button>
-              <button type="button" :class="{ active: showFriendCoop || Boolean(activeFreeWaitingRoom) }" @click="openFriendCoopPanel">
-                <Users :size="14" /><b>{{ t('cv.pmFriends') }}</b>
-                <small>{{ t('cv.pmFriendsSub') }}</small>
               </button>
             </div>
           </div>
@@ -2196,7 +2321,7 @@ onBeforeUnmount(() => {
         @update-controls="updateControlProfiles"
         @match-recorded="(r) => { recordMatchHistoryOnce(r); if (!props.campaignStage) reportLocalSeasonOnce(r); }"
         @match-end="onMatchEnd"
-        @exit="(props.campaignStage || props.activeRoom || props.resumeSession) ? emit('open-lobby') : (stage = 'LOBBY')"
+        @exit="(props.campaignStage || props.activeRoom || props.resumeSession || props.navalPreset) ? emit('open-lobby') : (stage = 'LOBBY')"
       />
     </template>
 
@@ -2576,6 +2701,26 @@ onBeforeUnmount(() => {
 .wh-skill-badge small{color:#94a3b8;font-size:.69rem}
 
 .wh-actions-row{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
+.wh-modes-trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.wh-mode-card{padding:12px 13px;border-radius:12px;border:1px solid rgba(148,163,184,.25);background:rgba(15,23,42,.82);display:grid;gap:8px;align-content:space-between;transition:all .18s ease}
+.wh-mode-card.pub.active{border-color:#facc15;background:linear-gradient(155deg,rgba(56,38,14,.68),rgba(15,23,42,.95));box-shadow:0 0 18px rgba(250,204,21,.2)}
+.wh-mode-card.frd.active{border-color:#38bdf8;background:linear-gradient(155deg,rgba(12,52,78,.68),rgba(15,23,42,.95));box-shadow:0 0 18px rgba(56,189,248,.22)}
+.wh-mode-card.trn.active{border-color:#a78bfa;background:linear-gradient(155deg,rgba(56,28,92,.68),rgba(15,23,42,.95));box-shadow:0 0 18px rgba(167,139,250,.22)}
+.wmc-top{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.wmc-top b{font-size:.86rem;color:#f8fafc}
+.wmc-slot-cap{padding:2px 7px;border-radius:99px;font-size:.67rem;font-weight:800;background:rgba(255,255,255,.08);color:#fde68a;border:1px solid rgba(250,204,21,.35)}
+.wh-mode-card p{margin:0;font-size:.73rem;color:#cbd5e1;line-height:1.4}
+.wh-mode-card p b{color:#f8fafc}
+.wmc-frd-actions{display:grid;gap:6px}
+.wh-code-mini{display:flex;gap:5px}
+.wh-code-mini input{flex:1;min-width:0;padding:6px 9px;border-radius:8px;border:1px solid rgba(125,211,252,.35);background:rgba(10,16,28,.9);color:#f0f9ff;font-size:.74rem;text-transform:uppercase}
+.wh-lock-pill{padding:2px 9px;border-radius:99px;background:rgba(250,204,21,.16);border:1px solid rgba(250,204,21,.55);color:#fef08a;font-weight:800}
+.wh-free-pill{padding:2px 9px;border-radius:99px;background:rgba(167,139,250,.18);border:1px solid rgba(167,139,250,.55);color:#e9d5ff;font-weight:800}
+.fill-btn{border-color:#4ade80 !important;background:linear-gradient(135deg,rgba(22,163,74,.45),rgba(14,116,144,.4)) !important;color:#dcfce7 !important}
+.wid-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.btn-row.three-col{grid-template-columns:repeat(3,1fr)}
+.slot-indicator button.locked{opacity:.9;border-color:#facc15;cursor:not-allowed}
+@media(max-width:960px){.wh-modes-trio{grid-template-columns:1fr}}
 .wh-action-btn{display:inline-flex;align-items:center;gap:7px;padding:9px 14px;border-radius:11px;font-size:.8rem;font-weight:800;cursor:pointer;border:1px solid transparent;transition:all .18s ease}
 .wh-action-btn:disabled{opacity:.55;cursor:not-allowed}
 .wh-action-btn.primary-aurora{color:#0f172a;border-color:#fef08a;background:linear-gradient(125deg,#fde047,#f59e0b 55%,#fb7185);background-size:180% 180%;animation:auroraShift 5s ease infinite;box-shadow:0 6px 20px rgba(245,158,11,.35)}

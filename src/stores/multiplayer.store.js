@@ -561,6 +561,12 @@ const state = reactive({
     return state.applyWorldDetail(data);
   },
 
+  async fillFriendsWorldOpponents(worldId = state.activeWorld?.id) {
+    if (!worldId) return null;
+    const { data } = await api.post(`/worlds/${worldId}/fill-opponents`);
+    return state.applyWorldDetail(data);
+  },
+
   async leaveWorld(worldId = state.activeWorld?.id) {
     if (!worldId) return;
     await api.post(`/worlds/${worldId}/leave`);

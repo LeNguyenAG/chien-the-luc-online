@@ -375,6 +375,20 @@ export async function initDatabase() {
     if (fColSet.has('friend_id') && !fColSet.has('addressee_id')) {
       await conn.query('ALTER TABLE `friendships` CHANGE COLUMN `friend_id` `addressee_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL').catch(() => {});
     }
+
+    // Bảng lưu các migration chạy 1 lần duy nhất (ví dụ: dọn sạch các phòng Chiến Khu cũ bị spam trước khi áp luật tối đa 3 phòng/3 chế độ)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`app_migrations\` (
+        \`id\` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`applied_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    const [migRows] = await conn.query("SELECT 1 FROM app_migrations WHERE id = 'worlds_v2_reset_spam_rooms' LIMIT 1");
+    if (!migRows.length) {
+      await conn.query('DELETE FROM season_worlds').catch(() => {});
+      await conn.query("INSERT IGNORE INTO app_migrations (id) VALUES ('worlds_v2_reset_spam_rooms')").catch(() => {});
+    }
   } finally {
     conn.release();
   }

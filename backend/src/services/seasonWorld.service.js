@@ -277,7 +277,7 @@ export async function getWorldDetail(worldId, currentUserId = null, { includeInt
      ORDER BY s.status ASC, s.max_regions_held DESC, s.wins DESC`,
     [worldId],
   );
-  const isDisguisedPublic = w.mode === 'PUBLIC_MATCH';
+  const isDisguisedPublic = w.mode === 'PUBLIC_MATCH' || Boolean(parseJsonSafe(w.state_json, null)?.opponentsFilled);
   const rawSeats = seatRows.map((r) => serializeSeatRow(r, { hideBotFlag: isDisguisedPublic && !includeInternal }));
   const seats = includeInternal
     ? rawSeats
@@ -357,6 +357,21 @@ export async function createSeasonWorld(userId, {
   if (!skill) throw new Error('Không tìm thấy hồ sơ người chơi.');
 
   const validMode = ['PUBLIC_MATCH', 'FRIENDS_PRIVATE', 'SOLO_BOT'].includes(mode) ? mode : 'PUBLIC_MATCH';
+
+  // CHỐNG SPAM PHÒNG NGHIÊM NGẶT: Mỗi tài khoản chỉ được có DUY NHẤT 1 Chiến Khu đang hoạt động cho MỖI chế độ (tối đa 3 phòng khác loại!)
+  const [existingSameMode] = await pool.query(
+    `SELECT w.id, w.world_number
+     FROM season_world_seats s
+     JOIN season_worlds w ON w.id = s.world_id
+     WHERE s.user_id = ? AND s.status = 'ACTIVE' AND w.status = 'ACTIVE' AND w.mode = ?
+     LIMIT 1`,
+    [userId, validMode],
+  );
+  if (existingSameMode.length) {
+    // Trả luôn Chiến Khu đang hoạt động của chế độ đó thay vì tạo spam phòng mới!
+    return getWorldDetail(existingSameMode[0].id, userId);
+  }
+
   const worldNumber = await allocateNextWorldNumber();
   const bracket = validMode === 'PUBLIC_MATCH'
     ? (skillBracket ? getBracketByCode(skillBracket) : skill.bracket)
@@ -365,13 +380,14 @@ export async function createSeasonWorld(userId, {
   const defaultName = validMode === 'PUBLIC_MATCH'
     ? `Chiến Khu #${String(worldNumber).padStart(2, '0')} · Mùa ${seasonNumber} (${bracket.name})`
     : validMode === 'FRIENDS_PRIVATE'
-      ? `Chiến Khu #${String(worldNumber).padStart(2, '0')} · Phòng Bạn (${skill.displayName})`
-      : `Chiến Khu #${String(worldNumber).padStart(2, '0')} · Đấu Bot (${skill.displayName})`;
+      ? `Chiến Khu Bạn Bè #${String(worldNumber).padStart(2, '0')} (${skill.displayName})`
+      : `Đấu Luyện #${String(worldNumber).padStart(2, '0')} (${skill.displayName})`;
   const finalName = String(name || defaultName).trim().slice(0, 120) || defaultName;
   const worldId = crypto.randomUUID();
   const inviteCode = makeWorldInviteCode(worldNumber);
   const freshSeason = createFreshSeason(seasonNumber, []);
   freshSeason.seasonName = `Mùa ${seasonNumber} · Map #${String(worldNumber).padStart(2, '0')}`;
+  freshSeason.opponentsFilled = validMode === 'PUBLIC_MATCH';
 
   await pool.query(
     `INSERT INTO season_worlds
@@ -392,11 +408,13 @@ export async function createSeasonWorld(userId, {
     ],
   );
 
+  // Tranh Bá & Phòng Bạn Bè: RANDOM vùng đất ngẫu nhiên công bằng! Chỉ Đấu Luyện (SOLO_BOT) mới cho tự chọn vùng khởi đầu!
   const openCodes = [...ALL_REGION_CODES];
+  const allowCustomStart = validMode === 'SOLO_BOT';
   const assignedRegion = pickBestSpawnRegion(
     openCodes,
     [],
-    preferredRegion && ALL_REGION_CODES.includes(preferredRegion) ? preferredRegion : null,
+    allowCustomStart && preferredRegion && ALL_REGION_CODES.includes(preferredRegion) ? preferredRegion : null,
   );
 
   await pool.query(
@@ -412,6 +430,41 @@ export async function createSeasonWorld(userId, {
   }
 
   return getWorldDetail(worldId, userId);
+}
+
+/**
+ * Dành cho Phòng Bạn Bè: sau khi mời xong bạn bè, ghép bù tài khoản người/bot ngang trình độ vào toàn bộ vùng còn thiếu cho đủ 22 lãnh chúa!
+ */
+export async function fillFriendsWorldOpponents(worldId, requesterUserId) {
+  const [[w]] = await pool.query('SELECT * FROM season_worlds WHERE id = ? LIMIT 1', [worldId]);
+  if (!w) throw new Error('Không tìm thấy Chiến Khu.');
+  if (w.mode !== 'FRIENDS_PRIVATE') throw new Error('Chỉ áp dụng cho Chiến Khu Bạn Bè.');
+  if (w.status !== 'ACTIVE') throw new Error('Chiến Khu này đã kết thúc.');
+  if (w.host_user_id && w.host_user_id !== requesterUserId) {
+    throw new Error('Chỉ chủ Chiến Khu Bạn Bè mới có thể ghép bù đối thủ.');
+  }
+
+  const [seatRows] = await pool.query(
+    'SELECT region_code, skill_power FROM season_world_seats WHERE world_id = ?',
+    [worldId],
+  );
+  const takenRegions = seatRows.map((r) => r.region_code);
+  const avgPower = seatRows.length
+    ? Math.round(seatRows.reduce((s, r) => s + Number(r.skill_power || 120), 0) / seatRows.length)
+    : 150;
+  const targetBracket = getBracketForPower(avgPower);
+
+  await populateDisguisedBotsForWorld(worldId, targetBracket, takenRegions);
+
+  const curSeason = parseJsonSafe(w.state_json, createFreshSeason(w.season_number || 1));
+  curSeason.opponentsFilled = true;
+  await pool.query('UPDATE season_worlds SET state_json = ?, skill_bracket = ? WHERE id = ?', [
+    JSON.stringify(curSeason),
+    targetBracket.code,
+    worldId,
+  ]);
+
+  return getWorldDetail(worldId, requesterUserId);
 }
 
 /**
@@ -472,7 +525,8 @@ export async function autoJoinPublicWorld(userId, preferredRegion = null) {
     if (!detail.openBotRegions.length) continue;
 
     const realSeats = detail.seats.filter((s) => !s._isBotInternal);
-    const spawnCode = pickBestSpawnRegion(detail.openBotRegions, realSeats, preferredRegion);
+    // Tranh Bá Công Khai: luôn RANDOM vùng đất công bằng cho mọi người chơi!
+    const spawnCode = pickBestSpawnRegion(detail.openBotRegions, realSeats, null);
     if (!spawnCode) continue;
 
     try {
@@ -530,8 +584,21 @@ export async function joinSpecificWorld(userId, worldIdOrCode, preferredRegion =
   const skill = await computeUserSkillProfile(userId);
   if (!skill) throw new Error('Không tìm thấy hồ sơ người chơi.');
 
+  const [existingSameMode] = await pool.query(
+    `SELECT w.id, w.world_number
+     FROM season_world_seats s
+     JOIN season_worlds w ON w.id = s.world_id
+     WHERE s.user_id = ? AND s.status = 'ACTIVE' AND w.status = 'ACTIVE' AND w.mode = ? AND w.id != ?
+     LIMIT 1`,
+    [userId, w.mode, w.id],
+  );
+  if (existingSameMode.length) {
+    throw new Error(`Bạn đang tham gia Map #${String(existingSameMode[0].world_number).padStart(2, '0')} cùng chế độ này. Hãy rời Map cũ trước để tránh tạo nhiều phòng trùng loại!`);
+  }
+
   const realSeats = detail.seats.filter((s) => !s._isBotInternal);
-  const spawnCode = pickBestSpawnRegion(detail.openBotRegions, realSeats, preferredRegion);
+  // Random vùng đất công bằng khi tham gia Chiến Khu Công Khai / Bạn Bè!
+  const spawnCode = pickBestSpawnRegion(detail.openBotRegions, realSeats, w.mode === 'SOLO_BOT' ? preferredRegion : null);
   await pool.query(
     `DELETE s FROM season_world_seats s
      JOIN users u ON u.id = s.user_id

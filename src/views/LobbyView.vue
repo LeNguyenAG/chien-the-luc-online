@@ -61,12 +61,36 @@ const REGION_OPTIONS = [
   { code: 'CAO_CAU_LY', get label() { return t('data.map.outer.CAO_CAU_LY.name'); } },
 ];
 
-const emit = defineEmits(['enter-game', 'enter-room-game', 'start-campaign', 'logout']);
+const emit = defineEmits(['enter-game', 'enter-room-game', 'start-campaign', 'start-naval', 'logout']);
 
 const auth = useAuthStore();
 const mp = useMultiplayerStore();
 
-const lobbyTab = ref('CAMPAIGN'); // 'CAMPAIGN' | 'RANKED' | 'ARMY' | 'HISTORY' | 'FRIENDS' | 'ROOMS'
+const lobbyTab = ref('CAMPAIGN'); // 'CAMPAIGN' | 'RANKED' | 'NAVAL' | 'ARMY' | 'HISTORY' | 'FRIENDS' | 'ROOMS'
+const navalFactionCount = ref(2);
+const navalBotDifficulty = ref('MEDIUM');
+const navalHomeCode = ref('DUONG_CHAU');
+const NAVAL_FLEET_CHOICES = [
+  { code: 'DUONG_CHAU', name: 'Thủy Quân Giang Đông (Ngô)', sub: 'Lợi thế hỏa công & thuyền chiến tốc độ' },
+  { code: 'KINH_CHAU', name: 'Hạm Đội Kinh Châu (Thục)', sub: 'Đảo lớn phòng thủ chắc & tầm tiếp vận rộng' },
+  { code: 'THANH_CHAU', name: 'Bắc Hải Thủy Sư (Ngụy)', sub: 'Lâu Thuyền giáp dày, hỏa lực áp đảo' },
+  { code: 'GIAO_CHAU', name: 'Nam Hải Đảo Quân', sub: 'Cơ động đánh úp, lợi dụng thủy triều cạn' },
+];
+const NAVAL_DIFF_CHOICES = [
+  { id: 'LOW', label: '🟢 Low', sub: 'Tập chơi' },
+  { id: 'MEDIUM', label: '🔵 Medium', sub: 'Tiêu chuẩn' },
+  { id: 'HIGH', label: '🟠 High', sub: 'Cao thủ' },
+  { id: 'EXTRA_HIGH', label: '🔴 Extra High', sub: 'Địa ngục' },
+];
+function launchNavalBattle() {
+  const pool = ['DUONG_CHAU', 'KINH_CHAU', 'THANH_CHAU', 'GIAO_CHAU'];
+  const ordered = [navalHomeCode.value, ...pool.filter((c) => c !== navalHomeCode.value)];
+  emit('start-naval', {
+    factionCount: Number(navalFactionCount.value || 2),
+    botDifficulty: navalBotDifficulty.value,
+    codes: ordered.slice(0, Number(navalFactionCount.value || 2)),
+  });
+}
 const showProfileModal = ref(false);
 const pendingFriendCount = ref(0);
 
@@ -423,6 +447,9 @@ onBeforeUnmount(() => {
         <button type="button" class="ranked-nav-btn" :class="{ active: lobbyTab === 'RANKED' }" @click="lobbyTab = 'RANKED'">
           <Flame :size="16" /> {{ t('lobby.tabRanked') }}
         </button>
+        <button type="button" class="tab-naval" :class="{ active: lobbyTab === 'NAVAL' }" @click="lobbyTab = 'NAVAL'">
+          ⚓ Thủy Chiến <span class="tab-new-tag">MỚI</span>
+        </button>
         <button type="button" class="tab-army" :class="{ active: lobbyTab === 'ARMY' }" @click="lobbyTab = 'ARMY'">
           <Shield :size="16" /> {{ t('lobby.tabArmy') }}
         </button>
@@ -448,6 +475,65 @@ onBeforeUnmount(() => {
         @back="lobbyTab = 'CAMPAIGN'"
         @match-found="(m) => emit('enter-room-game', m?.room || mp.currentRoom)"
       />
+
+      <!-- CHẾ ĐỘ GAME RIÊNG: THỦY CHIẾN XÍCH BÍCH & HẢI ĐẢO -->
+      <section v-else-if="lobbyTab === 'NAVAL'" class="panel naval-hub-panel">
+        <div class="nh-hero">
+          <div>
+            <span class="nh-eyebrow">⚓ CHẾ ĐỘ GAME MỚI · XÍCH BÍCH &amp; QUẦN ĐẢO TAM QUỐC</span>
+            <h2>Đại Chiến Thủy Sư — Gió Đông · Thủy Triều · Hỏa Thuyền</h2>
+            <p>Chiến trường hải đảo độc lập với bán đảo nhiều thành trì nối đường bộ và đại dương mở để hạm đội tự do hành quân. Làm chủ 3 lớp chiến thuyền (<b>Mông Xung</b>, <b>Lâu Thuyền</b>, <b>Hỏa Thuyền</b>), tận dụng <b>Hướng Gió (+35% tốc · +45% Hỏa Công)</b>, <b>Triều Lên / Nước Ròng</b> và giăng <b>Cọc Ngầm</b> mai phục địch!</p>
+          </div>
+          <div class="nh-badges">
+            <span>⛵ Tự Do Vượt Biển</span>
+            <span>🧭 Gió Đông Đổi Chiều</span>
+            <span>🌊 Triều Lên / Nước Ròng</span>
+            <span>🔥 Hỏa Thuyền Cảm Tử</span>
+            <span>🪵 Cọc Ngầm Mai Phục</span>
+          </div>
+        </div>
+
+        <div class="nh-setup-grid">
+          <div class="nh-card">
+            <label>🏴 Chọn Hạm Đội Xuất Phát</label>
+            <div class="nh-fleet-list">
+              <button
+                v-for="fl in NAVAL_FLEET_CHOICES"
+                :key="fl.code"
+                type="button"
+                class="nh-opt-btn"
+                :class="{ active: navalHomeCode === fl.code }"
+                @click="navalHomeCode = fl.code"
+              >
+                <b>{{ fl.name }}</b>
+                <small>{{ fl.sub }}</small>
+              </button>
+            </div>
+          </div>
+
+          <div class="nh-card">
+            <label>⚓ Số Hạm Đội Tham Chiến</label>
+            <div class="nh-pill-row">
+              <button v-for="n in [2, 3, 4]" :key="n" type="button" class="nh-pill" :class="{ active: navalFactionCount === n }" @click="navalFactionCount = n">
+                <b>{{ n }} Hạm Đội</b>
+                <small>{{ n === 2 ? '1 vs 1 Xích Bích' : n === 3 ? 'Tam Quốc Thủy Chiến' : 'Tứ Hải Tranh Hùng' }}</small>
+              </button>
+            </div>
+
+            <label style="margin-top:8px">🤖 Độ Khó Thủy Sư AI</label>
+            <div class="nh-pill-row four">
+              <button v-for="lv in NAVAL_DIFF_CHOICES" :key="lv.id" type="button" class="nh-pill" :class="{ active: navalBotDifficulty === lv.id }" @click="navalBotDifficulty = lv.id">
+                <b>{{ lv.label }}</b>
+                <small>{{ lv.sub }}</small>
+              </button>
+            </div>
+
+            <button type="button" class="nh-launch-btn" @click="launchNavalBattle">
+              ⚓ RA KHƠI ĐẠI CHIẾN THỦY SƯ NGAY ({{ navalFactionCount }} Hạm Đội)
+            </button>
+          </div>
+        </div>
+      </section>
 
       <ArmyUpgradeView
         v-else-if="lobbyTab === 'ARMY'"
@@ -841,6 +927,198 @@ onBeforeUnmount(() => {
   border-color: #6bc0f2;
   background: linear-gradient(180deg, rgba(40, 104, 158, 0.74), rgba(22, 60, 96, 0.88));
   box-shadow: inset 0 1px 0 rgba(190, 234, 255, 0.35), 0 6px 18px rgba(52, 130, 196, 0.34);
+}
+
+.lobby-tabs .tab-naval {
+  color: #bae6fd;
+  border-color: rgba(34, 211, 238, 0.38);
+}
+
+.lobby-tabs .tab-naval.active {
+  color: #ecfeff;
+  border-color: #22d3ee;
+  background: linear-gradient(180deg, rgba(8, 145, 178, 0.82), rgba(14, 78, 114, 0.92));
+  box-shadow: inset 0 1px 0 rgba(165, 243, 252, 0.4), 0 6px 18px rgba(6, 182, 212, 0.42);
+}
+
+.tab-new-tag {
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-size: 9px;
+  font-weight: 900;
+  color: #082f49;
+  background: linear-gradient(135deg, #67e8f9, #fde047);
+}
+
+.naval-hub-panel {
+  padding: 20px 22px;
+  display: grid;
+  gap: 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(34, 211, 238, 0.38);
+  border-top: 3px solid #22d3ee;
+  background: radial-gradient(circle at 88% 12%, rgba(6, 182, 212, 0.22), transparent 42%),
+              radial-gradient(circle at 12% 90%, rgba(249, 115, 22, 0.14), transparent 40%),
+              linear-gradient(155deg, rgba(11, 25, 42, 0.96), rgba(8, 15, 28, 0.98));
+}
+
+.nh-hero {
+  display: grid;
+  gap: 10px;
+}
+
+.nh-eyebrow {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #67e8f9;
+}
+
+.nh-hero h2 {
+  margin: 2px 0;
+  font-size: 1.4rem;
+  color: #f0f9ff;
+}
+
+.nh-hero p {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #cbd5e1;
+  line-height: 1.5;
+  max-width: 860px;
+}
+
+.nh-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.nh-badges span {
+  padding: 4px 10px;
+  border-radius: 99px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: rgba(14, 116, 144, 0.28);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #e0f2fe;
+}
+
+.nh-setup-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.1fr;
+  gap: 14px;
+}
+
+.nh-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  background: rgba(15, 23, 42, 0.8);
+  display: grid;
+  gap: 9px;
+  align-content: start;
+}
+
+.nh-card label {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #bae6fd;
+}
+
+.nh-fleet-list {
+  display: grid;
+  gap: 7px;
+}
+
+.nh-opt-btn {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.9);
+  color: #e2e8f0;
+  text-align: left;
+  cursor: pointer;
+  display: grid;
+  gap: 2px;
+  transition: all 0.16s ease;
+}
+
+.nh-opt-btn small {
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.nh-opt-btn.active,
+.nh-opt-btn:hover {
+  border-color: #22d3ee;
+  background: linear-gradient(135deg, rgba(8, 145, 178, 0.32), rgba(15, 23, 42, 0.92));
+  color: #ecfeff;
+}
+
+.nh-pill-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.nh-pill-row.four {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.nh-pill {
+  padding: 9px 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  background: rgba(15, 23, 42, 0.88);
+  color: #e2e8f0;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.nh-pill small {
+  font-size: 0.68rem;
+  color: #94a3b8;
+}
+
+.nh-pill.active,
+.nh-pill:hover {
+  border-color: #38bdf8;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.3), rgba(56, 189, 248, 0.15));
+  color: #f0f9ff;
+}
+
+.nh-launch-btn {
+  margin-top: 8px;
+  padding: 13px 16px;
+  border-radius: 12px;
+  border: 1.5px solid #67e8f9;
+  background: linear-gradient(120deg, #06b6d4, #2563eb 55%, #f59e0b);
+  color: #f8fafc;
+  font-size: 0.94rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 10px 26px rgba(6, 182, 212, 0.35);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.nh-launch-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 32px rgba(6, 182, 212, 0.5);
+}
+
+@media (max-width: 820px) {
+  .nh-setup-grid {
+    grid-template-columns: 1fr;
+  }
+  .nh-pill-row.four {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
 .lobby-tabs .tab-rooms.active {

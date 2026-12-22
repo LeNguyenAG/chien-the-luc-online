@@ -22,6 +22,7 @@ const mp = useMultiplayerStore();
 const activeScreen = ref('LOBBY'); // 'LOBBY' | 'GAME'
 const activeRoom = ref(null);
 const activeCampaignStage = ref(null);
+const activeNavalPreset = ref(null);
 const resumeSession = ref(null);
 const pendingResume = ref(null);
 const surrenderingResume = ref(false);
@@ -142,6 +143,7 @@ async function handleSurrenderResume() {
 function handleEnterSoloGame() {
   activeRoom.value = null;
   activeCampaignStage.value = null;
+  activeNavalPreset.value = null;
   resumeSession.value = null;
   activeScreen.value = 'GAME';
 }
@@ -149,6 +151,7 @@ function handleEnterSoloGame() {
 function handleEnterRoomGame(room) {
   activeRoom.value = room || mp.currentRoom || null;
   activeCampaignStage.value = null;
+  activeNavalPreset.value = null;
   resumeSession.value = null;
   activeScreen.value = 'GAME';
 }
@@ -156,12 +159,22 @@ function handleEnterRoomGame(room) {
 function handleStartCampaign(stage) {
   activeRoom.value = null;
   activeCampaignStage.value = stage || null;
+  activeNavalPreset.value = null;
+  resumeSession.value = null;
+  activeScreen.value = 'GAME';
+}
+
+function handleStartNaval(preset) {
+  activeRoom.value = null;
+  activeCampaignStage.value = null;
+  activeNavalPreset.value = preset || { factionCount: 2, botDifficulty: 'MEDIUM' };
   resumeSession.value = null;
   activeScreen.value = 'GAME';
 }
 
 function handleOpenLobby() {
   activeScreen.value = 'LOBBY';
+  activeNavalPreset.value = null;
   resumeSession.value = null;
   checkActiveMatch();
   if (auth.isAuthenticated) army.fetchProfile().catch(() => {});
@@ -264,6 +277,7 @@ onBeforeUnmount(() => {
       @enter-game="handleEnterSoloGame"
       @enter-room-game="handleEnterRoomGame"
       @start-campaign="handleStartCampaign"
+      @start-naval="handleStartNaval"
       @logout="handleLogout"
     />
 
@@ -286,6 +300,9 @@ onBeforeUnmount(() => {
         <div v-else-if="activeCampaignStage" class="active-room-pill">
           {{ t('app.campaignChapter', { chapter: activeCampaignStage.chapter }) }} <b>{{ activeCampaignStage.name }}</b>
         </div>
+        <div v-else-if="activeNavalPreset" class="active-room-pill">
+          ⚓ Thủy Chiến Xích Bích · <b>{{ activeNavalPreset.factionCount || 2 }} Hạm Đội</b>
+        </div>
 
         <div class="game-topbar-right">
           <span class="user-tag">{{ auth.user?.displayName }} (@{{ auth.user?.username }})</span>
@@ -298,6 +315,7 @@ onBeforeUnmount(() => {
       <ConquestView
         :active-room="activeRoom"
         :campaign-stage="activeCampaignStage"
+        :naval-preset="activeNavalPreset"
         :resume-session="resumeSession"
         @open-lobby="handleOpenLobby"
         @enter-room-game="handleEnterRoomGame"

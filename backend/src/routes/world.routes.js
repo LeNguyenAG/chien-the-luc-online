@@ -3,6 +3,7 @@ import { requireAuth } from '../middleware/auth.middleware.js';
 import {
   autoJoinPublicWorld,
   createSeasonWorld,
+  fillFriendsWorldOpponents,
   getUserSeasonTrophies,
   getWorldDetail,
   joinSpecificWorld,
@@ -139,6 +140,27 @@ router.post('/:worldId/battle', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[WORLDS BATTLE]', err);
     return res.status(500).json({ message: err?.message || 'Không thể cập nhật kết quả Chiến Khu.' });
+  }
+});
+
+// POST /api/worlds/:worldId/fill-opponents — Ghép bù đối thủ ngang trình (người/bot) cho đủ 22 lãnh chúa trong Phòng Bạn Bè!
+router.post('/:worldId/fill-opponents', requireAuth, async (req, res) => {
+  try {
+    const detail = await fillFriendsWorldOpponents(req.params.worldId, req.user.id);
+    const io = req.app.get('io');
+    if (io && detail?.world?.id) {
+      io.to(`world:${detail.world.id}`).emit('world:updated', {
+        worldId: detail.world.id,
+        world: detail.world,
+        season: detail.season,
+        empires: detail.empires,
+        seats: detail.seats,
+      });
+    }
+    return res.json(detail);
+  } catch (err) {
+    console.error('[WORLDS FILL OPPONENTS]', err);
+    return res.status(400).json({ message: err?.message || 'Không thể ghép bù đối thủ.' });
   }
 });
 

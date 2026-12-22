@@ -14,6 +14,7 @@ const props = defineProps({
   regionsByCode: { type: Object, default: () => ({}) },
   activeSlots: { type: Array, default: () => [] }, // [{ factionId, regionCode, displayName, teamId, color, kind }]
   selectedRegionCode: { type: String, default: '' },
+  myEmpireCode: { type: String, default: '' },
   attackableCodes: { type: Array, default: () => [] },
   canAdvanceSeason: { type: Boolean, default: false },
   compact: { type: Boolean, default: false },
@@ -212,6 +213,38 @@ const inspectedEmpireCities = computed(() => {
 
 const inspectedEmpireRegionSet = computed(() => new Set(inspectedEmpire.value?.allOwnedCodes || []));
 const attackableCodeSet = computed(() => new Set(props.attackableCodes || []));
+
+const myOwnedRegionSet = computed(() => {
+  const mine = props.myEmpireCode;
+  if (!mine) return new Set();
+  const out = new Set([mine]);
+  const terrs = territories.value || {};
+  for (const [code, t] of Object.entries(terrs)) {
+    if (t?.dominantEmpireCode === mine || t?.shares?.some((s) => s.empireCode === mine && s.share > 0)) {
+      out.add(code);
+    }
+  }
+  return out;
+});
+
+function regionOpacity(code) {
+  const hasFocus = Boolean(props.myEmpireCode);
+  if (!hasFocus) {
+    return inspectedCodeEff.value === code ? 0.78 : inspectedEmpireRegionSet.value.has(code) ? 0.68 : 0.52;
+  }
+  if (myOwnedRegionSet.value.has(code)) return 0.88;
+  if (activeSlotByRegion.value[code]) return 0.76;
+  if (attackableCodeSet.value.has(code)) return 0.54;
+  if (inspectedCodeEff.value === code) return 0.48;
+  return 0.20;
+}
+
+function regionLabelOpacity(code) {
+  if (!props.myEmpireCode) return 1;
+  if (myOwnedRegionSet.value.has(code) || activeSlotByRegion.value[code]) return 1;
+  if (attackableCodeSet.value.has(code) || inspectedCodeEff.value === code) return 0.9;
+  return 0.44;
+}
 
 const inspectedNeighbors = computed(() => {
   const dbReg = inspectedRegionDb.value;
@@ -481,15 +514,21 @@ async function handleDeleteHof(idx) {
           <rect x="-10" y="-15" width="120" height="130" fill="#14181e" rx="3" />
           <image href="/assets/han-imperial-atlas-v1.5.1.png" x="-10" y="-15" width="120" height="130" preserveAspectRatio="xMidYMid slice" opacity="0.58" pointer-events="none" />
 
-          <!-- 22 đa giác lãnh thổ (sơn màu đổi chủ / chia 2 màu theo thành chiếm được!) -->
-          <g v-for="poly in allPolys" :key="poly.code" class="poly-group" @click="handlePolyClick(poly)">
+          <!-- 22 đa giác lãnh thổ (chỉ hiển thị rõ thế lực mình sở hữu/đã chiếm & vùng biên giới có thể đánh; các thế lực khác làm mờ nhẹ!) -->
+          <g
+            v-for="poly in allPolys"
+            :key="poly.code"
+            class="poly-group"
+            :class="{ 'is-dimmed': Boolean(myEmpireCode) && !myOwnedRegionSet.has(poly.code) && !attackableCodeSet.has(poly.code) && !activeSlotByRegion[poly.code] }"
+            @click="handlePolyClick(poly)"
+          >
             <polygon
               :points="poly.pointsAttr"
               :fill="regionFill(poly)"
-              :fill-opacity="inspectedCodeEff === poly.code ? 0.78 : inspectedEmpireRegionSet.has(poly.code) ? 0.68 : 0.52"
-              :stroke="activeSlotByRegion[poly.code] ? '#ffe072' : attackableCodeSet.has(poly.code) ? '#7dffb2' : inspectedCodeEff === poly.code ? '#fff5cc' : inspectedEmpireRegionSet.has(poly.code) ? '#f0cf7b' : '#18140f'"
-              :stroke-width="activeSlotByRegion[poly.code] ? 1.15 : attackableCodeSet.has(poly.code) ? 0.95 : inspectedCodeEff === poly.code ? 0.95 : 0.45"
-              :stroke-dasharray="attackableCodeSet.has(poly.code) && !activeSlotByRegion[poly.code] ? '2.2 1.2' : null"
+              :fill-opacity="regionOpacity(poly.code)"
+              :stroke="myOwnedRegionSet.has(poly.code) ? '#fde047' : activeSlotByRegion[poly.code] ? '#fb923c' : attackableCodeSet.has(poly.code) ? '#38bdf8' : inspectedCodeEff === poly.code ? '#fff5cc' : '#1e293b'"
+              :stroke-width="myOwnedRegionSet.has(poly.code) ? 1.25 : activeSlotByRegion[poly.code] ? 1.1 : attackableCodeSet.has(poly.code) ? 0.95 : inspectedCodeEff === poly.code ? 0.85 : 0.4"
+              :stroke-dasharray="attackableCodeSet.has(poly.code) && !myOwnedRegionSet.has(poly.code) && !activeSlotByRegion[poly.code] ? '2.2 1.2' : null"
             />
           </g>
 
@@ -522,7 +561,7 @@ async function handleDeleteHof(idx) {
           </g>
 
           <!-- Nhãn tên vùng, chủ sở hữu & huy hiệu chia màu -->
-          <g v-for="poly in allPolys" :key="`lbl-${poly.code}`" pointer-events="none">
+          <g v-for="poly in allPolys" :key="`lbl-${poly.code}`" :opacity="regionLabelOpacity(poly.code)" pointer-events="none">
             <circle
               v-if="activeSlotByRegion[poly.code]"
               :cx="poly.label[0]"
@@ -642,6 +681,7 @@ async function handleDeleteHof(idx) {
             v-for="(emp, idx) in empires"
             :key="emp.empireCode"
             class="emp-row"
+            :class="{ 'is-my-empire': myEmpireCode && emp.empireCode === myEmpireCode, 'is-dim-empire': myEmpireCode && emp.empireCode !== myEmpireCode }"
             @click="handlePolyClick({ code: emp.empireCode })"
           >
             <span class="rank-no">{{ idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}` }}</span>
@@ -764,7 +804,11 @@ async function handleDeleteHof(idx) {
 .season-svg.zoomed:active{cursor:grabbing}
 .compact .season-svg{max-height:360px}
 .poly-group{cursor:pointer;transition:opacity .15s}
-.poly-group:hover polygon{fill-opacity:1;stroke:#fff6c8;stroke-width:1.05}
+.poly-group.is-dimmed polygon{filter:saturate(0.55) brightness(0.75)}
+.poly-group:hover polygon{fill-opacity:1;stroke:#fff6c8;stroke-width:1.05;filter:none}
+.emp-row.is-my-empire{border-color:#fde047 !important;background:linear-gradient(135deg,rgba(250,204,21,.22),rgba(15,23,42,.92)) !important;box-shadow:0 0 12px rgba(250,204,21,.22)}
+.emp-row.is-dim-empire{opacity:.68}
+.emp-row.is-dim-empire:hover{opacity:1}
 .map-region-name{fill:#fff8e6;font-size:3.5px;font-weight:800;paint-order:stroke;stroke:#0d0b08;stroke-width:.85px;font-family:Inter,'Segoe UI',Roboto,system-ui,sans-serif;letter-spacing:0}
 .map-region-sub{fill:#ffe599;font-size:2.35px;font-weight:700;paint-order:stroke;stroke:#0d0b08;stroke-width:.6px;font-family:Inter,'Segoe UI',Roboto,system-ui,sans-serif;letter-spacing:0}
 .map-slot-badge{fill:#fff5b8;font-size:2.8px;font-weight:800;paint-order:stroke;stroke:#241305;stroke-width:.85px;font-family:Inter,'Segoe UI',Roboto,system-ui,sans-serif;letter-spacing:0}
