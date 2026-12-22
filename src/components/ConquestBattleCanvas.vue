@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import {
   BookOpen,
   Crown,
@@ -10,6 +10,7 @@ import {
   Info,
   Maximize2,
   Minimize2,
+  Music,
   Pause,
   Play,
   Sliders,
@@ -19,7 +20,7 @@ import {
   X,
 } from '@lucide/vue';
 import { applyGeneralDamage, evaluateAiExperience, playArenaSfx } from '../data/arenaEngine.js';
-import { isWarAudioUnlocked, subscribeWarAudioState, unlockWarAudio } from '../data/warAudioEngine.js';
+import { isWarAudioUnlocked, startWarBgm, stopWarBgm, subscribeWarAudioState, syncWarBgmState, unlockWarAudio } from '../data/warAudioEngine.js';
 import { acquireFocusMode, deepClone } from '../utils/activityManager.js';
 import { clearActiveMatchState, saveActiveMatchState } from '../utils/activeMatchStorage.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
@@ -223,8 +224,13 @@ const WEATHER_DETAILS = Object.freeze({
   },
 });
 const muted = ref(typeof window !== 'undefined' && window.localStorage?.getItem('tts_battle_muted') === '1');
+const bgmMuted = ref(typeof window !== 'undefined' && window.localStorage?.getItem('tts_battle_bgm_muted') === '1');
 const audioUnlocked = ref(isWarAudioUnlocked());
 let unsubAudioState = null;
+
+watch(paused, (isP) => {
+  syncWarBgmState({ paused: Boolean(isP) });
+});
 
 function toggleMute() {
   if (muted.value) {
@@ -232,16 +238,41 @@ function toggleMute() {
     try { window.localStorage?.setItem('tts_battle_muted', '0'); } catch {}
     unlockWarAudio();
     audioUnlocked.value = isWarAudioUnlocked();
+    syncWarBgmState({ muted: false, bgmMuted: bgmMuted.value });
     playArenaSfx('march', false);
   } else if (!audioUnlocked.value) {
     // Trên điện thoại khi trình duyệt chưa cấp quyền âm thanh: chạm 1 lần để mở khóa ngay thay vì tắt tiếng!
     unlockWarAudio();
     audioUnlocked.value = isWarAudioUnlocked();
+    syncWarBgmState({ muted: false, bgmMuted: bgmMuted.value });
     playArenaSfx('march', false);
   } else {
     muted.value = true;
     try { window.localStorage?.setItem('tts_battle_muted', '1'); } catch {}
+    syncWarBgmState({ muted: true });
   }
+}
+
+function toggleBgm() {
+  if (muted.value) {
+    muted.value = false;
+    bgmMuted.value = false;
+    try {
+      window.localStorage?.setItem('tts_battle_muted', '0');
+      window.localStorage?.setItem('tts_battle_bgm_muted', '0');
+    } catch {}
+    unlockWarAudio();
+    audioUnlocked.value = isWarAudioUnlocked();
+    syncWarBgmState({ muted: false, bgmMuted: false });
+    return;
+  }
+  bgmMuted.value = !bgmMuted.value;
+  try { window.localStorage?.setItem('tts_battle_bgm_muted', bgmMuted.value ? '1' : '0'); } catch {}
+  if (!bgmMuted.value) {
+    unlockWarAudio();
+    audioUnlocked.value = isWarAudioUnlocked();
+  }
+  syncWarBgmState({ muted: muted.value, bgmMuted: bgmMuted.value });
 }
 const isBrowserFullscreen = ref(false);
 const isPseudoFullscreen = ref(false);
@@ -803,6 +834,7 @@ function initGame() {
   ];
   pushFeed(t('cb.f.geo', { n: theaterContext?.cityCount || nodes.length, f: ctxFeatures.join(' · ') }));
   pushFeed(t('cb.f.biome', { i: biome.icon, n: biome.name, s: biome.summary }));
+  startWarBgm({ muted: muted.value, bgmMuted: bgmMuted.value });
   playArenaSfx('drum', muted.value);
   setTimeout(() => { if (bannerText.value.includes(titleRegions.toUpperCase())) bannerText.value = ''; }, 2600);
   refreshCachedRegen();
@@ -1934,7 +1966,8 @@ function dispatchMarch(factionId, fromCode, toCode, ratio = 0.5, customOrder = n
     mp.sendPacket('MP_CONQUEST_CMD', { roomId: props.onlineCtx.roomId, cmd: 'MARCH', factionId, fromCode, toCode, ratio, customOrder });
     spawnRing(fromNode.x, fromNode.y, '#ffe680', 54);
     spawnRing(toNode.x, toNode.y, '#ff9852', 46);
-    playArenaSfx('march', muted.value);
+    const isBigOffensive = !isAllyOwner(toNode.ownerId, factionId) && (ratio >= 0.7 || (fromNode.troops * ratio) >= 40);
+    playArenaSfx(isBigOffensive ? 'war_cry' : 'march', muted.value);
     return true;
   }
 
@@ -2105,7 +2138,8 @@ function dispatchMarch(factionId, fromCode, toCode, ratio = 0.5, customOrder = n
     onWater: false,
   });
   if (!isBandit) {
-    playSyncSfx('march');
+    const isBigAssault = !isAllyOwner(toNode.ownerId, factionId) && (actualSent >= 40 || Boolean(convoyGeneral));
+    playSyncSfx(isBigAssault ? 'war_cry' : 'march');
     if (routeCodes.length > 2) {
       showCmdToast(t('cb.t.thruAlly', { n: routeCodes.length - 2, d: toNode.short }));
     }
@@ -2201,7 +2235,7 @@ function useTacticalItem(factionId, preferredIndex = 0) {
     spawnRing(focusNode.x, focusNode.y, '#ff6d2e', radius);
     spawnFloat(focusNode.x, focusNode.y - 44, t('cb.fl.fire', { n: burnedTotal }), '#ffae66');
     pushFeed(t('cb.f.fire', { f: faction.baseName, c: focusNode.name, n: burnedTotal }));
-    playArenaSfx('capture', muted.value);
+    playSyncSfx('bomb');
     syncHud();
     return true;
   }
@@ -2212,7 +2246,7 @@ function useTacticalItem(factionId, preferredIndex = 0) {
     spawnRing(focusNode.x, focusNode.y, '#ffe470', 110);
     spawnFloat(focusNode.x, focusNode.y - 44, t('cb.fl.rapid'), '#fff09c');
     pushFeed(t('cb.f.rapid', { f: faction.baseName }));
-    playArenaSfx('drum', muted.value);
+    playSyncSfx('war_cry');
     syncHud();
     return true;
   }
@@ -2260,7 +2294,7 @@ function useTacticalItem(factionId, preferredIndex = 0) {
     spawnSmoke(enemyNode.x, enemyNode.y, 4);
     spawnFloat(enemyNode.x, enemyNode.y - 44, `🪵 -${dmg}🧱 ${enemyNode.short}!`, '#fdba74');
     pushFeed(`🪵 ${faction.baseName} đẩy Xung Xa phá ${dmg} độ bền tường thành ${enemyNode.name}!`);
-    playArenaSfx('capture', muted.value);
+    playSyncSfx('siege_ram');
     syncHud();
     return true;
   }
@@ -2339,7 +2373,7 @@ function massRally(factionId, targetCode) {
   if (sent > 0) {
     spawnFloat(target.x, target.y - 44, t('cb.fl.rally', { n: sent }), '#ffe59c');
     pushFeed(t('cb.f.rally', { f: state.factionById[factionId]?.baseName, n: sent, c: target.name }));
-    playSyncSfx('march');
+    playSyncSfx('war_cry');
   } else {
     spawnFloat(target.x, target.y - 40, t('cb.fl.rallyNeed'), '#ffad99');
   }
@@ -2851,7 +2885,7 @@ function launchFireShip(factionId) {
   spawnRing(fromNode.x, fromNode.y, '#ff7b24', 86);
   spawnFloat(fromNode.x, fromNode.y - 38, `🔥 Phóng Hỏa Thuyền → ${toNode.short}!`, '#ffbb66');
   pushFeed(`🔥 ${faction.baseName} phóng Hỏa Thuyền cảm tử từ ${fromNode.short} lao thẳng về ${toNode.short}!`);
-  playSyncSfx('cannon');
+  playSyncSfx('fire');
   syncHud();
   return true;
 }
@@ -2901,7 +2935,7 @@ function detonateFireShip(fs) {
   spawnRing(fs.x, fs.y, '#ff9d3b', radius);
   spawnSmoke(fs.x, fs.y, 5, true);
   spawnFloat(fs.x, fs.y - 36, `🔥 HỎA CÔNG${windMult > 1 ? ' XUÔI GIÓ' : ''}! -${totalHit}⚔`, '#ffd070');
-  playArenaSfx('capture', muted.value);
+  playSyncSfx('bomb');
 }
 
 function buildNavalStake(factionId, customPoint = null) {
@@ -3128,7 +3162,7 @@ function triggerControlAction(factionId, actionId, itemIdx = 0) {
     });
     const fn = cur.focusCode ? state.nodeByCode[cur.focusCode] : null;
     if (fn) spawnRing(fn.x, fn.y, '#ffe685', 52);
-    playArenaSfx(actionId === 'massRally' ? 'march' : 'shoot', muted.value);
+    playArenaSfx(actionId === 'massRally' ? 'war_cry' : 'shoot', muted.value);
     return true;
   }
   if (actionId === 'massRally') {
@@ -3362,6 +3396,7 @@ function triggerAmbushStrike(factionId, ambushId) {
   spawnExplosion(mx, my, 62, '#ff8e36', true);
   spawnClashSlashes(mx, my, '#ffe899', 4);
   spawnParticles(mx, my, '#ffd17a', 18, 1.3);
+  playSyncSfx('war_cry');
   playSyncSfx('clash');
 
   const prevSiegeB = Number(targetConvoy.units?.SIEGE || 0);
@@ -3636,6 +3671,7 @@ function triggerMatchEndCinematic(matchResult, { broadcastHost = false, recordLo
       spawnRing(cx, cy, '#9ec9ff', 340);
     }
   }
+  syncWarBgmState({ matchEnded: true });
   playArenaSfx(type === 'DEFEAT' ? 'wall_break' : 'drum', muted.value);
   scheduleNextFrame();
 
@@ -4061,7 +4097,7 @@ function applyOnlineSnapshot(snap) {
       } else if (wallDamaged) {
         node.siegeShake = 0.9;
         node.burnTimer = Math.max(node.burnTimer || 0, 2.2);
-        playArenaSfx(sn.wallHp <= 0 ? 'wall_break' : 'wall_hit', muted.value);
+        playArenaSfx(sn.wallHp <= 0 ? 'wall_break' : 'siege', muted.value);
       } else if (troopsLost && state.convoys.some((c) => Math.hypot(c.x - node.x, c.y - node.y) < 95)) {
         node.siegeShake = 0.7;
       }
@@ -4608,7 +4644,7 @@ function updateSimulation(dt) {
             targetId: bestTarget.id,
           });
         }
-        playArenaSfx('shoot', muted.value);
+        playArenaSfx('archer_tower', muted.value);
       } else {
         tw.cd = 0.22;
       }
@@ -5245,7 +5281,7 @@ function updateSimulation(dt) {
         spawnSmoke(target.x, target.y, 3, true);
         spawnRing(target.x, target.y, '#7ad4ff', targetR + 24);
         spawnFloat(target.x, target.y - targetR - 14, t('cb.fl.wallHold', { d: res.wallDamageDealt, h: res.nextWallHp, m: target.wallMaxHp }), '#a8e2ff');
-        playArenaSfx('wall_hit', muted.value);
+        playArenaSfx('siege', muted.value);
       } else if (res.captured) {
         target.siegeShake = 1.35;
         target.burnTimer = 4.5;
@@ -5387,7 +5423,7 @@ function updateSimulation(dt) {
           res.wallBroken ? t('cb.fl.brkHold', { c: target.short }) : t('cb.fl.held', { c: target.short }),
           res.wallBroken ? '#ffbe6b' : '#a4d9f5'
         );
-        playArenaSfx(res.wallBroken ? 'wall_break' : 'clash', muted.value);
+        playArenaSfx(res.wallBroken ? 'wall_break' : 'siege', muted.value);
       }
 
       refreshStationedIcons();
@@ -9422,6 +9458,7 @@ onBeforeUnmount(() => {
   releaseCanvas(zoomedStaticTile.canvas);
   zoomedStaticTile = { canvas: null, key: '', baseKey: '', z: 1, tx: 0, ty: 0 };
   if (unsubAudioState) { unsubAudioState(); unsubAudioState = null; }
+  stopWarBgm();
   if (unsubMpConnect) { unsubMpConnect(); unsubMpConnect = null; }
   if (unsubMp) { unsubMp(); unsubMp = null; }
   if (releaseFocus) { releaseFocus(); releaseFocus = null; }
@@ -9617,6 +9654,7 @@ onBeforeUnmount(() => {
         </div>
         <button class="ctrl-btn" :class="{ gold: showMinimap }" tabindex="-1" :title="t('cb.u.minimapTip')" @click="showMinimap = !showMinimap">🗺️</button>
         <button class="ctrl-btn gold" tabindex="-1" :title="t('cb.u.fsTip')" @click="toggleFullscreen"><component :is="(isBrowserFullscreen || isPseudoFullscreen) ? Minimize2 : Maximize2" :size="13" /></button>
+        <button class="ctrl-btn" :class="{ gold: !muted && !bgmMuted }" tabindex="-1" :title="(muted || bgmMuted) ? 'Bật nhạc nền chiến trận' : 'Tắt nhạc nền chiến trận'" @click="toggleBgm"><Music :size="13" /></button>
         <button class="ctrl-btn" tabindex="-1" :title="muted ? t('cb.u.unmute') : t('cb.u.mute')" @click="toggleMute"><component :is="muted ? VolumeX : Volume2" :size="13" /></button>
         <button v-if="!isObserver && !matchEnded" class="ctrl-btn" tabindex="-1" :disabled="outgoingDrawPending" :title="t('battle.drawTip')" @click="declareCeasefireDraw">🤝 {{ t('battle.drawBtn') }}</button>
         <button v-if="!isObserver && !matchEnded" class="ctrl-btn danger" tabindex="-1" :title="t('battle.surrenderTip')" @click="surrenderFaction(primaryMobileFid || 'F1')">🏳️ {{ t('battle.surrenderBtn') }}</button>
@@ -9754,6 +9792,13 @@ onBeforeUnmount(() => {
           <button v-if="!isOnline" class="fs-chip" tabindex="-1" @click="paused = !paused"><component :is="paused ? Play : Pause" :size="13" /></button>
           <button class="fs-chip" tabindex="-1" :title="t('cb.u.logTip')" @click="showHistory = !showHistory; showHelp = false; showControls = false"><History :size="13" /></button>
           <button class="fs-chip" tabindex="-1" :title="t('cb.u.rulesKeys')" @click="showHelp = !showHelp; showHistory = false; showControls = false"><BookOpen :size="13" /></button>
+          <button
+            class="fs-chip"
+            :class="{ gold: !muted && !bgmMuted }"
+            tabindex="-1"
+            :title="(muted || bgmMuted) ? 'Bật nhạc nền chiến trận' : 'Tắt nhạc nền chiến trận'"
+            @click="toggleBgm"
+          ><Music :size="13" /></button>
           <button
             class="fs-chip"
             :class="{ gold: !muted && !audioUnlocked }"
