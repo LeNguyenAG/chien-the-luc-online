@@ -764,7 +764,7 @@ export function setupSocket(io) {
         }
 
         const defSeat = info.defenderSeat;
-        // 1. Nếu vùng đích thuộc về Bot hoặc chính mình -> đánh AI ngay lập tức!
+        // 1. Nếu vùng đích thuộc về Bot trống hoặc chính mình -> vào trận ngay!
         if (!defSeat || defSeat.userId === socket.user.id) {
           socket.emit('world:challenge:resolved', {
             mode: 'AI_DEFENSE',
@@ -776,6 +776,53 @@ export function setupSocket(io) {
             defenderSeat: null,
             theaterMode,
           });
+          return;
+        }
+
+        // 1b. Nếu chủ đất là tài khoản Bot ngụy trang giống người thật -> giữ nguyên tên/rank thật, chờ 1.6s tự nhiên nếu đang hiện "Online" rồi vào trận mượt mà!
+        if (defSeat._isBotInternal) {
+          const publicSeat = { ...defSeat };
+          delete publicSeat._isBotInternal;
+          delete publicSeat.isBot;
+          if (defSeat.isOnline) {
+            const fakeCid = crypto.randomUUID();
+            socket.emit('world:challenge:waiting', {
+              challengeId: fakeCid,
+              worldId,
+              worldNumber: info.world.worldNumber,
+              worldName: info.world.name,
+              defenderName: defSeat.displayName,
+              defenderRankIcon: defSeat.rankIcon,
+              attackerRegionCode,
+              targetRegionCode,
+              expiresInSec: 25,
+              expiresAt: Date.now() + WORLD_CHALLENGE_TIMEOUT_MS,
+            });
+            setTimeout(() => {
+              socket.emit('world:challenge:resolved', {
+                challengeId: fakeCid,
+                mode: 'AI_DEFENSE',
+                reason: 'ENGAGED',
+                worldId,
+                attackerRegionCode,
+                targetRegionCode,
+                defenderEmpireCode: info.defenderEmpireCode,
+                defenderSeat: publicSeat,
+                theaterMode,
+              });
+            }, 1400 + Math.floor(Math.random() * 1200));
+          } else {
+            socket.emit('world:challenge:resolved', {
+              mode: 'AI_DEFENSE',
+              reason: 'DEFENDER_OFFLINE',
+              worldId,
+              attackerRegionCode,
+              targetRegionCode,
+              defenderEmpireCode: info.defenderEmpireCode,
+              defenderSeat: publicSeat,
+              theaterMode,
+            });
+          }
           return;
         }
 

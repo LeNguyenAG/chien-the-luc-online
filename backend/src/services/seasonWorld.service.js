@@ -114,9 +114,10 @@ function makeWorldInviteCode(worldNumber) {
   return `CK${String(worldNumber).padStart(2, '0')}${rnd}`;
 }
 
-function serializeSeatRow(r) {
+function serializeSeatRow(r, { hideBotFlag = false } = {}) {
   const tier = getRankTier(r.rank_tier || 'SAT');
   const shieldMs = r.shield_until ? new Date(r.shield_until).getTime() - Date.now() : 0;
+  const isBot = Boolean(r.is_bot);
   return {
     worldId: r.world_id,
     regionCode: r.region_code,
@@ -127,6 +128,8 @@ function serializeSeatRow(r) {
     username: r.username || '',
     avatarUrl: r.avatar_url || null,
     isOnline: Boolean(r.is_online),
+    ...(hideBotFlag ? {} : { isBot }),
+    _isBotInternal: isBot,
     skillPower: Number(r.skill_power || 100),
     rankTier: tier.code,
     rankName: tier.name,
@@ -191,16 +194,54 @@ function buildSeatOverlayOnSeason(season, seats = []) {
 }
 
 function findAvailableBotRegions(season, seats = []) {
-  const takenByHuman = new Set(seats.map((s) => s.regionCode));
+  // Vùng trống hoặc vùng đang do tài khoản Bot ngụy trang trấn giữ (còn nguyên vẹn) đều có thể giao cho người chơi thật mới ghép vào!
+  const takenByRealHuman = new Set(seats.filter((s) => !s._isBotInternal).map((s) => s.regionCode));
   const open = [];
   for (const code of ALL_REGION_CODES) {
-    if (takenByHuman.has(code)) continue;
-    // Chỉ cho người mới vào tiếp quản vùng Bot vẫn còn nguyên vẹn chủ quyền gốc!
+    if (takenByRealHuman.has(code)) continue;
     if (isRegionFullyOwnedBy(season, code, code)) {
       open.push(code);
     }
   }
   return open;
+}
+
+/**
+ * Điền các tài khoản Bot giả người thật (có tên, rank, lịch sử thật từ users.is_bot = 1)
+ * vào toàn bộ các vùng còn lại của Chiến Khu Công Khai để bản đồ 22 vùng sống động như 22 người chơi thật!
+ */
+async function populateDisguisedBotsForWorld(worldId, bracket, takenRegions = []) {
+  const takenSet = new Set(takenRegions);
+  const openRegions = ALL_REGION_CODES.filter((c) => !takenSet.has(c));
+  if (!openRegions.length) return;
+
+  const targetPower = Math.round(((bracket?.min || 0) + Math.min(900, bracket?.max || 350)) / 2);
+  const [botRows] = await pool.query(
+    `SELECT u.id, u.display_name, u.is_online,
+            COALESCE(r.rank_tier, 'SAT') AS rank_tier,
+            COALESCE(r.rank_tier_index, 0) AS rank_tier_index,
+            COALESCE(r.rank_stars, 1) AS rank_stars
+     FROM users u
+     LEFT JOIN user_ranks r ON r.user_id = u.id
+     WHERE u.is_bot = 1 AND u.is_active = 1
+     ORDER BY ABS((COALESCE(r.rank_tier_index, 0) * 125 + COALESCE(r.rank_stars, 0) * 16) - ?) ASC, RAND()
+     LIMIT ?`,
+    [targetPower, openRegions.length],
+  );
+
+  // Xáo trộn nhẹ danh sách vùng để mỗi Map # phân bổ lãnh chúa khác nhau
+  const shuffledRegions = [...openRegions].sort(() => Math.random() - 0.5);
+  for (let i = 0; i < Math.min(botRows.length, shuffledRegions.length); i += 1) {
+    const bot = botRows[i];
+    const reg = shuffledRegions[i];
+    const botPower = Math.max(40, Number(bot.rank_tier_index || 0) * 125 + Number(bot.rank_stars || 0) * 16 + 45);
+    await pool.query(
+      `INSERT IGNORE INTO season_world_seats
+       (world_id, region_code, user_id, display_name, skill_power, rank_tier, status, max_regions_held)
+       VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', 1)`,
+      [worldId, reg, bot.id, bot.display_name, botPower, bot.rank_tier || 'SAT'],
+    );
+  }
 }
 
 function pickBestSpawnRegion(openCodes = [], seats = [], preferredRegion = null) {
@@ -224,19 +265,23 @@ async function allocateNextWorldNumber() {
   return Number(row?.max_num || 0) + 1;
 }
 
-export async function getWorldDetail(worldId, currentUserId = null) {
+export async function getWorldDetail(worldId, currentUserId = null, { includeInternal = false } = {}) {
   const [[w]] = await pool.query('SELECT * FROM season_worlds WHERE id = ? LIMIT 1', [worldId]);
   if (!w) return null;
 
   const [seatRows] = await pool.query(
-    `SELECT s.*, u.username, u.display_name AS user_display_name, u.avatar_url, u.is_online
+    `SELECT s.*, u.username, u.display_name AS user_display_name, u.avatar_url, u.is_online, u.is_bot
      FROM season_world_seats s
      LEFT JOIN users u ON u.id = s.user_id
      WHERE s.world_id = ?
      ORDER BY s.status ASC, s.max_regions_held DESC, s.wins DESC`,
     [worldId],
   );
-  const seats = seatRows.map(serializeSeatRow);
+  const isDisguisedPublic = w.mode === 'PUBLIC_MATCH';
+  const rawSeats = seatRows.map((r) => serializeSeatRow(r, { hideBotFlag: isDisguisedPublic && !includeInternal }));
+  const seats = includeInternal
+    ? rawSeats
+    : rawSeats.map(({ _isBotInternal, ...pub }) => pub);
   const rawSeason = parseJsonSafe(w.state_json, createFreshSeason(w.season_number || 1));
   const season = buildSeatOverlayOnSeason({
     ...rawSeason,
@@ -259,13 +304,14 @@ export async function getWorldDetail(worldId, currentUserId = null) {
       lordIsOnline: Boolean(seat?.isOnline),
       lordStatus: seat?.status || 'BOT',
       shieldRemainingSec: seat?.shieldRemainingSec || 0,
-      isBotLord: !seat,
+      isBotLord: isDisguisedPublic ? false : !seat,
     };
   });
 
   const mySeat = currentUserId ? (seats.find((s) => s.userId === currentUserId) || null) : null;
-  const openBotRegions = findAvailableBotRegions(season, seats);
+  const openBotRegions = findAvailableBotRegions(season, rawSeats);
   const bracket = getBracketByCode(w.skill_bracket);
+  const activeLordCount = seats.filter((s) => s.status === 'ACTIVE').length;
 
   return {
     world: {
@@ -284,7 +330,7 @@ export async function getWorldDetail(worldId, currentUserId = null) {
       championRegion: w.champion_region,
       championRegionName: w.champion_region ? (REGION_BY_CODE[w.champion_region]?.name || w.champion_region) : null,
       humanCount: seats.length,
-      activeHumanCount: seats.filter((s) => s.status === 'ACTIVE').length,
+      activeHumanCount: activeLordCount,
       botRegionsOpen: openBotRegions.length,
       maxSeats: ALL_REGION_CODES.length,
       startedAt: w.started_at,
@@ -360,6 +406,11 @@ export async function createSeasonWorld(userId, {
     [worldId, assignedRegion, userId, skill.displayName, skill.skillPower, skill.rankTier],
   );
 
+  // Trong Chiến Khu Công Khai: tự động điền 21 tài khoản Bot giả người thật (có tên, rank, lịch sử thật) vào 21 vùng còn lại!
+  if (validMode === 'PUBLIC_MATCH') {
+    await populateDisguisedBotsForWorld(worldId, bracket, [assignedRegion]);
+  }
+
   return getWorldDetail(worldId, userId);
 }
 
@@ -387,14 +438,15 @@ export async function autoJoinPublicWorld(userId, preferredRegion = null) {
     return getWorldDetail(existingRows[0].id, userId);
   }
 
-  // 2. Quét các Chiến Khu Công Khai đang mở (ưu tiên cùng skill_bracket trước, rồi mới tới bracket kế cận)
+  // 2. Quét các Chiến Khu Công Khai đang mở (đếm số người thật < 22, ưu tiên cùng skill_bracket trước!)
   const [candidates] = await pool.query(
-    `SELECT w.*, COUNT(s.user_id) AS seat_count
+    `SELECT w.*, COALESCE(SUM(CASE WHEN u.is_bot = 0 THEN 1 ELSE 0 END), 0) AS real_human_count
      FROM season_worlds w
      LEFT JOIN season_world_seats s ON s.world_id = w.id
+     LEFT JOIN users u ON u.id = s.user_id
      WHERE w.mode = 'PUBLIC_MATCH' AND w.status = 'ACTIVE'
      GROUP BY w.id
-     HAVING seat_count < 22
+     HAVING real_human_count < 22
      ORDER BY (w.skill_bracket = ?) DESC, ABS(((w.min_power + LEAST(w.max_power, 1200)) / 2) - ?) ASC, w.world_number ASC
      LIMIT 12`,
     [skill.bracket.code, skill.skillPower],
@@ -413,16 +465,24 @@ export async function autoJoinPublicWorld(userId, preferredRegion = null) {
     const myIdx = SKILL_BRACKETS.findIndex((b) => b.code === skill.bracket.code);
     if (candIdx >= 0 && myIdx >= 0 && Math.abs(candIdx - myIdx) > 1) continue;
 
-    const detail = await getWorldDetail(cand.id, userId);
+    const detail = await getWorldDetail(cand.id, userId, { includeInternal: true });
     if (!detail) continue;
     const leaderRegions = Number(detail.empires[0]?.weightedRegions || 1);
     if (leaderRegions > MAX_EMPIRE_FOR_NEWCOMER) continue;
     if (!detail.openBotRegions.length) continue;
 
-    const spawnCode = pickBestSpawnRegion(detail.openBotRegions, detail.seats, preferredRegion);
+    const realSeats = detail.seats.filter((s) => !s._isBotInternal);
+    const spawnCode = pickBestSpawnRegion(detail.openBotRegions, realSeats, preferredRegion);
     if (!spawnCode) continue;
 
     try {
+      // Nếu vùng đó đang do tài khoản Bot ngụy trang trấn giữ -> người chơi thật tiếp quản liền mạch vùng đất đó!
+      await pool.query(
+        `DELETE s FROM season_world_seats s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.world_id = ? AND s.region_code = ? AND u.is_bot = 1`,
+        [cand.id, spawnCode],
+      );
       await pool.query(
         `INSERT INTO season_world_seats
          (world_id, region_code, user_id, display_name, skill_power, rank_tier, status, max_regions_held)
@@ -453,24 +513,31 @@ export async function joinSpecificWorld(userId, worldIdOrCode, preferredRegion =
   );
   if (!w) throw new Error('Không tìm thấy Chiến Khu hoặc mã mời không hợp lệ.');
 
-  const detail = await getWorldDetail(w.id, userId);
+  const detail = await getWorldDetail(w.id, userId, { includeInternal: true });
   if (detail.mySeat) {
-    return detail; // Đã ở trong Chiến Khu này rồi -> mở luôn bản đồ!
+    return getWorldDetail(w.id, userId); // Đã ở trong Chiến Khu này rồi -> mở luôn bản đồ!
   }
   if (w.status !== 'ACTIVE') {
-    return detail; // Map đã thống nhất -> cho xem sử sách bản đồ!
+    return getWorldDetail(w.id, userId); // Map đã thống nhất -> cho xem sử sách bản đồ!
   }
   if (w.mode === 'SOLO_BOT' && detail.world.hostUserId !== userId) {
     throw new Error('Đây là Chiến Khu Đấu Bot cá nhân của người chơi khác.');
   }
   if (!detail.openBotRegions.length) {
-    throw new Error('Chiến Khu này đã kín 22 vùng đất hoặc không còn vùng Bot trống để khởi binh.');
+    throw new Error('Chiến Khu này đã kín 22 vùng đất hoặc không còn vùng trống để khởi binh.');
   }
 
   const skill = await computeUserSkillProfile(userId);
   if (!skill) throw new Error('Không tìm thấy hồ sơ người chơi.');
 
-  const spawnCode = pickBestSpawnRegion(detail.openBotRegions, detail.seats, preferredRegion);
+  const realSeats = detail.seats.filter((s) => !s._isBotInternal);
+  const spawnCode = pickBestSpawnRegion(detail.openBotRegions, realSeats, preferredRegion);
+  await pool.query(
+    `DELETE s FROM season_world_seats s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.world_id = ? AND s.region_code = ? AND u.is_bot = 1`,
+    [w.id, spawnCode],
+  );
   await pool.query(
     `INSERT INTO season_world_seats
      (world_id, region_code, user_id, display_name, skill_power, rank_tier, status, max_regions_held)
@@ -819,7 +886,7 @@ export async function leaveWorldSeat(worldId, userId) {
  * Tìm chủ đất thực tế (nếu là người chơi thật) đang nắm giữ `targetRegionCode` trong `worldId`.
  */
 export async function resolveRegionDefender(worldId, targetRegionCode) {
-  const detail = await getWorldDetail(worldId, null);
+  const detail = await getWorldDetail(worldId, null, { includeInternal: true });
   if (!detail) return null;
   const defEmpireCode = resolveControllingEmpire(detail.season, targetRegionCode);
   const defSeat = detail.seats.find((s) => s.regionCode === defEmpireCode && s.status === 'ACTIVE') || null;

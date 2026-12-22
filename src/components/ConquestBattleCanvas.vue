@@ -4902,7 +4902,8 @@ function updateSimulation(dt) {
       const move = chooseAiConquestMove(faction, state.nodes, state.adjacency, state.convoys, enemyBlocked, state.factionById);
       if (move) dispatchMarch(faction.id, move.fromCode, move.toCode, move.ratio);
 
-      if (faction.items.length > 0 && Math.random() < 0.35) {
+      const itemChance = Number(faction.botConfig?.itemChance ?? 0.35);
+      if (faction.items.length > 0 && Math.random() < itemChance) {
         const threatened = state.convoys.find((c) => c.ownerId !== faction.id && state.nodeByCode[c.toCode]?.ownerId === faction.id);
         if (threatened) {
           state.cursors[faction.id] = state.cursors[faction.id] || { focusCode: threatened.toCode, sourceCode: null, ratioIdx: 1 };
@@ -4911,16 +4912,26 @@ function updateSimulation(dt) {
         }
       }
 
-      if (Math.random() < 0.09) {
-        const richNode = state.nodes.find((n) => n.ownerId === faction.id && n.troops >= 62);
+      const buildChance = Number(faction.botConfig?.buildChance ?? 0.09);
+      if (Math.random() < buildChance) {
+        const richNode = state.nodes.find((n) => n.ownerId === faction.id && n.troops >= 58);
         if (richNode) {
           state.cursors[faction.id] = state.cursors[faction.id] || { focusCode: richNode.code, sourceCode: null, ratioIdx: 1 };
           state.cursors[faction.id].focusCode = richNode.code;
           state.cursors[faction.id].sourceCode = null;
           const rRoll = Math.random();
-          if (rRoll < 0.36) buildAmbushCannon(faction.id);
-          else if (rRoll < 0.7) buildTempCamp(faction.id);
-          else buildCustomRoad(faction.id);
+          if (state.isNavalMode) {
+            if (rRoll < 0.55) buildNavalStake(faction.id);
+            else launchFireShip(faction.id);
+          } else if (rRoll < 0.32) {
+            buildAmbushCannon(faction.id);
+          } else if (rRoll < 0.62) {
+            buildArcherTower(faction.id);
+          } else if (rRoll < 0.82) {
+            buildTempCamp(faction.id);
+          } else {
+            buildCustomRoad(faction.id);
+          }
         }
       }
 

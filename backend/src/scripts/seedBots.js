@@ -26,6 +26,12 @@ export const BOT_ROSTER = Object.freeze([
   { id: 'bot-16-ct', username: 'quan_van_truong', displayName: 'Quan Vân Trường', tier: 'CAO_THU', stars: 1, points: 480, online: 1, wins: 52, losses: 14, kills: 1280, cities: 12, duration: 235, highGrades: 9 },
   { id: 'bot-17-ct', username: 'gia_cat_khongminh', displayName: 'Gia Cát Khổng Minh', tier: 'CAO_THU', stars: 3, points: 790, online: 1, wins: 58, losses: 13, kills: 1350, cities: 12, duration: 220, highGrades: 11 },
   { id: 'bot-18-ct', username: 'tao_manh_duc', displayName: 'Tào Mạnh Đức', tier: 'CAO_THU', stars: 4, points: 940, online: 1, wins: 64, losses: 15, kills: 1490, cities: 13, duration: 210, highGrades: 12 },
+  { id: 'bot-19-sat', username: 'khoi_binhnguyen', displayName: 'Khôi Bình Nguyên', tier: 'SAT', stars: 3, points: 480, online: 1, wins: 4, losses: 3, kills: 245, cities: 3, duration: 510, highGrades: 0 },
+  { id: 'bot-20-dong', username: 'bao_duongchau', displayName: 'Bảo Dương Châu', tier: 'DONG', stars: 2, points: 590, online: 0, wins: 8, losses: 5, kills: 330, cities: 4, duration: 450, highGrades: 1 },
+  { id: 'bot-21-vang', username: 'son_truongsa', displayName: 'Sơn Trường Sa', tier: 'VANG', stars: 2, points: 510, online: 1, wins: 15, losses: 8, kills: 495, cities: 6, duration: 380, highGrades: 2 },
+  { id: 'bot-22-bk', username: 'dat_bacbinh', displayName: 'Đạt Bắc Bình', tier: 'BACH_KIM', stars: 1, points: 390, online: 0, wins: 20, losses: 9, kills: 590, cities: 7, duration: 350, highGrades: 3 },
+  { id: 'bot-23-bk', username: 'thinh_han_trung', displayName: 'Thịnh Hán Trung', tier: 'BACH_KIM', stars: 3, points: 670, online: 1, wins: 24, losses: 9, kills: 660, cities: 8, duration: 330, highGrades: 4 },
+  { id: 'bot-24-kc', username: 'khanh_luongchau', displayName: 'Khánh Lương Châu', tier: 'KIM_CUONG', stars: 2, points: 710, online: 1, wins: 31, losses: 11, kills: 800, cities: 9, duration: 295, highGrades: 5 },
 ]);
 
 export async function seedBotAccounts({ silent = false } = {}) {

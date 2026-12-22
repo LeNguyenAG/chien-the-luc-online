@@ -276,6 +276,63 @@ const slotTeams = ref(['FFA', 'FFA', 'FFA', 'FFA', 'FFA', 'FFA']);
 const activeSlot = ref(0);
 const controlMode = ref('PVE_1P'); // PVP_2P | PVE_1P | AI_VS_AI
 const battleTheaterMode = ref('LAND'); // LAND | NAVAL (Thủy Chiến Xích Bích & Hải Đảo)
+const BOT_DIFFICULTY_LEVELS = Object.freeze([
+  {
+    id: 'LOW',
+    label: 'Low',
+    viName: 'Dễ · Tập Chơi',
+    icon: '🟢',
+    color: '#34d399',
+    desc: 'AI ra quân chậm, hồi lính -18%, ít dựng công sự — cực hợp để làm quen & luyện thao tác',
+    botConfig: { decisionIntervalMs: 4100, itemChance: 0.14, buildChance: 0.03 },
+    mods: { attackBonus: -0.10, defenseBonus: -0.08, regenPct: -0.18, marchSpeedPct: -0.06 },
+    aiExp: 0,
+  },
+  {
+    id: 'MEDIUM',
+    label: 'Medium',
+    viName: 'Trung Bình',
+    icon: '🔵',
+    color: '#38bdf8',
+    desc: 'Cân bằng tiêu chuẩn 100% — nhịp trận chiến thực tế, vừa sức như người chơi thật',
+    botConfig: { decisionIntervalMs: 2650, itemChance: 0.34, buildChance: 0.09 },
+    mods: { attackBonus: 0, defenseBonus: 0, regenPct: 0, marchSpeedPct: 0 },
+    aiExp: 2,
+  },
+  {
+    id: 'HIGH',
+    label: 'High',
+    viName: 'Cao Thủ',
+    icon: '🟠',
+    color: '#fb923c',
+    desc: 'AI phản xạ nhanh, biết dựng Tháp Cung & Pháo mai phục, +12% hồi lính & công thủ',
+    botConfig: { decisionIntervalMs: 1750, itemChance: 0.54, buildChance: 0.16 },
+    mods: { attackBonus: 0.10, defenseBonus: 0.08, regenPct: 0.12, marchSpeedPct: 0.05 },
+    aiExp: 5,
+  },
+  {
+    id: 'EXTRA_HIGH',
+    label: 'Extra High',
+    viName: 'Địa Ngục',
+    icon: '🔴',
+    color: '#f43f5e',
+    desc: 'AI siêu gắt, dồn tổng lực & xây công sự liên tục, +24% hồi lính — chuẩn luyện trình Pro!',
+    botConfig: { decisionIntervalMs: 1120, itemChance: 0.74, buildChance: 0.25 },
+    mods: { attackBonus: 0.18, defenseBonus: 0.15, regenPct: 0.24, marchSpeedPct: 0.10 },
+    aiExp: 9,
+  },
+]);
+const botDifficulty = ref(
+  (typeof window !== 'undefined' && BOT_DIFFICULTY_LEVELS.some((d) => d.id === window.localStorage?.getItem('tts_bot_difficulty')))
+    ? window.localStorage.getItem('tts_bot_difficulty')
+    : 'MEDIUM',
+);
+const activeBotDiffMeta = computed(() => BOT_DIFFICULTY_LEVELS.find((d) => d.id === botDifficulty.value) || BOT_DIFFICULTY_LEVELS[1]);
+function setBotDifficulty(id) {
+  if (!BOT_DIFFICULTY_LEVELS.some((d) => d.id === id)) return;
+  botDifficulty.value = id;
+  try { window.localStorage?.setItem('tts_bot_difficulty', id); } catch {}
+}
 const controlProfiles = ref(loadControlProfiles('PVE_1P'));
 const stage = ref('LOBBY'); // LOBBY | BATTLE | RESULT
 const auth = useAuthStore();
@@ -560,19 +617,26 @@ const battleConfig = computed(() => {
     ? matchedRoom.participants
     : (effectiveRoom?.players || []);
 
+  const diffMeta = activeBotDiffMeta.value;
+  const worldSeatsMap = mp.season?.worldSeats || {};
+  const isDisguisedWorld = activeWorld.value?.mode === 'PUBLIC_MATCH';
+
   const factions = selectedParticipants.value.map((p, idx) => {
     const emp = resolveSeasonEmpire(p.regionCode);
     const labelBase = emp.empireCode !== p.regionCode ? `${localizeEmpireLabel(emp.empireName, emp.empireCode)} (${p.short})` : p.regionName;
     const rp = roomRoster[idx] || null;
     const isRoomHuman = Boolean(effectiveRoom && rp && !rp.isBot);
     const isSlotAi = effectiveRoom ? !isRoomHuman : p.isAi;
+    const seatLord = worldSeatsMap[emp.empireCode] || worldSeatsMap[p.regionCode] || null;
     const displayName = isRoomHuman
       ? `${rp.displayName || labelBase} (${p.short})`
-      : controlMode.value === 'PVP_2P' && !effectiveRoom
-        ? (idx === 0 ? `${labelBase} (P1)` : idx === 1 ? `${labelBase} (P2)` : `${labelBase} (AI)`)
-        : controlMode.value === 'PVE_1P' && !effectiveRoom
-          ? (idx === 0 ? `${labelBase} (P1)` : `${labelBase} (AI)`)
-          : `${labelBase} (AI)`;
+      : isDisguisedWorld && seatLord?.displayName && isSlotAi
+        ? `${seatLord.displayName} (${p.short})`
+        : controlMode.value === 'PVP_2P' && !effectiveRoom
+          ? (idx === 0 ? `${labelBase} (P1)` : idx === 1 ? `${labelBase} (P2)` : `${labelBase} (${diffMeta.label})`)
+          : controlMode.value === 'PVE_1P' && !effectiveRoom
+            ? (idx === 0 ? `${auth.user?.displayName || labelBase} (${p.short})` : `${labelBase} (${diffMeta.label})`)
+            : `${labelBase} (${diffMeta.label})`;
     return {
       id: p.id,
       teamId: slotTeams.value[idx] || rp?.teamId || 'FFA',
@@ -586,7 +650,13 @@ const battleConfig = computed(() => {
       isAi: isSlotAi,
       militaryScore: Number(p.record?.militaryScore || 0),
       carryoverReserve: Number(p.record?.carryoverReserve || 0),
-      aiExp: Number(p.record?.aiExp || 0),
+      ...(isSlotAi ? {
+        botConfig: { ...diffMeta.botConfig },
+        campaignMods: { ...diffMeta.mods },
+        aiExp: Math.max(Number(p.record?.aiExp || 0), diffMeta.aiExp),
+      } : {
+        aiExp: Number(p.record?.aiExp || 0),
+      }),
       generals: deepClone(p.record?.generals || []),
     };
   });
@@ -1581,17 +1651,17 @@ onBeforeUnmount(() => {
 
     <div v-if="notice" class="alert alert-success">{{ notice }}</div>
 
-    <!-- TRUNG TÂM CHIẾN KHU MÙA GIẢI 22 VÙNG (TỰ CHIA MAP #01, #02... THEO TRÌNH ĐỘ · MỜI BẠN · ĐẤU BOT) -->
+    <!-- TRUNG TÂM CHIẾN KHU MÙA GIẢI 22 VÙNG (TỰ CHIA MAP #01, #02... THEO TRÌNH ĐỘ · MỜI BẠN · LUYỆN BOT) -->
     <section v-if="stage === 'LOBBY' && !props.campaignStage && !props.activeRoom" class="worlds-hub panel">
       <div class="wh-top">
         <div class="wh-title-wrap">
-          <span class="eyebrow">🏛️ TRANH BÁ THIÊN HẠ · 22 VÙNG ĐẤT / CHIẾN KHU · THỐNG NHẤT ĐỂ KHẮC NGỌC TỶ</span>
+          <span class="eyebrow wh-eyebrow-aurora">🏛️ TRANH BÁ THIÊN HẠ · 22 LÃNH CHÚA / CHIẾN KHU · THỐNG NHẤT ĐỂ KHẮC NGỌC TỶ</span>
           <h2>
-            <Crown :size="18" />
+            <Crown :size="18" class="wh-crown-glow" />
             <template v-if="activeWorld">
               Chiến Khu #{{ String(activeWorld.worldNumber).padStart(2, '0') }} · Mùa {{ activeWorld.seasonNumber }}
               <span class="wh-mode-pill" :class="activeWorld.mode.toLowerCase()">
-                {{ activeWorld.mode === 'PUBLIC_MATCH' ? '⚔️ Ghép Ngang Trình' : activeWorld.mode === 'FRIENDS_PRIVATE' ? '🤝 Phòng Bạn Bè' : '🤖 Đấu Bot 22 Vùng' }}
+                {{ activeWorld.mode === 'PUBLIC_MATCH' ? '⚔️ Ghép Ngang Trình (22 Lãnh Chúa)' : activeWorld.mode === 'FRIENDS_PRIVATE' ? '🤝 Phòng Bạn Bè' : '🤖 Luyện Tập Bot 22 Vùng' }}
               </span>
             </template>
             <template v-else>Chọn hoặc Ghép Chiến Khu Mùa Giải (Map #01, #02...)</template>
@@ -1604,20 +1674,20 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- HÀNG NÚT HÀNH ĐỘNG NHANH -->
+      <!-- HÀNG NÚT HÀNH ĐỘNG NHANH BIẾN SẮC HIỆN ĐẠI -->
       <div class="wh-actions-row">
-        <button type="button" class="button wh-btn-match" :disabled="worldBusy" @click="handleAutoJoinPublicWorld">
+        <button type="button" class="wh-action-btn primary-aurora" :disabled="worldBusy" @click="handleAutoJoinPublicWorld">
           <Swords :size="15" /> {{ worldBusy ? 'Đang ghép...' : '⚔️ Ghép Chiến Khu Ngang Trình' }}
         </button>
-        <button type="button" class="button button-secondary" :disabled="worldBusy" @click="handleCreateCustomWorld('FRIENDS_PRIVATE')">
+        <button type="button" class="wh-action-btn teal-aurora" :disabled="worldBusy" @click="handleCreateCustomWorld('FRIENDS_PRIVATE')">
           <Users :size="15" /> 🤝 Tạo Map Mời Bạn (22 Vùng)
         </button>
-        <button type="button" class="button button-secondary" :disabled="worldBusy" @click="handleCreateCustomWorld('SOLO_BOT')">
-          <Bot :size="15" /> 🤖 Tạo Map Solo Bot (22 Vùng)
+        <button type="button" class="wh-action-btn violet-aurora" :disabled="worldBusy" @click="handleCreateCustomWorld('SOLO_BOT')">
+          <Bot :size="15" /> 🤖 Tạo Map Luyện Bot ({{ activeBotDiffMeta.label }})
         </button>
         <div class="wh-code-join">
           <input v-model="worldJoinCode" type="text" maxlength="12" placeholder="Nhập mã mời (VD: CK01AB)..." @keyup.enter="handleSelectOrJoinWorld(worldJoinCode)" />
-          <button type="button" class="button button-secondary" :disabled="worldBusy || !worldJoinCode.trim()" @click="handleSelectOrJoinWorld(worldJoinCode)">Vào</button>
+          <button type="button" class="wh-code-go" :disabled="worldBusy || !worldJoinCode.trim()" @click="handleSelectOrJoinWorld(worldJoinCode)">Vào Map</button>
         </div>
       </div>
 
@@ -1637,7 +1707,8 @@ onBeforeUnmount(() => {
           <div class="wh-lord-info">
             <span>🏯 Lãnh địa của bạn: <b>{{ regionsByCode[myWorldSeat.regionCode]?.name || myWorldSeat.regionName }}</b></span>
             <span>🗺️ Đang nắm: <b>{{ myWorldEmpire?.weightedRegions || 1 }}/22 vùng</b></span>
-            <span>👥 Trong Map: <b>{{ activeWorld.activeHumanCount }} Người · {{ Math.max(0, 22 - activeWorld.activeHumanCount) }} Bot</b></span>
+            <span v-if="activeWorld.mode === 'PUBLIC_MATCH'">👥 Chiến Khu: <b>{{ activeWorld.activeHumanCount }}/22 Lãnh Chúa</b></span>
+            <span v-else>👥 Trong Map: <b>{{ activeWorld.activeHumanCount }} Người · {{ Math.max(0, 22 - activeWorld.activeHumanCount) }} Bot</b></span>
             <span v-if="myWorldSeat.shieldRemainingSec > 0" class="wh-shield-pill">🛡️ Khiên bảo hộ: {{ Math.ceil(myWorldSeat.shieldRemainingSec / 60) }}p</span>
           </div>
           <div class="wh-lord-tools">
@@ -1647,7 +1718,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div v-else class="wh-status-msg">
-          👁️ Đang xem <b>Map #{{ String(activeWorld.worldNumber).padStart(2, '0') }}</b> ({{ activeWorld.activeHumanCount }}/22 người thật · còn {{ activeWorld.botRegionsOpen }} vùng Bot trống).
+          👁️ Đang xem <b>Map #{{ String(activeWorld.worldNumber).padStart(2, '0') }}</b> ({{ activeWorld.activeHumanCount }}/22 lãnh chúa).
           <button v-if="activeWorld.status === 'ACTIVE' && activeWorld.botRegionsOpen > 0" type="button" class="tiny-cfg-btn" @click="handleSelectOrJoinWorld(activeWorld.id)">⚔️ Tham Gia Map Này Ngay</button>
         </div>
 
@@ -1677,10 +1748,10 @@ onBeforeUnmount(() => {
           <div class="wmc-head">
             <span class="wmc-num">MAP #{{ String(w.worldNumber).padStart(2, '0') }}</span>
             <span class="wmc-season">Mùa {{ w.seasonNumber }}</span>
-            <span class="wmc-tag" :style="{ color: w.bracket?.color || '#f5d07a' }">{{ w.bracket?.icon || '🗺️' }} {{ w.mode === 'SOLO_BOT' ? 'Bot' : (w.mode === 'FRIENDS_PRIVATE' ? 'Bạn bè' : w.bracket?.name) }}</span>
+            <span class="wmc-tag" :style="{ color: w.bracket?.color || '#f5d07a' }">{{ w.bracket?.icon || '🗺️' }} {{ w.mode === 'SOLO_BOT' ? 'Luyện Bot' : (w.mode === 'FRIENDS_PRIVATE' ? 'Bạn bè' : w.bracket?.name) }}</span>
           </div>
           <div class="wmc-meta">
-            <span>👥 {{ w.activeHumanCount }}/22 Người</span>
+            <span>👥 {{ w.activeHumanCount }}/22 {{ w.mode === 'PUBLIC_MATCH' ? 'Lãnh chúa' : 'Người' }}</span>
             <span v-if="w.status === 'UNIFIED'" class="wmc-champ">👑 {{ w.championName }}</span>
             <span v-else-if="w.topEmpireName">🏆 {{ w.topEmpireName }} ({{ w.topEmpireRegions }}/22)</span>
           </div>
@@ -1701,20 +1772,6 @@ onBeforeUnmount(() => {
         <button type="button" class="button button-ghost" @click="mp.cancelWorldChallenge()">Rút lại chiến thư</button>
       </div>
     </div>
-
-    <!-- BẢN ĐỒ CHIẾN TRƯỜNG MÙA GIẢI DÙNG CHUNG (SƠN MÀU & CHIA NỬA MÀU 2 PHE) -->
-    <SeasonTerritoryMap
-      v-if="stage === 'LOBBY' && mp.season"
-      :season="mp.season"
-      :empires="mp.empires"
-      :regions-by-code="regionsByCode"
-      :active-slots="selectedParticipants.map((p, idx) => ({ factionId: p.id, regionCode: p.regionCode, displayName: p.regionName, teamId: slotTeams[idx] || 'FFA', color: p.color, kind: p.isAi ? 'AI' : 'HUMAN' }))"
-      :selected-region-code="activeRegionCodes[activeSlot] || activeRegionCodes[0]"
-      :can-advance-season="canAdvanceSeason"
-      :compact="true"
-      @select-region="onMapRegionClick"
-      @advance-season="handleAdvanceSeason"
-    />
 
     <!-- MODAL CÀI ĐẶT 3 KIỂU ĐIỀU KHIỂN & TÙY CHỈNH NÚT -->
     <ConquestControlModal
@@ -1770,16 +1827,13 @@ onBeforeUnmount(() => {
       </section>
     </div>
 
-    <!-- LOBBY -->
+    <!-- LOBBY: BỐ CỤC 2 CỘT CÂN XỨNG GỌN GÀNG (TRÁI: BẢN ĐỒ TƯƠNG TÁC DUY NHẤT · PHẢI: BẢNG ĐIỀU KHIỂN & CHỌN ĐỘ KHÓ BOT) -->
     <template v-if="stage === 'LOBBY'">
-      <section class="lobby-top-grid">
-        <!-- BẢN ĐỒ 22 VÙNG CHIẾM ĐƯỢC & ĐIỂM QUÂN ĐỘI -->
-        <article class="panel map-card">
-          <header>
-            <div>
-              <span class="eyebrow">{{ t('cv.mapEyebrow', { n: activeSlot + 1 }) }}</span>
-              <h2><MapIcon :size="18" /> {{ t('cv.mapTitle') }}</h2>
-            </div>
+      <section class="lobby-top-grid revamped-deck">
+        <!-- CỘT TRÁI: BẢN ĐỒ CHIẾN KHU 22 VÙNG TƯƠNG TÁC TRỰC TIẾP (KHÔNG CÒN LẶP 2 BẢN ĐỒ!) -->
+        <div class="deck-map-col">
+          <div class="deck-slot-bar panel">
+            <span class="dsb-label"><MapIcon :size="14" /> Đang chọn vùng cho:</span>
             <div class="slot-indicator">
               <button
                 v-for="i in factionCount"
@@ -1791,68 +1845,41 @@ onBeforeUnmount(() => {
                 Phe {{ i }}: {{ regionsByCode[activeRegionCodes[i - 1]]?.short || '?' }}
               </button>
             </div>
-          </header>
-
-          <div class="svg-map-wrap">
-            <svg viewBox="-12 -14 126 128" class="territory-svg">
-              <defs>
-                <linearGradient
-                  v-for="grad in localMapSplitGradients"
-                  :key="grad.id"
-                  :id="grad.id"
-                  x1="0%"
-                  y1="0%"
-                  x2="100%"
-                  y2="100%"
-                >
-                  <stop v-for="(st, si) in grad.stops" :key="si" :offset="st.offset" :stop-color="st.color" />
-                </linearGradient>
-              </defs>
-              <image href="/assets/han-imperial-atlas-v1.5.1.png" x="-10" y="-15" width="120" height="130" preserveAspectRatio="xMidYMid slice" opacity="0.45" pointer-events="none" />
-              <g v-for="poly in allMapPolys" :key="poly.code" class="map-region" @click="onMapRegionClick(poly.code)">
-                <polygon
-                  :points="pointsAttr(poly.points)"
-                  :fill="ownerColorOf(poly.code)"
-                  :fill-opacity="activeRegionCodes.includes(poly.code) ? 0.78 : (mp.season?.territories?.[poly.code]?.isSplit || (mp.season?.territories?.[poly.code]?.dominantEmpireCode && mp.season.territories[poly.code].dominantEmpireCode !== poly.code)) ? 0.68 : attackableRegionSet.has(poly.code) ? 0.48 : 0.3"
-                  :stroke="activeRegionCodes.includes(poly.code) ? '#ffe680' : attackableRegionSet.has(poly.code) ? '#7dffb2' : '#d6be8c'"
-                  :stroke-width="activeRegionCodes.includes(poly.code) ? 1.25 : attackableRegionSet.has(poly.code) ? 0.95 : 0.45"
-                  :stroke-dasharray="attackableRegionSet.has(poly.code) && !activeRegionCodes.includes(poly.code) ? '2.2 1.2' : null"
-                />
-                <text :x="poly.label[0]" :y="100 - poly.label[1]" text-anchor="middle" class="map-lbl">
-                  {{ attackableRegionSet.has(poly.code) && !activeRegionCodes.includes(poly.code) ? `🎯${poly.short || poly.name}` : (poly.short || poly.name) }}
-                </text>
-                <text
-                  v-if="(regionRecords[poly.code]?.militaryScore || 0) > 0"
-                  :x="poly.label[0]"
-                  :y="100 - poly.label[1] + 3.2"
-                  text-anchor="middle"
-                  class="map-score-lbl"
-                >
-                  ★{{ regionRecords[poly.code].militaryScore }}{{ evaluateRegionLegacyBuffs(regionRecords[poly.code].militaryScore).active.map((m) => m.icon).join('') }}
-                </text>
-              </g>
-            </svg>
           </div>
 
-          <div class="ownership-strip">
-            <span v-for="o in ownershipStats" :key="o.code" :style="{ '--oc': o.color }">
-              <i /><b>{{ localizeEmpireLabel(o.name) }}</b>: {{ o.count }} {{ t('stm.regionsUnit') }} <small v-if="o.score > 0">(★{{ o.score }})</small>
-            </span>
-          </div>
-        </article>
+          <SeasonTerritoryMap
+            v-if="mp.season"
+            :season="mp.season"
+            :empires="mp.empires"
+            :regions-by-code="regionsByCode"
+            :active-slots="selectedParticipants.map((p, idx) => ({ factionId: p.id, regionCode: p.regionCode, displayName: p.regionName, teamId: slotTeams[idx] || 'FFA', color: p.color, kind: p.isAi ? 'AI' : 'HUMAN' }))"
+            :selected-region-code="activeRegionCodes[activeSlot] || activeRegionCodes[0]"
+            :attackable-codes="Array.from(attackableRegionSet)"
+            :can-advance-season="canAdvanceSeason"
+            :compact="true"
+            @select-region="onMapRegionClick"
+            @advance-season="handleAdvanceSeason"
+          />
 
-        <!-- THIẾT LẬP MẶT TRẬN -->
-        <article class="panel config-card">
+          <MatchupIntelCard
+            :report="preBattleReport"
+            :can-apply-coalition="true"
+            :can-auto-balance="factionCount >= 3"
+            @apply-coalition="applyCoalitionSuggestion"
+            @auto-balance="applyAutoBalancedTeams(2)"
+          />
+        </div>
+
+        <!-- CỘT PHẢI: BẢNG THIẾT LẬP MẶT TRẬN & CHỌN ĐỘ KHÓ BOT -->
+        <article class="panel config-card deck-config-col">
           <header>
             <div><span class="eyebrow">{{ t('cv.pickEyebrow') }}</span><h2>{{ t('cv.pickTitle') }}</h2></div>
-            <Gamepad2 :size="20" />
+            <Gamepad2 :size="20" class="cfg-head-ico" />
           </header>
 
           <div class="quick-presets">
             <button class="fair-rand-btn" @click="drawRandomBorderMatchup(false)"><Dices :size="14" /> {{ t('cv.btnRandFair', { n: factionCount }) }}</button>
             <button @click="drawRandomBorderMatchup(true)"><Dices :size="14" /> 🎯 Random quanh {{ regionsByCode[selectedCodes[0]]?.short || 'Phe 1' }}</button>
-            <button @click="applyPreset(2, ['TU_LE', 'KINH_CHAU'])">{{ t('cv.preset1') }}</button>
-            <button @click="applyPreset(4, ['TU_LE', 'KY_CHAU', 'KINH_CHAU', 'DU_CHAU'])">{{ t('cv.preset2') }}</button>
           </div>
 
           <div v-if="empireFrontierSuggestion.targets.length" class="frontier-suggest-box">
@@ -1882,11 +1909,48 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
+          <!-- ĐỘ KHÓ BOT AI (LOW · MEDIUM · HIGH · EXTRA HIGH — DÙNG CHO LUYỆN TẬP & ĐẤU BOT) -->
+          <div class="selector-group bot-diff-group">
+            <div class="bot-diff-head">
+              <label>🤖 Độ Khó Bot AI (Training)</label>
+              <span class="bot-diff-active" :style="{ color: activeBotDiffMeta.color }">{{ activeBotDiffMeta.icon }} {{ activeBotDiffMeta.label }} · {{ activeBotDiffMeta.viName }}</span>
+            </div>
+            <div class="bot-diff-row">
+              <button
+                v-for="lv in BOT_DIFFICULTY_LEVELS"
+                :key="lv.id"
+                type="button"
+                class="bot-diff-btn"
+                :class="{ active: botDifficulty === lv.id }"
+                :style="{ '--dc': lv.color }"
+                @click="setBotDifficulty(lv.id)"
+              >
+                <b>{{ lv.icon }} {{ lv.label }}</b>
+                <small>{{ lv.viName }}</small>
+              </button>
+            </div>
+            <small class="bot-diff-desc">{{ activeBotDiffMeta.desc }}</small>
+          </div>
+
+          <div class="selector-group">
+            <label>🗺️ Loại Chiến Trường</label>
+            <div class="btn-row two-col">
+              <button type="button" :class="{ active: battleTheaterMode === 'LAND' }" @click="battleTheaterMode = 'LAND'">
+                <b>🏔️ Lục Chiến Đại Hán</b>
+                <small>Thành trì, quan đạo &amp; địa hình</small>
+              </button>
+              <button type="button" :class="{ active: battleTheaterMode === 'NAVAL' }" @click="battleTheaterMode = 'NAVAL'">
+                <b>⚓ Thủy Chiến Xích Bích</b>
+                <small>Gió · Thủy triều · Hỏa Thuyền</small>
+              </button>
+            </div>
+          </div>
+
           <div class="selector-group">
             <label>{{ t('cv.numFactions') }}</label>
-            <div class="btn-row">
+            <div class="btn-row five-col">
               <button v-for="n in [2, 3, 4, 5, 6]" :key="n" :class="{ active: factionCount === n }" @click="factionCount = n">
-                <b>{{ n }} {{ t('cv.regionsCap') }}</b>
+                <b>{{ n }} Phe</b>
                 <small>{{ t('cv.mode' + n) }}</small>
               </button>
             </div>
@@ -1927,42 +1991,28 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="selector-group">
-            <label>🗺️ Loại Chiến Trường</label>
-            <div class="btn-row">
-              <button type="button" :class="{ active: battleTheaterMode === 'LAND' }" @click="battleTheaterMode = 'LAND'">
-                <b>🏔️ Lục Chiến Đại Hán</b>
-                <small>22 châu quận · Thành trì, quan đạo &amp; địa hình thật</small>
-              </button>
-              <button type="button" :class="{ active: battleTheaterMode === 'NAVAL' }" @click="battleTheaterMode = 'NAVAL'">
-                <b>⚓ Thủy Chiến Xích Bích &amp; Hải Đảo</b>
-                <small>Quần đảo · Hướng Gió · Triều Lên/Ròng · Hỏa Thuyền · Cọc Ngầm</small>
-              </button>
-            </div>
-          </div>
-
-          <div class="selector-group">
             <label>{{ t('cv.playMode') }}</label>
-            <div class="btn-row">
-              <button :class="{ active: controlMode === 'PVP_2P' }" @click="controlMode = 'PVP_2P'">
-                <Users :size="15" /><b>2P + {{ Math.max(0, factionCount - 2) }} AI</b>
-                <small>{{ t('cv.pm2p') }}</small>
-              </button>
+            <div class="btn-row two-col">
               <button :class="{ active: controlMode === 'PVE_1P' }" @click="controlMode = 'PVE_1P'">
-                <Swords :size="15" /><b>1P vs {{ factionCount - 1 }} AI</b>
+                <Swords :size="14" /><b>1P vs {{ factionCount - 1 }} AI</b>
                 <small>{{ t('cv.pm1p') }}</small>
               </button>
+              <button :class="{ active: controlMode === 'PVP_2P' }" @click="controlMode = 'PVP_2P'">
+                <Users :size="14" /><b>2P + {{ Math.max(0, factionCount - 2) }} AI</b>
+                <small>{{ t('cv.pm2p') }}</small>
+              </button>
               <button :class="{ active: controlMode === 'AI_VS_AI' }" @click="controlMode = 'AI_VS_AI'">
-                <Bot :size="15" /><b>{{ t('cv.pmObs', { n: factionCount }) }}</b>
+                <Bot :size="14" /><b>{{ t('cv.pmObs', { n: factionCount }) }}</b>
                 <small>{{ t('cv.pmObsSub') }}</small>
               </button>
               <button type="button" :class="{ active: showFriendCoop || Boolean(activeFreeWaitingRoom) }" @click="openFriendCoopPanel">
-                <Users :size="15" /><b>{{ t('cv.pmFriends') }}</b>
+                <Users :size="14" /><b>{{ t('cv.pmFriends') }}</b>
                 <small>{{ t('cv.pmFriendsSub') }}</small>
               </button>
             </div>
           </div>
 
-          <!-- PHÒNG ĐẤU TỰ DO CÙNG BẠN BÈ (MỜI BẠN TRỰC TIẾP + CHỌN BẤT KỲ VÙNG KHỞI ĐẦU + GIỮ LOGIC ĐẤT CHIẾM ĐƯỢC) -->
+          <!-- PHÒNG ĐẤU TỰ DO CÙNG BẠN BÈ -->
           <div v-if="showFriendCoop || activeFreeWaitingRoom" class="selector-group friend-coop-box">
             <div class="ctrl-quick-head">
               <label>👥 {{ t('cv.friendCoopTitle') }}</label>
@@ -2028,7 +2078,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- CHỌN 3 KIỂU ĐIỀU KHIỂN (BÀN TRÁI / BÀN PHẢI / CHUỘT) & TÙY CHỈNH NÚT RIÊNG -->
+          <!-- CHỌN 3 KIỂU ĐIỀU KHIỂN -->
           <div v-if="controlMode !== 'AI_VS_AI'" class="selector-group ctrl-quick-box">
             <div class="ctrl-quick-head">
               <label>{{ t('cv.ctrlMode') }}</label>
@@ -2060,17 +2110,9 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- THỐNG KÊ LÃNH THỔ ĐỐI ĐẦU & GỢI Ý CÂN BẰNG KÈO TRƯỚC KHI ĐÁNH -->
-          <MatchupIntelCard
-            :report="preBattleReport"
-            :can-apply-coalition="true"
-            :can-auto-balance="factionCount >= 3"
-            @apply-coalition="applyCoalitionSuggestion"
-            @auto-balance="applyAutoBalancedTeams(2)"
-          />
-
-          <button class="button button-primary button-full start-btn" @click="startBattle">
-            <Swords :size="19" /> {{ t('cv.btnStart') }} ({{ selectedParticipants.map((p) => p.short).join(' ⚔ ') }})
+          <button class="start-btn-aurora" @click="startBattle">
+            <Swords :size="19" />
+            <span>{{ t('cv.btnStart') }} ({{ selectedParticipants.map((p) => p.short).join(' ⚔ ') }})</span>
           </button>
         </article>
       </section>
@@ -2367,14 +2409,21 @@ onBeforeUnmount(() => {
 .trait-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-size:.77rem;color:#e2d4b8}
 .trait-grid span{padding:8px 10px;border-radius:9px;background:#1d1711;border:1px solid #493d2b;line-height:1.4}
 
-.lobby-top-grid{display:grid;grid-template-columns:1.18fr 1fr;gap:14px;align-items:start}
-.map-card,.config-card{padding:18px;display:grid;gap:12px}
+.lobby-top-grid{display:grid;grid-template-columns:1.28fr 1fr;gap:14px;align-items:start}
+.revamped-deck{align-items:stretch}
+.deck-map-col{display:grid;gap:12px;align-content:start}
+.deck-slot-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;border-radius:12px;border:1px solid rgba(56,189,248,.28);background:linear-gradient(135deg,rgba(15,28,44,.92),rgba(13,18,30,.95))}
+.dsb-label{display:inline-flex;align-items:center;gap:6px;font-size:.78rem;font-weight:700;color:#bae6fd}
+.deck-config-col{padding:16px 18px;display:grid;gap:12px;align-content:start;border-radius:14px;border:1px solid rgba(125,211,252,.25);border-top:2px solid #38bdf8;background:radial-gradient(circle at 92% 8%,rgba(56,189,248,.14),transparent 36%),radial-gradient(circle at 8% 92%,rgba(245,158,11,.12),transparent 38%),linear-gradient(160deg,rgba(17,24,39,.95),rgba(11,15,25,.97));box-shadow:0 16px 36px rgba(0,0,0,.45)}
+.cfg-head-ico{color:#38bdf8}
+.map-card,.config-card{padding:16px 18px;display:grid;gap:12px}
 .map-card>header,.config-card>header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
-.map-card h2,.config-card h2{margin:2px 0 0;color:#f4e0b5;font:700 1.18rem "Segoe UI",Inter,system-ui,sans-serif;display:inline-flex;align-items:center;gap:7px}
+.map-card h2,.config-card h2{margin:2px 0 0;color:#f8fafc;font:800 1.15rem "Segoe UI",Inter,system-ui,sans-serif;display:inline-flex;align-items:center;gap:7px}
 
-.slot-indicator{display:flex;gap:5px;flex-wrap:wrap}
-.slot-indicator button{padding:4px 9px;border-radius:8px;border:1px solid #594c36;border-left:3px solid var(--sc);background:#1b1610;color:#ded0b4;font-size:.73rem;cursor:pointer}
-.slot-indicator button.active{border-color:#f0ca68;background:#352812;color:#fff2c2;font-weight:700}
+.slot-indicator{display:flex;gap:6px;flex-wrap:wrap}
+.slot-indicator button{padding:5px 10px;border-radius:8px;border:1px solid rgba(148,163,184,.28);border-left:3px solid var(--sc);background:rgba(15,23,42,.82);color:#e2e8f0;font-size:.74rem;font-weight:600;cursor:pointer;transition:all .16s ease}
+.slot-indicator button:hover{border-color:#7dd3fc;transform:translateY(-1px)}
+.slot-indicator button.active{border-color:#fde047;background:linear-gradient(135deg,rgba(250,204,21,.22),rgba(234,179,8,.1));color:#fef08a;font-weight:800;box-shadow:0 0 12px rgba(250,204,21,.22)}
 
 .svg-map-wrap{border-radius:4px 14px 4px 14px;border:1px solid rgba(226,188,114,.32);background:radial-gradient(circle at 50% 45%,#1d2738,#0e131e);padding:8px}
 .territory-svg{width:100%;height:auto;max-height:360px;display:block}
@@ -2389,35 +2438,54 @@ onBeforeUnmount(() => {
 .ownership-strip i{width:8px;height:8px;border-radius:50%;background:var(--oc)}
 .ownership-strip small{color:#ffd878}
 
-.quick-presets{display:grid;grid-template-columns:1fr 1fr;gap:7px}
-.frontier-suggest-box{padding:8px 10px;border-radius:10px;background:rgba(46,35,16,.65);border:1px solid #8a6e38;display:grid;gap:6px}
-.frontier-suggest-box>small{color:#f5df9c;font-size:.76rem;line-height:1.35}
-.frontier-chips{display:flex;gap:5px;flex-wrap:wrap}
-.frontier-chip{padding:4px 9px;border-radius:8px;border:1px solid #9e7d3c;background:#241c12;color:#ffebb3;font-size:.75rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
-.frontier-chip small{color:#c9b48a;font-weight:500}
-.fair-chip-tag{font-style:normal;font-size:.66rem;font-weight:800;padding:1px 6px;border-radius:999px;border:1px solid currentColor;background:rgba(0,0,0,.35)}
-.frontier-chip.picked,.frontier-chip:hover{border-color:#ffd45e;background:#453212;color:#fff6cc}
-.quick-presets button{display:inline-flex;justify-content:center;align-items:center;gap:5px;padding:8px;border-radius:9px;border:1px solid #5d4f38;background:#1e1811;color:#f1dfb6;font-size:.77rem;font-weight:700;cursor:pointer}
-.quick-presets button.fair-rand-btn{border-color:#e5bd57;background:linear-gradient(135deg,#3f2d0f,#2a1d0a);color:#fff2b8}
-.quick-presets button:hover{border-color:#e5bd57;background:#2f2412}
+.quick-presets{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.frontier-suggest-box{padding:10px 12px;border-radius:11px;background:linear-gradient(135deg,rgba(20,40,58,.72),rgba(17,24,39,.85));border:1px solid rgba(56,189,248,.34);display:grid;gap:7px}
+.frontier-suggest-box>small{color:#bae6fd;font-size:.75rem;line-height:1.35}
+.frontier-chips{display:flex;gap:6px;flex-wrap:wrap}
+.frontier-chip{padding:5px 10px;border-radius:9px;border:1px solid rgba(125,211,252,.35);background:rgba(15,23,42,.88);color:#f1f5f9;font-size:.74rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:4px;transition:all .16s ease}
+.frontier-chip small{color:#94a3b8;font-weight:500}
+.fair-chip-tag{font-style:normal;font-size:.65rem;font-weight:800;padding:1px 6px;border-radius:999px;border:1px solid currentColor;background:rgba(0,0,0,.38)}
+.frontier-chip.picked,.frontier-chip:hover{border-color:#fde047;background:linear-gradient(135deg,rgba(250,204,21,.22),rgba(249,115,22,.16));color:#fef08a;transform:translateY(-1px)}
+.quick-presets button{display:inline-flex;justify-content:center;align-items:center;gap:6px;padding:9px 10px;border-radius:10px;border:1px solid rgba(148,163,184,.3);background:rgba(22,31,48,.9);color:#e2e8f0;font-size:.77rem;font-weight:700;cursor:pointer;transition:all .18s ease}
+.quick-presets button.fair-rand-btn{border-color:rgba(250,204,21,.62);background:linear-gradient(135deg,rgba(245,158,11,.24),rgba(14,165,233,.2));color:#fef08a}
+.quick-presets button:hover{border-color:#38bdf8;transform:translateY(-1px);box-shadow:0 6px 16px rgba(56,189,248,.18)}
+
+.bot-diff-group{padding:11px 12px;border-radius:12px;background:linear-gradient(145deg,rgba(15,23,42,.92),rgba(23,18,38,.9));border:1px solid rgba(167,139,250,.32)}
+.bot-diff-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.bot-diff-active{font-size:.73rem;font-weight:800}
+.bot-diff-row{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.bot-diff-btn{display:grid;justify-items:center;gap:2px;padding:8px 4px;border-radius:10px;border:1px solid rgba(148,163,184,.25);background:rgba(15,23,42,.78);color:#cbd5e1;cursor:pointer;transition:all .18s ease}
+.bot-diff-btn b{font-size:.76rem}
+.bot-diff-btn small{font-size:.64rem;color:#94a3b8}
+.bot-diff-btn:hover{border-color:var(--dc);transform:translateY(-1px)}
+.bot-diff-btn.active{border-color:var(--dc);background:linear-gradient(145deg,color-mix(in srgb,var(--dc) 26%,#0f172a),rgba(15,23,42,.92));color:#fff;box-shadow:0 0 16px color-mix(in srgb,var(--dc) 32%,transparent)}
+.bot-diff-btn.active small{color:#f1f5f9}
+.bot-diff-desc{font-size:.71rem;color:#94a3b8;line-height:1.35}
 
 .selector-group{display:grid;gap:6px}
-.selector-group>label{color:#d2c5ab;font-size:.8rem;font-weight:700}
+.selector-group>label,.bot-diff-head>label{color:#cbd5e1;font-size:.78rem;font-weight:800;letter-spacing:.01em}
 .btn-row{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
-.btn-row button{display:grid;justify-items:center;gap:2px;padding:9px 6px;border:1px solid #594b34;border-radius:10px;background:#191510;color:#ded0b4;cursor:pointer}
-.btn-row button.active{border-color:#e5bd57;background:#352710;color:#fff0bc}
-.btn-row button small{color:#a89b84;font-size:.69rem}
+.btn-row.two-col{grid-template-columns:repeat(2,1fr)}
+.btn-row.five-col{grid-template-columns:repeat(5,1fr)}
+.btn-row button{display:grid;justify-items:center;gap:2px;padding:8px 6px;border:1px solid rgba(148,163,184,.26);border-radius:10px;background:rgba(15,23,42,.82);color:#e2e8f0;cursor:pointer;transition:all .16s ease}
+.btn-row button:hover{border-color:#38bdf8;transform:translateY(-1px)}
+.btn-row button.active{border-color:#38bdf8;background:linear-gradient(135deg,rgba(14,165,233,.28),rgba(99,102,241,.22));color:#f0f9ff;box-shadow:0 0 14px rgba(56,189,248,.24)}
+.btn-row button small{color:#94a3b8;font-size:.67rem}
+.btn-row button.active small{color:#bae6fd}
 
 .slot-selects{display:grid;grid-template-columns:1fr 1fr;gap:7px}
-.slot-select-item{display:grid;gap:3px;padding:6px 8px;border-radius:9px;background:#18140f;border:1px solid #483d2c;border-left:3px solid var(--fc)}
-.slot-select-item span{font-size:.7rem;color:#c9b898;font-weight:700}
-.slot-select-item select{background:#231c14;color:#f6e6c2;border:1px solid #5c4e36;border-radius:6px;padding:5px 7px;font-size:.76rem}
-.team-mini-tag{font-style:normal;margin-left:5px;color:#ffe694;font-weight:800}
+.slot-select-item{display:grid;gap:3px;padding:7px 9px;border-radius:10px;background:rgba(15,23,42,.82);border:1px solid rgba(148,163,184,.24);border-left:3px solid var(--fc)}
+.slot-select-item span{font-size:.7rem;color:#cbd5e1;font-weight:700}
+.slot-select-item select{background:#0f172a;color:#f8fafc;border:1px solid rgba(148,163,184,.32);border-radius:7px;padding:5px 7px;font-size:.75rem}
+.team-mini-tag{font-style:normal;margin-left:5px;color:#fde047;font-weight:800}
 .balance-team-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px}
-.bal-btn{padding:5px 10px;border-radius:8px;border:1px solid #6b5838;background:#211a12;color:#f3e1b8;font-size:.74rem;font-weight:800;cursor:pointer}
-.bal-btn.gold{border-color:#e5bd57;background:#3a2b10;color:#fff2b3}
-.bal-summary{display:inline-flex;gap:8px;font-size:.73rem;color:#9cf7bc}
-.start-btn{padding:12px;font-size:.96rem}
+.bal-btn{padding:5px 10px;border-radius:8px;border:1px solid rgba(148,163,184,.32);background:rgba(15,23,42,.88);color:#e2e8f0;font-size:.73rem;font-weight:800;cursor:pointer}
+.bal-btn.gold{border-color:#facc15;background:rgba(250,204,21,.16);color:#fef08a}
+.bal-summary{display:inline-flex;gap:8px;font-size:.73rem;color:#86efac}
+
+.start-btn-aurora{width:100%;display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:13px 16px;border-radius:12px;border:1.5px solid #fef08a;background:linear-gradient(120deg,#f59e0b 0%,#fb7185 48%,#06b6d4 100%);background-size:200% 200%;color:#0f172a;font:900 .96rem "Segoe UI",Inter,system-ui,sans-serif;letter-spacing:.02em;cursor:pointer;box-shadow:0 10px 28px rgba(245,158,11,.34),0 0 18px rgba(6,182,212,.22);animation:auroraShift 5s ease infinite;transition:transform .16s ease,box-shadow .16s ease}
+.start-btn-aurora:hover{transform:translateY(-2px) scale(1.01);box-shadow:0 14px 34px rgba(251,113,133,.45),0 0 24px rgba(250,204,21,.4)}
+@keyframes auroraShift{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
 
 .participants-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px}
 .faction-box{display:grid;gap:9px;padding:14px 16px;border:1px solid color-mix(in srgb,var(--fc) 50%,#453a2a);border-left:4px solid var(--fc);background:#17130e}
@@ -2495,52 +2563,61 @@ onBeforeUnmount(() => {
 .fc-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#6b7280;margin-right:4px}
 .fc-dot.on{background:#4ade80;box-shadow:0 0 6px #4ade80}
 
-.worlds-hub{padding:14px 16px;display:grid;gap:12px;border-color:rgba(235,193,102,.46);background:linear-gradient(160deg,rgba(36,26,16,.95),rgba(17,13,9,.97))}
+.worlds-hub{padding:16px 18px;display:grid;gap:12px;border-radius:16px;border:1px solid rgba(56,189,248,.34);border-top:2.5px solid transparent;background:linear-gradient(160deg,rgba(15,24,40,.96),rgba(10,14,24,.98)) padding-box,linear-gradient(90deg,#06b6d4,#facc15,#f43f5e) border-box;box-shadow:0 16px 40px rgba(0,0,0,.48)}
 .wh-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-.wh-title-wrap h2{margin:3px 0 0;display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:1.12rem;color:#ffeaaf}
-.wh-mode-pill{font-size:.7rem;padding:2px 8px;border-radius:99px;border:1px solid #d4a64a;background:rgba(212,166,74,.16);color:#ffe49c;font-weight:700}
-.wh-mode-pill.friends_private{border-color:#60a5fa;background:rgba(96,165,250,.15);color:#bfdbfe}
-.wh-mode-pill.solo_bot{border-color:#4ade80;background:rgba(74,222,128,.15);color:#bbf7d0}
-.wh-skill-badge{display:grid;gap:2px;padding:7px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--bc) 55%,#524430);background:rgba(16,13,9,.82);text-align:right;font-size:.76rem;color:#f4e3be}
+.wh-eyebrow-aurora{background:linear-gradient(90deg,#38bdf8,#fde047,#fb7185);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:900}
+.wh-crown-glow{color:#facc15;filter:drop-shadow(0 0 8px rgba(250,204,21,.55))}
+.wh-title-wrap h2{margin:3px 0 0;display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:1.18rem;color:#f8fafc}
+.wh-mode-pill{font-size:.7rem;padding:3px 10px;border-radius:99px;border:1px solid rgba(250,204,21,.55);background:linear-gradient(135deg,rgba(250,204,21,.2),rgba(249,115,22,.16));color:#fef08a;font-weight:800}
+.wh-mode-pill.friends_private{border-color:#38bdf8;background:rgba(14,165,233,.18);color:#bae6fd}
+.wh-mode-pill.solo_bot{border-color:#a78bfa;background:rgba(139,92,246,.2);color:#ddd6fe}
+.wh-skill-badge{display:grid;gap:2px;padding:8px 13px;border-radius:12px;border:1px solid color-mix(in srgb,var(--bc) 55%,#334155);background:linear-gradient(145deg,rgba(15,23,42,.92),rgba(30,41,59,.78));text-align:right;font-size:.76rem;color:#f1f5f9;box-shadow:0 6px 18px rgba(0,0,0,.3)}
 .wh-skill-badge b{color:var(--bc)}
-.wh-skill-badge small{color:#bca988;font-size:.69rem}
+.wh-skill-badge small{color:#94a3b8;font-size:.69rem}
 
-.wh-actions-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.wh-btn-match{color:#1b1104;font-weight:800;border-color:#fde047;background:linear-gradient(135deg,#fde047,#e59d1c)}
+.wh-actions-row{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
+.wh-action-btn{display:inline-flex;align-items:center;gap:7px;padding:9px 14px;border-radius:11px;font-size:.8rem;font-weight:800;cursor:pointer;border:1px solid transparent;transition:all .18s ease}
+.wh-action-btn:disabled{opacity:.55;cursor:not-allowed}
+.wh-action-btn.primary-aurora{color:#0f172a;border-color:#fef08a;background:linear-gradient(125deg,#fde047,#f59e0b 55%,#fb7185);background-size:180% 180%;animation:auroraShift 5s ease infinite;box-shadow:0 6px 20px rgba(245,158,11,.35)}
+.wh-action-btn.teal-aurora{color:#ecfeff;border-color:rgba(34,211,238,.55);background:linear-gradient(135deg,rgba(8,145,178,.52),rgba(14,116,144,.38))}
+.wh-action-btn.violet-aurora{color:#f5f3ff;border-color:rgba(167,139,250,.55);background:linear-gradient(135deg,rgba(124,58,237,.48),rgba(79,70,229,.35))}
+.wh-action-btn:hover:not(:disabled){transform:translateY(-2px);filter:brightness(1.08)}
 .wh-code-join{display:inline-flex;gap:6px;margin-left:auto}
-.wh-code-join input{width:170px;padding:7px 10px;border-radius:8px;border:1px solid #6b5637;background:#14100b;color:#ffefc2;font-size:.78rem;text-transform:uppercase}
+.wh-code-join input{width:175px;padding:8px 11px;border-radius:10px;border:1px solid rgba(125,211,252,.36);background:rgba(15,23,42,.92);color:#f0f9ff;font-size:.78rem;text-transform:uppercase}
+.wh-code-go{padding:8px 13px;border-radius:10px;border:1px solid #38bdf8;background:rgba(14,165,233,.24);color:#e0f2fe;font-size:.78rem;font-weight:800;cursor:pointer}
+.wh-code-go:hover:not(:disabled){background:rgba(14,165,233,.4)}
 
-.wh-active-bar{padding:10px 12px;border-radius:10px;border:1px solid #59462b;background:#17120c;display:grid;gap:8px}
-.wh-active-bar.unified{border-color:#facc15;background:linear-gradient(135deg,rgba(82,58,12,.6),rgba(24,18,10,.92))}
-.wh-active-bar.fallen{border-color:#ef4444;background:linear-gradient(135deg,rgba(78,22,20,.55),rgba(22,13,12,.92))}
-.wh-status-msg{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:.8rem;color:#f5e4be}
+.wh-active-bar{padding:11px 14px;border-radius:12px;border:1px solid rgba(56,189,248,.28);background:linear-gradient(135deg,rgba(15,28,44,.86),rgba(15,23,42,.92));display:grid;gap:8px}
+.wh-active-bar.unified{border-color:#facc15;background:linear-gradient(135deg,rgba(92,58,12,.68),rgba(24,18,10,.94))}
+.wh-active-bar.fallen{border-color:#f43f5e;background:linear-gradient(135deg,rgba(88,20,32,.62),rgba(18,14,22,.94))}
+.wh-status-msg{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:.8rem;color:#f1f5f9}
 .wh-lord-strip{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
-.wh-lord-info{display:flex;flex-wrap:wrap;gap:12px;font-size:.79rem;color:#ecd9b3}
-.wh-lord-info b{color:#ffe699}
-.wh-shield-pill{padding:2px 8px;border-radius:99px;background:rgba(56,189,248,.18);border:1px solid #38bdf8;color:#bae6fd;font-weight:700;font-size:.72rem}
+.wh-lord-info{display:flex;flex-wrap:wrap;gap:12px;font-size:.79rem;color:#e2e8f0}
+.wh-lord-info b{color:#fde047}
+.wh-shield-pill{padding:2px 9px;border-radius:99px;background:rgba(56,189,248,.2);border:1px solid #38bdf8;color:#bae6fd;font-weight:800;font-size:.72rem}
 .wh-lord-tools{display:flex;flex-wrap:wrap;gap:6px}
-.danger-mini{border-color:#b94a48 !important;background:#351514 !important;color:#fecaca !important}
-.wh-invite-drawer{padding-top:8px;border-top:1px dashed rgba(212,175,98,.28);display:grid;gap:7px;font-size:.75rem;color:#d6c39e}
+.danger-mini{border-color:#f43f5e !important;background:rgba(190,18,60,.28) !important;color:#fecdd3 !important}
+.wh-invite-drawer{padding-top:8px;border-top:1px dashed rgba(56,189,248,.3);display:grid;gap:7px;font-size:.75rem;color:#cbd5e1}
 
-.wh-maps-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:8px}
-.wh-map-card{padding:9px 11px;border-radius:10px;border:1px solid #4a3d2a;background:#15110c;color:#f3e2be;text-align:left;cursor:pointer;display:grid;gap:4px;transition:border-color .16s,transform .16s}
-.wh-map-card:hover{border-color:#d8ae59;transform:translateY(-1px)}
-.wh-map-card.selected{border-color:#fde047;background:linear-gradient(155deg,#2e2210,#17120c);box-shadow:0 0 14px rgba(250,204,21,.22)}
+.wh-maps-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.wh-map-card{padding:10px 12px;border-radius:11px;border:1px solid rgba(148,163,184,.25);background:rgba(15,23,42,.82);color:#f1f5f9;text-align:left;cursor:pointer;display:grid;gap:4px;transition:all .18s ease}
+.wh-map-card:hover{border-color:#38bdf8;transform:translateY(-2px);box-shadow:0 8px 20px rgba(14,165,233,.18)}
+.wh-map-card.selected{border-color:#fde047;background:linear-gradient(145deg,rgba(30,41,59,.95),rgba(56,38,14,.82));box-shadow:0 0 18px rgba(250,204,21,.26)}
 .wh-map-card.unified{border-color:#c084fc}
 .wmc-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.wmc-num{font-size:.74rem;font-weight:900;padding:1px 6px;border-radius:5px;background:#3a2b12;color:#ffe699;border:1px solid #c99b44}
-.wmc-season{font-size:.68rem;color:#baa786;font-weight:700}
+.wmc-num{font-size:.73rem;font-weight:900;padding:2px 7px;border-radius:6px;background:linear-gradient(135deg,#0284c7,#4f46e5);color:#f8fafc}
+.wmc-season{font-size:.68rem;color:#94a3b8;font-weight:700}
 .wmc-tag{margin-left:auto;font-size:.67rem;font-weight:800}
-.wmc-meta{display:flex;justify-content:space-between;gap:6px;font-size:.71rem;color:#d8c6a4}
+.wmc-meta{display:flex;justify-content:space-between;gap:6px;font-size:.72rem;color:#cbd5e1}
 .wmc-champ{color:#fde047;font-weight:800}
-.wmc-mine{font-size:.68rem;color:#86efac;font-weight:700}
-.wmc-fallen{font-size:.68rem;color:#fca5a5}
+.wmc-mine{font-size:.69rem;color:#4ade80;font-weight:800}
+.wmc-fallen{font-size:.68rem;color:#fda4af}
 
-.challenge-wait-backdrop{position:fixed;inset:0;z-index:10010;background:rgba(6,5,4,.78);backdrop-filter:blur(4px);display:grid;place-items:center;padding:16px}
-.challenge-wait-modal{width:min(440px,100%);padding:24px 22px;text-align:center;display:grid;justify-items:center;gap:10px;border:2px solid #f59e0b}
-.challenge-wait-modal h3{margin:0;color:#ffe7a6}
-.challenge-wait-modal p{margin:0;font-size:.82rem;color:#dfd0b2;line-height:1.45}
-.cwm-countdown{font-size:2.2rem;font-weight:900;color:#fde047;text-shadow:0 0 18px rgba(250,204,21,.45)}
+.challenge-wait-backdrop{position:fixed;inset:0;z-index:10010;background:rgba(6,8,14,.82);backdrop-filter:blur(5px);display:grid;place-items:center;padding:16px}
+.challenge-wait-modal{width:min(440px,100%);padding:24px 22px;text-align:center;display:grid;justify-items:center;gap:10px;border:2px solid #f59e0b;background:linear-gradient(155deg,#1e1b2e,#111827)}
+.challenge-wait-modal h3{margin:0;color:#fef08a}
+.challenge-wait-modal p{margin:0;font-size:.82rem;color:#cbd5e1;line-height:1.45}
+.cwm-countdown{font-size:2.3rem;font-weight:900;color:#fde047;text-shadow:0 0 20px rgba(250,204,21,.5)}
 
-@media(max-width:1050px){.lobby-top-grid,.trait-grid,.participants-grid{grid-template-columns:1fr}.slot-selects,.quick-presets{grid-template-columns:1fr}.wh-code-join{margin-left:0;width:100%}.wh-code-join input{flex:1}}
+@media(max-width:1100px){.lobby-top-grid,.trait-grid,.participants-grid{grid-template-columns:1fr}.slot-selects,.quick-presets{grid-template-columns:1fr}.bot-diff-row{grid-template-columns:repeat(2,1fr)}.btn-row.five-col{grid-template-columns:repeat(3,1fr)}.wh-code-join{margin-left:0;width:100%}.wh-code-join input{flex:1}}
 </style>

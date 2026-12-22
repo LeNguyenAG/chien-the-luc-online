@@ -654,7 +654,7 @@ async function handleDeleteHof(idx) {
                   {{ emp.lordRankIcon || '⚔️' }} {{ emp.lordName }}
                   <em v-if="emp.shieldRemainingSec > 0">🛡️</em>
                 </span>
-                <span v-else-if="season?.worldNumber" class="lord-pill bot">🤖 Bot</span>
+                <span v-else-if="season?.worldNumber && season?.worldMode === 'SOLO_BOT'" class="lord-pill bot">🤖 Bot AI</span>
               </b>
               <small>
                 {{ emp.weightedRegions }}/22 {{ t('stm.regionsUnit') }} ({{ emp.sharePct }}%)
@@ -746,6 +746,13 @@ async function handleDeleteHof(idx) {
 .unified-banner small{color:#e6d5a3;font-size:.77rem}
 
 .season-body{display:grid;grid-template-columns:1.35fr 1fr;gap:14px;align-items:start}
+.compact .season-body{grid-template-columns:1fr;gap:12px}
+.compact.season-map-shell{border-radius:14px;border:1px solid rgba(56,189,248,.28);border-top:2px solid #06b6d4;background:radial-gradient(circle at 10% 10%,rgba(6,182,212,.12),transparent 42%),linear-gradient(160deg,rgba(15,23,42,.95),rgba(10,15,26,.97))}
+.compact .season-svg{max-height:430px;border-color:rgba(56,189,248,.3)}
+.compact .inspect-box{background:rgba(15,23,42,.85);border-color:rgba(148,163,184,.26)}
+.compact .side-tabs button{background:rgba(15,23,42,.82);border-color:rgba(148,163,184,.26);color:#cbd5e1}
+.compact .side-tabs button.active{border-color:#38bdf8;background:linear-gradient(135deg,rgba(14,165,233,.28),rgba(99,102,241,.22));color:#f0f9ff}
+.compact .emp-row,.compact .battle-row,.compact .hof-row,.compact .city-rank-row{background:rgba(15,23,42,.8);border-color:rgba(148,163,184,.22)}
 .map-stage{display:grid;gap:8px}
 .svg-zoom-wrap{position:relative}
 .svg-zoom-controls{position:absolute;top:8px;right:8px;z-index:6;display:inline-flex;gap:3px;padding:3px;border-radius:8px;background:rgba(14,11,8,.88);border:1px solid #6b5838}
