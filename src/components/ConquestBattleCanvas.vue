@@ -286,42 +286,70 @@ const weatherBarHidden = ref(false);
 const autoSupplyEnabled = ref(true); // Tự động điều phối xe vận lương giữa các thành kề cận mỗi 4 giây
 const showDayClock = ref(true); // Đồng hồ Ngày / Đêm nhỏ gọn trên HUD (bấm để ẩn / hiện)
 
+const smoothLightingState = { mr: 255, mg: 255, mb: 255, torch: 0, lastPerfMs: 0 };
+
 /**
- * Chu kỳ Ngày / Đêm CHUYỂN SẮC LIỀN MẠCH 100% (C¹-continuous cosine smoothstep — KHÔNG BAO GIỜ nhảy bậc đột ngột!):
- * - Đồng bộ tuyệt đối với Lịch Ngày/Mùa (`BATTLE_CALENDAR_CONSTANTS.SECONDS_PER_DAY = 60s`, bắt đầu 08:00 Sáng).
- * - Ban ngày: rgb(255,255,255) -> Hoàng hôn ấm nhẹ -> Chạng vạng -> Đêm Trăng rgb(142,158,198) hoặc Đêm Không Trăng rgb(84,94,128) -> Hừng đông -> Bình minh -> Ban ngày!
- * - Dùng 'multiply' nên chỉ giảm ánh sáng môi trường (TỐI SẮC NÉT, TUYỆT ĐỐI KHÔNG MỜ ĐỤC!).
+ * Chu kỳ Ngày / Đêm THIÊN VĂN 4 MÙA (Hạ Chí ngày dài đêm ngắn · Đông Chí đêm dài ngày ngắn) + CHUYỂN SẮC LIỀN MẠCH:
+ * - Đồng bộ tuyệt đối với Lịch 12 Ngày / Năm (`BATTLE_CALENDAR_CONSTANTS.SECONDS_PER_DAY = 60s`, bắt đầu 08:00 Sáng Ngày 1).
+ * - Xuân Phân (giữa Xuân): Ngày 12h (06:00–18:00) | Hạ Chí (giữa Hạ): Ngày dài 15h (04:30–19:30), Đêm ngắn 9h
+ * - Thu Phân (giữa Thu): Ngày 12h (06:00–18:00) | Đông Chí (giữa Đông): Ngày ngắn 9h (07:30–16:30), Đêm dài 15h!
+ * - Kết hợp làm mượt theo thời gian thực (exponential smoothing trong render()) nên kể cả khi đổi thời tiết giữa đêm cũng KHÔNG BAO GIỜ giật sáng/tối đột ngột!
  */
 function computeBattleDayNight(elapsedSec = 0, weatherCode = 'QUANG_DANG') {
   const secPerHour = 60 / 24; // 2.5 giây = 1 giờ game -> 60 giây = 1 ngày đêm 24 giờ!
   const totalHours = 8 + Math.max(0, Number(elapsedSec || 0)) / secPerHour;
-  const dayNum = 1 + Math.floor(totalHours / 24);
+  const totalDaysFloat = totalHours / 24;
+  const dayNum = 1 + Math.floor(totalDaysFloat);
   const hourFloat = totalHours % 24;
   const hh = Math.floor(hourFloat);
   const mm = Math.floor((hourFloat - hh) * 60);
   const clockStr = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 
-  // Xác định đêm hiện tại có phải Đêm Không Trăng hay không (ổn định suốt cả đêm đó, không chớp tắt!)
-  const nightIndex = Math.floor((totalHours + 4.5) / 24);
+  // Chu kỳ thiên văn 12 ngày/năm: Xuân Phân (ngày 1.5), Hạ Chí (ngày 4.5), Thu Phân (ngày 7.5), Đông Chí (ngày 10.5)
+  const dayInYearFloat = totalDaysFloat % 12;
+  const solarAngle = ((dayInYearFloat - 1.5) / 12) * Math.PI * 2;
+  const daylightShift = Math.sin(solarAngle) * 1.5; // -1.5h (Đông Chí) .. +1.5h (Hạ Chí)
+  const sunriseHour = 6.0 - daylightShift; // 4.5h (Hạ Chí) .. 7.5h (Đông Chí)
+  const sunsetHour = 18.0 + daylightShift; // 19.5h (Hạ Chí) .. 16.5h (Đông Chí)
+  const daylightHours = Math.round((sunsetHour - sunriseHour) * 10) / 10;
+  const nightHours = Math.round((24 - daylightHours) * 10) / 10;
+
+  let solarTerm = '🌸 Xuân Phân';
+  if (dayInYearFloat >= 3.0 && dayInYearFloat < 6.0) solarTerm = '☀️ Hạ Chí (Ngày dài)';
+  else if (dayInYearFloat >= 6.0 && dayInYearFloat < 9.0) solarTerm = '🍂 Thu Phân';
+  else if (dayInYearFloat >= 9.0) solarTerm = '❄️ Đông Chí (Đêm dài)';
+
+  // Xác định đêm hiện tại có phải Đêm Không Trăng hay không (ổn định theo đêm)
+  const nightIndex = Math.floor((totalHours + 6.0) / 24);
   const stormyWeather = weatherCode === 'MUA_BAO' || weatherCode === 'SUONG_MU';
   const moonlessRoll = ((nightIndex * 2654435761) >>> 0) % 10;
   const isMoonlessCandidate = stormyWeather || moonlessRoll < 3;
-  const isNightWindow = hourFloat >= 19.75 || hourFloat < 4.5;
+  const deepNightStart = Math.min(23.2, sunsetHour + 1.8);
+  const deepNightEnd = Math.max(0.8, sunriseHour - 1.6);
+  const isNightWindow = hourFloat >= deepNightStart || hourFloat <= deepNightEnd;
   const isMoonlessNight = isNightWindow && isMoonlessCandidate;
 
-  // Các mốc chuyển sắc liên tục 24h (khớp đầu 00:00 = cuối 24:00 nên chuyển mượt không hề giật!)
-  const nightRgb = isMoonlessCandidate ? [84, 94, 128] : [142, 158, 198];
-  const nightTorch = isMoonlessCandidate ? 0.96 : 0.74;
+  // Các mốc chuyển sắc mềm kéo dài ~3 giờ quanh bình minh & hoàng hôn -> chuyển tối cực kỳ êm ái!
+  const nightRgb = isMoonlessCandidate ? [74, 84, 118] : [136, 152, 194];
+  const nightTorch = isMoonlessCandidate ? 1.0 : 0.74;
+  const preDawn = Math.max(0.4, sunriseHour - 1.8);
+  const dawnMid = sunriseHour - 0.5;
+  const fullDayStart = Math.min(11.0, sunriseHour + 1.4);
+  const preSunset = Math.max(13.0, sunsetHour - 1.4);
+  const duskMid = sunsetHour + 0.35;
+  const twilightMid = Math.min(22.4, sunsetHour + 1.15);
+  const fullNightStart = Math.min(23.5, sunsetHour + 2.2);
+
   const keyframes = [
     { h: 0.0, rgb: nightRgb, torch: nightTorch },
-    { h: 3.75, rgb: nightRgb, torch: nightTorch },
-    { h: 5.0, rgb: [188, 180, 200], torch: 0.44 },
-    { h: 6.25, rgb: [246, 224, 198], torch: 0.14 },
-    { h: 7.5, rgb: [255, 255, 255], torch: 0.0 },
-    { h: 16.5, rgb: [255, 255, 255], torch: 0.0 },
-    { h: 18.0, rgb: [244, 212, 182], torch: 0.24 },
-    { h: 19.25, rgb: [186, 174, 202], torch: 0.54 },
-    { h: 20.5, rgb: nightRgb, torch: nightTorch },
+    { h: preDawn, rgb: nightRgb, torch: nightTorch },
+    { h: dawnMid, rgb: [192, 182, 202], torch: 0.42 },
+    { h: sunriseHour + 0.35, rgb: [244, 224, 198], torch: 0.14 },
+    { h: fullDayStart, rgb: [255, 255, 255], torch: 0.0 },
+    { h: preSunset, rgb: [255, 255, 255], torch: 0.0 },
+    { h: duskMid, rgb: [244, 214, 184], torch: 0.22 },
+    { h: twilightMid, rgb: [190, 178, 206], torch: 0.52 },
+    { h: fullNightStart, rgb: nightRgb, torch: nightTorch },
     { h: 24.0, rgb: nightRgb, torch: nightTorch },
   ];
 
@@ -336,20 +364,18 @@ function computeBattleDayNight(elapsedSec = 0, weatherCode = 'QUANG_DANG') {
   }
   const span = Math.max(0.001, k1.h - k0.h);
   const rawFrac = Math.max(0, Math.min(1, (hourFloat - k0.h) / span));
-  // Cosine smoothstep: đạo hàm = 0 ở hai đầu mốc -> chuyển sắc siêu êm như phim!
   const t = 0.5 - 0.5 * Math.cos(Math.PI * rawFrac);
-  const mr = Math.round(k0.rgb[0] + (k1.rgb[0] - k0.rgb[0]) * t);
-  const mg = Math.round(k0.rgb[1] + (k1.rgb[1] - k0.rgb[1]) * t);
-  const mb = Math.round(k0.rgb[2] + (k1.rgb[2] - k0.rgb[2]) * t);
+  const mr = k0.rgb[0] + (k1.rgb[0] - k0.rgb[0]) * t;
+  const mg = k0.rgb[1] + (k1.rgb[1] - k0.rgb[1]) * t;
+  const mb = k0.rgb[2] + (k1.rgb[2] - k0.rgb[2]) * t;
   const torchAlpha = k0.torch + (k1.torch - k0.torch) * t;
-  const needsMultiply = mr < 254 || mg < 254 || mb < 254;
 
   let phase = 'DAY';
   let icon = '☀️';
   let label = 'Ban Ngày';
-  if (hourFloat >= 7.0 && hourFloat < 17.0) {
+  if (hourFloat >= fullDayStart - 0.4 && hourFloat < preSunset + 0.4) {
     phase = 'DAY'; icon = '☀️'; label = 'Ban Ngày';
-  } else if (hourFloat >= 17.0 && hourFloat < 19.75) {
+  } else if (hourFloat >= preSunset + 0.4 && hourFloat < deepNightStart) {
     phase = 'DUSK'; icon = '🌇'; label = 'Hoàng Hôn';
   } else if (isNightWindow) {
     phase = isMoonlessNight ? 'MOONLESS' : 'NIGHT';
@@ -366,10 +392,13 @@ function computeBattleDayNight(elapsedSec = 0, weatherCode = 'QUANG_DANG') {
     phase,
     icon,
     label,
+    solarTerm,
+    daylightHours,
+    nightHours,
     mr,
     mg,
     mb,
-    needsMultiply,
+    needsMultiply: mr < 254.2 || mg < 254.2 || mb < 254.2,
     torchAlpha,
     isMoonless: isMoonlessNight,
     isNight: isNightWindow,
@@ -7735,8 +7764,38 @@ function render() {
     }
   }
   const EMPTY_ARR = [];
-  // Công trình .webp: zoom = 1 dán 1 lệnh từ lớp bake; zoom > 1 vẽ trực tiếp ở tọa độ thế giới (nét tối đa, không nhòe)
-  const nodesLayerBitmap = z <= 1.001 ? staticSceneCanvas?._nodesLayer : null;
+  const dayNightNow = computeBattleDayNight(state.elapsed || 0, state.weather?.code || 'QUANG_DANG');
+  const isMoonlessDarkForViewer = Boolean(dayNightNow.isMoonless && viewerFid && !isObserver.value);
+
+  // Kiểm tra 1 điểm (x, y) có đang được ánh đuốc của thành ta, quân ta đang hành quân, hoặc phục binh ta soi sáng trong Đêm Không Trăng hay không!
+  const isLitInMoonless = (tx, ty) => {
+    const citySq = 305 * 305;
+    for (let ni = 0; ni < state.nodes.length; ni += 1) {
+      const nd = state.nodes[ni];
+      if (!nd || !isAllyOwner(nd.ownerId, viewerFid)) continue;
+      const dx = nd.x - tx; const dy = nd.y - ty;
+      if (dx * dx + dy * dy <= citySq) return true;
+    }
+    const armySq = 265 * 265;
+    for (let ci = 0; ci < state.convoys.length; ci += 1) {
+      const ac = state.convoys[ci];
+      if (!ac || !isAllyOwner(ac.ownerId, viewerFid)) continue;
+      const dx = ac.x - tx; const dy = ac.y - ty;
+      if (dx * dx + dy * dy <= armySq) return true;
+    }
+    const ambSq = 235 * 235;
+    const ambs = state.ambushes || [];
+    for (let ai = 0; ai < ambs.length; ai += 1) {
+      const am = ambs[ai];
+      if (!am || !isAllyOwner(am.ownerId, viewerFid)) continue;
+      const dx = am.x - tx; const dy = am.y - ty;
+      if (dx * dx + dy * dy <= ambSq) return true;
+    }
+    return false;
+  };
+
+  // Công trình .webp: zoom = 1 dán 1 lệnh từ lớp bake (riêng Đêm Không Trăng vẽ trực tiếp để ẨN hoàn toàn thành địch ngoài tầm đuốc!)
+  const nodesLayerBitmap = (z <= 1.001 && !isMoonlessDarkForViewer) ? staticSceneCanvas?._nodesLayer : null;
   const nodesBaked = Boolean(nodesLayerBitmap && nodesLayerBitmap.width === bufW);
   if (nodesBaked) {
     ctx.save();
@@ -7748,6 +7807,10 @@ function render() {
   ctx.imageSmoothingQuality = 'high';
   for (let i = 0; i < state.nodes.length; i += 1) {
     const node = state.nodes[i];
+    // ĐÊM KHÔNG TRĂNG: ẩn hoàn toàn thành địch ngoài tầm ánh đuốc của thành/quân ta (quân đi tới đâu chiếu đèn mới thấy tới đó!)
+    if (isMoonlessDarkForViewer && node.ownerId && !isAllyOwner(node.ownerId, viewerFid) && !isLitInMoonless(node.x, node.y)) {
+      continue;
+    }
     const f = node.ownerId && node.ownerId !== CONQUEST_CONSTANTS.BANDIT_FACTION_ID ? state.factionById[node.ownerId] : null;
     let vis = node._visCache;
     if (needVisRefresh || !vis) {
@@ -8039,31 +8102,12 @@ function render() {
   }
 
   // 9. Đoàn quân hành quân (Lính có chân tay chạy thật + Tướng cưỡi ngựa / 6 animation riêng!)
-  // FOG OF INTEL + ĐÊM KHÔNG TRĂNG: trong đêm không trăng siêu tối, quân địch ngoài tầm sáng (260px quanh thành/quân ta) bị ẩn hoàn toàn!
-  const dayNightNow = computeBattleDayNight(state.elapsed || 0, state.weather?.code || 'QUANG_DANG');
+  // FOG OF INTEL + ĐÊM KHÔNG TRĂNG: trong đêm không trăng siêu tối, quân địch ngoài tầm đuốc quân/thành ta bị ẩn hoàn toàn!
   const convoyTotal = state.convoys.length;
   for (let i = 0; i < convoyTotal; i += 1) {
     const c = state.convoys[i];
-    if (dayNightNow.isMoonless && viewerFid && !isObserver.value && !c.isBandit && !isAllyOwner(c.ownerId, viewerFid)) {
-      let spottedInDark = false;
-      const visionSq = 265 * 265;
-      for (let ni = 0; ni < state.nodes.length; ni += 1) {
-        const nd = state.nodes[ni];
-        if (!nd || !isAllyOwner(nd.ownerId, viewerFid)) continue;
-        const dx = nd.x - c.x;
-        const dy = nd.y - c.y;
-        if (dx * dx + dy * dy <= visionSq) { spottedInDark = true; break; }
-      }
-      if (!spottedInDark) {
-        for (let ci = 0; ci < convoyTotal; ci += 1) {
-          const ac = state.convoys[ci];
-          if (!ac || ac === c || !isAllyOwner(ac.ownerId, viewerFid)) continue;
-          const dx = ac.x - c.x;
-          const dy = ac.y - c.y;
-          if (dx * dx + dy * dy <= visionSq) { spottedInDark = true; break; }
-        }
-      }
-      if (!spottedInDark) continue;
+    if (isMoonlessDarkForViewer && !c.isBandit && !isAllyOwner(c.ownerId, viewerFid) && !isLitInMoonless(c.x, c.y)) {
+      continue;
     }
     const boosted = !c.isBandit && (state.factionById[c.ownerId]?.speedBoostTimer || 0) > 0;
     if (needVisRefresh || c._intelShow === undefined) {
@@ -8235,29 +8279,57 @@ function render() {
     drawDynamicWeatherOverlay(ctx, W, H, state.weather, state.elapsed, isMobileDevice.value || avgFrameMs > 23);
   }
 
-  // 11c. Chu kỳ Ngày / Đêm CHUYỂN SẮC LIỀN MẠCH 100% bằng 'multiply' (tối sắc nét, không mờ đục, không bao giờ nhảy bậc đột ngột!)
-  if (dayNightNow.needsMultiply) {
+  // 11c. Chu kỳ Ngày / Đêm CHUYỂN SẮC LIỀN MẠCH 100% (exponential frame smoothing -> TUYỆT ĐỐI KHÔNG BAO GIỜ nhảy sáng/tối đột ngột!)
+  const nowLightingMs = performance.now();
+  const lDt = smoothLightingState.lastPerfMs > 0 ? Math.min(0.25, Math.max(0.004, (nowLightingMs - smoothLightingState.lastPerfMs) / 1000)) : 0.016;
+  smoothLightingState.lastPerfMs = nowLightingMs;
+  const lBlend = 1 - Math.exp(-lDt * 1.35);
+  smoothLightingState.mr += (dayNightNow.mr - smoothLightingState.mr) * lBlend;
+  smoothLightingState.mg += (dayNightNow.mg - smoothLightingState.mg) * lBlend;
+  smoothLightingState.mb += (dayNightNow.mb - smoothLightingState.mb) * lBlend;
+  smoothLightingState.torch += (dayNightNow.torchAlpha - smoothLightingState.torch) * lBlend;
+
+  const smR = Math.round(smoothLightingState.mr);
+  const smG = Math.round(smoothLightingState.mg);
+  const smB = Math.round(smoothLightingState.mb);
+  if (smR < 254 || smG < 254 || smB < 254) {
     ctx.save();
     ctx.globalCompositeOperation = 'multiply';
     ctx.globalAlpha = 1;
-    ctx.fillStyle = `rgb(${dayNightNow.mr}, ${dayNightNow.mg}, ${dayNightNow.mb})`;
+    ctx.fillStyle = `rgb(${smR}, ${smG}, ${smB})`;
     ctx.fillRect(0, 0, W, H);
 
-    if (dayNightNow.torchAlpha > 0.05) {
+    if (smoothLightingState.torch > 0.04) {
       ctx.globalCompositeOperation = 'screen';
+      const tAlpha = smoothLightingState.torch;
+      // 1) Ánh đuốc quanh thành trì (Đêm Không Trăng: chỉ thành ta & đồng minh tỏa sáng soi tầm nhìn!)
       for (let i = 0; i < state.nodes.length; i += 1) {
         const nd = state.nodes[i];
         if (!nd) continue;
-        // Đêm không trăng: chỉ thành ta & đồng minh tỏa ánh đuốc rõ tầm nhìn!
         const isFriendlyNode = !viewerFid || isObserver.value || isAllyOwner(nd.ownerId, viewerFid);
-        if (dayNightNow.isMoonless && !isFriendlyNode) continue;
-        const rGlow = isFriendlyNode ? 220 : 120;
-        const g = ctx.createRadialGradient(nd.x, nd.y, 10, nd.x, nd.y, rGlow);
-        g.addColorStop(0, `rgba(255, 198, 108, ${(dayNightNow.torchAlpha * (isFriendlyNode ? 0.22 : 0.10)).toFixed(3)})`);
+        if (isMoonlessDarkForViewer && !isFriendlyNode) continue;
+        const rGlow = isFriendlyNode ? 285 : 120;
+        const g = ctx.createRadialGradient(nd.x, nd.y, 12, nd.x, nd.y, rGlow);
+        g.addColorStop(0, `rgba(255, 204, 114, ${(tAlpha * (isFriendlyNode ? 0.28 : 0.10)).toFixed(3)})`);
         g.addColorStop(1, 'rgba(255, 180, 80, 0)');
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.arc(nd.x, nd.y, rGlow, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // 2) Ánh đuốc di động của CÁC ĐẠO QUÂN TA ĐANG HÀNH QUÂN (đi tới đâu chiếu đèn soi sáng đường & lộ thành địch tới đó!)
+      for (let i = 0; i < state.convoys.length; i += 1) {
+        const cv = state.convoys[i];
+        if (!cv || cv.isBandit) continue;
+        const isFriendlyArmy = !viewerFid || isObserver.value || isAllyOwner(cv.ownerId, viewerFid);
+        if (!isFriendlyArmy) continue;
+        const rArmy = isMoonlessDarkForViewer ? 245 : 145;
+        const g = ctx.createRadialGradient(cv.x, cv.y, 8, cv.x, cv.y, rArmy);
+        g.addColorStop(0, `rgba(255, 214, 126, ${(tAlpha * (isMoonlessDarkForViewer ? 0.34 : 0.18)).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(255, 185, 85, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cv.x, cv.y, rArmy, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -9825,7 +9897,7 @@ onBeforeUnmount(() => {
           class="hud-cluster day-clock-pill"
           :class="{ moonless: hud.dayNight?.isMoonless, collapsed: !showDayClock }"
           tabindex="-1"
-          :title="showDayClock ? `${hud.dayNight?.label || 'Ban Ngày'} · Bấm để thu gọn đồng hồ` : 'Bấm để hiện đồng hồ Ngày/Đêm'"
+          :title="showDayClock ? `${hud.dayNight?.label || 'Ban Ngày'} · ${hud.dayNight?.solarTerm || ''} (Ngày ${hud.dayNight?.daylightHours || 12}h / Đêm ${hud.dayNight?.nightHours || 12}h) · Bấm để thu gọn` : 'Bấm để hiện đồng hồ Ngày/Đêm'"
           @click="showDayClock = !showDayClock"
         >
           <span>{{ hud.dayNight?.icon || '☀️' }}</span>
@@ -10019,7 +10091,7 @@ onBeforeUnmount(() => {
               v-if="hud.dayNight"
               class="cal-clock-inline"
               :class="{ moonless: hud.dayNight.isMoonless }"
-              :title="showDayClock ? `${hud.dayNight.label} · Bấm để thu gọn giờ` : 'Bấm để hiện giờ Ngày/Đêm'"
+              :title="showDayClock ? `${hud.dayNight.label} · ${hud.dayNight.solarTerm} (Ngày ${hud.dayNight.daylightHours}h / Đêm ${hud.dayNight.nightHours}h) · Bấm để thu gọn` : 'Bấm để hiện giờ Ngày/Đêm'"
               @click.stop="showDayClock = !showDayClock"
             >
               · {{ hud.dayNight.icon }}<template v-if="showDayClock"> <b>{{ hud.dayNight.clockStr }}</b><small v-if="hud.dayNight.isMoonless"> (Không Trăng)</small></template>
