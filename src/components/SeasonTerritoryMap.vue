@@ -318,6 +318,74 @@ const myOwnedRegionSet = computed(() => {
   return out;
 });
 
+const formattedSeasonBattles = computed(() => {
+  const list = Array.isArray(props.season?.battles) ? props.season.battles : [];
+  const seatsMap = props.season?.worldSeats || {};
+  const labelSide = (empCode, displayName, regCode) => {
+    const regName = localizeRegion(empCode || regCode, regCode || empCode);
+    const lord = seatsMap[empCode]?.displayName || (displayName && displayName !== regName && displayName !== empCode ? displayName : null);
+    return lord ? `${lord} (${regName})` : regName;
+  };
+  const outcomeVi = (oc) => {
+    if (oc === 'FULL_CONQUEST') return 'Chiếm trọn';
+    if (oc === 'PARTIAL_CONQUEST') return 'Chiếm một phần';
+    if (oc === 'DRAW') return 'Hòa hoãn';
+    if (oc === 'SURRENDER') return 'Đầu hàng';
+    return 'Giao tranh';
+  };
+  const modeVi = (m) => {
+    if (m === 'WORLD_PVP' || m === 'ONLINE') return '🔥 PvP Trực Tiếp';
+    if (m === 'WORLD_SIM') return '🌍 Chiến sự biên giới';
+    return '⚔️ Công thành';
+  };
+
+  return list.slice(0, 30).map((b, idx) => {
+    const parts = Array.isArray(b.participants) ? b.participants : [];
+    const isDraw = b.outcome === 'DRAW';
+    const winCode = b.winnerEmpireCode || parts.find((p) => p.won)?.empireCode;
+    const winners = parts.filter((p) => p.won || (winCode && p.empireCode === winCode));
+    const losers = parts.filter((p) => !winners.includes(p));
+
+    const matchup = parts.length >= 2
+      ? parts.map((p) => localizeRegion(p.regionCode || p.empireCode, p.empireName || p.regionCode)).join(' ⚔ ')
+      : 'Giao tranh biên giới';
+
+    let headline = '';
+    if (isDraw && parts.length >= 2) {
+      headline = `🤝 ${parts.map((p) => labelSide(p.empireCode, p.displayName, p.regionCode)).join(' hòa hoãn với ')}`;
+    } else if (winners.length && losers.length) {
+      const wTxt = winners.map((p) => labelSide(p.empireCode, p.displayName, p.regionCode)).join(' + ');
+      const lTxt = losers.map((p) => labelSide(p.empireCode, p.displayName, p.regionCode)).join(', ');
+      headline = `🏆 ${wTxt} thắng 💀 ${lTxt}`;
+    } else {
+      headline = `⚔️ ${matchup} → 👑 ${localizeRegion(winCode, b.winnerName || 'Thắng trận')}`;
+    }
+
+    const landParts = (b.changes || []).map((ch) => {
+      const rName = localizeRegion(ch.regionCode, ch.regionName);
+      if (ch.isSplit && Array.isArray(ch.shares) && ch.shares.length > 1) {
+        const sp = ch.shares.map((s) => `${s.share}% ${localizeRegion(s.empireCode, s.empireName)}`).join(' / ');
+        return `Đất ${rName} chia: ${sp}`;
+      }
+      const ownerCode = ch.dominantEmpireCode || ch.shares?.[0]?.empireCode || winCode;
+      return `Đất ${rName} thuộc về ${labelSide(ownerCode, null, ownerCode)}`;
+    });
+
+    let timeStr = '';
+    if (b.at) {
+      try { timeStr = new Date(b.at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }); } catch {}
+    }
+
+    return {
+      id: b.id || `sb-${idx}`,
+      matchup,
+      headline,
+      landText: landParts.join(' · '),
+      metaLine: `${modeVi(b.mode)} · ${outcomeVi(b.outcome)}${timeStr ? ` · ${timeStr}` : ''}`,
+    };
+  });
+});
+
 function regionFlag(code) {
   const terr = territories.value[code];
   const ownerEmp = terr?.dominantEmpireCode || terr?.shares?.[0]?.empireCode || code;
@@ -850,16 +918,17 @@ async function handleDeleteHof(idx) {
         </div>
 
         <div v-else-if="sideTab === 'BATTLES'" class="side-list">
-          <article v-for="b in (season?.battles || []).slice(0, 20)" :key="b.id" class="battle-row">
+          <article v-for="b in formattedSeasonBattles" :key="b.id" class="battle-row">
             <div class="br-top">
-              <b>{{ localizeEmpireLabel(b.summary) }}</b>
+              <b>{{ b.headline }}</b>
               <button v-if="canAdvanceSeason" type="button" class="mini-del-btn" :title="t('stm.delBattleTip')" @click="handleDeleteBattle(b.id)">
                 <Trash2 :size="12" />
               </button>
             </div>
-            <small>{{ b.mode === 'ONLINE' ? '🌐 Online' : '🖥️ Local' }} · {{ b.outcome }}</small>
+            <small v-if="b.landText" style="color:#86efac">🚩 {{ b.landText }}</small>
+            <small>{{ b.matchup }} · {{ b.metaLine }}</small>
           </article>
-          <p v-if="!(season?.battles || []).length" class="empty-note">
+          <p v-if="!formattedSeasonBattles.length" class="empty-note">
             {{ t('stm.noBattles', { n: season?.seasonNumber || 1 }) }}
           </p>
         </div>

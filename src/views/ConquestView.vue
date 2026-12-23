@@ -2037,6 +2037,13 @@ onBeforeUnmount(() => {
       </div>
       <div class="hero-btns">
         <button type="button" class="button button-primary hero-sm" @click="emit('open-lobby')">{{ t('cv.btnOnline') }}</button>
+        <button type="button" class="button hero-sm flag-hero-btn" title="Chọn mẫu cờ hoặc tải ảnh cờ riêng" @click="showFlagStudio = true">
+          <span class="mini-flag-ico" :style="myCurrentFlag.type !== 'image' ? { background: myCurrentFlag.bg } : {}">
+            <img v-if="myCurrentFlag.type === 'image'" :src="myCurrentFlag.imageUrl" alt="" />
+            <template v-else>{{ myCurrentFlag.symbol }}</template>
+          </span>
+          <span>Cờ Hiệu</span>
+        </button>
         <button class="button button-secondary hero-sm" title="Kỷ lục & Tổng hợp lịch sử cá nhân" @click="showPersonalArchive = true"><Award :size="15" /> <span class="hide-xs">Kỷ Lục</span></button>
         <button class="button button-secondary hero-sm" :title="t('cv.btnControls')" @click="showControlSetup = true"><Sliders :size="15" /> <span class="hide-xs">{{ t('cv.btnControls') }}</span></button>
         <button class="button button-secondary hero-sm" :title="t('cv.btnGuide')" @click="showGuide = true"><BookOpen :size="15" /> <span class="hide-xs">{{ t('cv.btnGuide') }}</span></button>
@@ -2385,12 +2392,21 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <!-- CỘT PHẢI (TRÊN MOBILE ĐƯỢC ĐẨY LÊN TRƯỚC): CHỌN MỤC TIÊU & BẮT ĐẦU CHIẾN ĐẤU NGAY! -->
+        <!-- CỘT PHẢI (TRÊN MOBILE ĐƯỢC ĐẨY LÊN TRƯỚC): CHỌN MỤC TIÊU, CỜ HIỆU & BẮT ĐẦU CHIẾN ĐẤU NGAY! -->
         <article class="panel config-card deck-config-col">
-          <button class="start-btn-aurora top-launch-btn" @click="startBattle">
-            <Swords :size="19" />
-            <span>{{ t('cv.btnStart') }} ({{ selectedParticipants.map((p) => p.short).join(' ⚔ ') }})</span>
-          </button>
+          <div class="launch-flag-row">
+            <button class="start-btn-aurora top-launch-btn" @click="startBattle">
+              <Swords :size="19" />
+              <span>{{ t('cv.btnStart') }} ({{ selectedParticipants.map((p) => p.short).join(' ⚔ ') }})</span>
+            </button>
+            <button type="button" class="flag-quick-card" title="Chọn mẫu cờ hoặc tải ảnh cờ lên bản đồ" @click="showFlagStudio = true">
+              <span class="fqc-ico" :style="myCurrentFlag.type !== 'image' ? { background: `linear-gradient(135deg, ${myCurrentFlag.bg}, ${myCurrentFlag.bg2})` } : {}">
+                <img v-if="myCurrentFlag.type === 'image'" :src="myCurrentFlag.imageUrl" alt="" />
+                <template v-else>{{ myCurrentFlag.symbol }}</template>
+              </span>
+              <small>🚩 Đổi Cờ</small>
+            </button>
+          </div>
 
           <div v-if="empireFrontierSuggestion.targets.length" class="frontier-suggest-box">
             <small>
@@ -3398,6 +3414,15 @@ onBeforeUnmount(() => {
 .mhi-tag{font-size:.67rem;font-weight:800;color:#7dd3fc}
 .mhi-result{color:#fef08a;font-size:.8rem;line-height:1.35}
 .flag-btn{border-color:rgba(250,204,21,.55) !important;background:rgba(250,204,21,.16) !important;color:#fef08a !important}
+.flag-hero-btn{border:1px solid rgba(250,204,21,.6) !important;background:linear-gradient(135deg,rgba(120,76,12,.55),rgba(30,41,59,.9)) !important;color:#fef08a !important;display:inline-flex;align-items:center;gap:6px;font-weight:800}
+.mini-flag-ico{width:22px;height:16px;border-radius:3px;border:1px solid #fde047;display:inline-grid;place-items:center;font-size:.72rem;overflow:hidden;flex:none}
+.mini-flag-ico img{width:100%;height:100%;object-fit:cover}
+.launch-flag-row{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:stretch}
+.flag-quick-card{padding:6px 11px;border-radius:12px;border:1.5px solid rgba(250,204,21,.55);background:linear-gradient(145deg,rgba(56,38,14,.65),rgba(15,23,42,.92));color:#fef08a;cursor:pointer;display:grid;justify-items:center;align-content:center;gap:3px;transition:all .16s ease}
+.flag-quick-card:hover{border-color:#fde047;transform:translateY(-1px);box-shadow:0 6px 16px rgba(250,204,21,.22)}
+.fqc-ico{width:32px;height:22px;border-radius:4px;border:1px solid #fde047;display:grid;place-items:center;font-size:.95rem;overflow:hidden}
+.fqc-ico img{width:100%;height:100%;object-fit:cover}
+.flag-quick-card small{font-size:.66rem;font-weight:800;white-space:nowrap}
 .flag-studio-modal{width:min(680px,100%)}
 .flag-preview-bar{display:flex;align-items:center;gap:14px;padding:12px;border-radius:12px;background:rgba(15,23,42,.85);border:1px solid rgba(250,204,21,.34)}
 .flag-preview-box{width:68px;height:52px;border-radius:8px;border:2px solid #fde047;display:grid;place-items:center;font-size:1.8rem;overflow:hidden;flex:none;box-shadow:0 6px 16px rgba(0,0,0,.45)}
