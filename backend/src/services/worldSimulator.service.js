@@ -420,7 +420,11 @@ async function tickSingleWorld(worldId) {
       const defSeat = seatByRegion.get(defEmp);
       const isOfflineRealHuman = Boolean(defSeat && !defSeat._isBotInternal);
 
-      registerLiveWorldBattle({
+      // Cơ chế Liên Minh Thảo Phạt Bá Chủ tự nhiên: nếu mục tiêu là Bá Chủ (>= 5 vùng), các chư hầu láng giềng liên thủ đánh mạnh hơn (+12% khí thế)!
+      const defEmpireObj = activeEmpires.find((e) => e.empireCode === defEmp);
+      const isAntiHegemonCoalition = Boolean(!isOfflineRealHuman && defEmpireObj && Number(defEmpireObj.weightedRegions || 0) >= 5);
+
+      const liveB = registerLiveWorldBattle({
         worldId,
         kind: 'AI_VS_AI',
         attackerEmpireCode: att.empireCode,
@@ -432,6 +436,10 @@ async function tickSingleWorld(worldId) {
         targetRegionCode: chosen.regionCode,
         isOfflineHumanDefense: isOfflineRealHuman,
       });
+      if (liveB && isAntiHegemonCoalition) {
+        liveB.attackerMomentum = Math.min(72, (liveB.attackerMomentum || 50) + 12);
+        liveB.statusText = '🤝 Liên Minh Chư Hầu đang thảo phạt Bá Chủ!';
+      }
       spawned += 1;
       changed = true;
     }

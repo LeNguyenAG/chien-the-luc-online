@@ -705,15 +705,49 @@ const empireFrontierSuggestion = computed(() => {
   const firstCode = activeRegionCodes.value[0];
   if (!firstCode || !Object.keys(regionsByCode.value).length) return { empireCode: firstCode, empireName: '', controlledRegions: [], targets: [] };
   const raw = computeEmpireAttackableTargets(mp.season, firstCode, regionsByCode.value, regionRecords.value);
+  const empireCounts = {};
+  for (const t of mp.season?.territories || []) {
+    const owner = t.ownerEmpireCode || t.regionCode;
+    empireCounts[owner] = (empireCounts[owner] || 0) + 1;
+  }
   return {
     ...raw,
-    targets: (raw.targets || []).map((tg) => ({
-      ...tg,
-      fairness: evaluateTargetFairness(mp.season, firstCode, tg.regionCode, regionsByCode.value, regionRecords.value),
-    })),
+    targets: (raw.targets || []).map((tg) => {
+      const defEmp = tg.defenderEmpireCode || tg.regionCode;
+      return {
+        ...tg,
+        defenderRegionCount: empireCounts[defEmp] || 1,
+        fairness: evaluateTargetFairness(mp.season, firstCode, tg.regionCode, regionsByCode.value, regionRecords.value),
+      };
+    }),
   };
 });
 const attackableRegionSet = computed(() => new Set(empireFrontierSuggestion.value.targets.map((t) => t.regionCode)));
+
+// Liên Minh Thảo Phạt Bá Chủ: khi một Đế Chế lân cận quá mạnh (>= 4 vùng đất), đề xuất các chư hầu giáp biên giới hợp sức đánh hội đồng!
+const hegemonAllianceSuggestion = computed(() => {
+  const targets = empireFrontierSuggestion.value.targets || [];
+  if (!targets.length) return null;
+  const selfCode = activeRegionCodes.value[0];
+  const myCount = Math.max(1, (empireFrontierSuggestion.value.controlledRegions || []).length);
+  const candidates = targets
+    .filter((tg) => (tg.defenderRegionCount || 1) >= 4 && (tg.defenderRegionCount || 1) >= myCount + 2)
+    .sort((a, b) => (b.defenderRegionCount || 1) - (a.defenderRegionCount || 1));
+  if (!candidates.length) return null;
+  const top = candidates[0];
+  const helpers = (top.fairness?.helpers || [])
+    .filter((h) => h.regionCode && h.regionCode !== selfCode && h.regionCode !== top.regionCode)
+    .slice(0, 2);
+  return {
+    hegemonEmpireCode: top.defenderEmpireCode || top.regionCode,
+    hegemonEmpireName: localizeEmpireLabel(top.defenderEmpireName, top.defenderEmpireCode || top.regionCode),
+    hegemonRegionCount: top.defenderRegionCount,
+    targetRegionCode: top.regionCode,
+    targetRegionName: localizeRegion(top.regionCode, top.regionName),
+    helpers,
+    helperNames: helpers.map((h) => localizeRegion(h.regionCode, h.regionName || regionsByCode.value[h.regionCode]?.name || h.regionCode)),
+  };
+});
 
 const preBattleReport = computed(() => {
   if (!selectedParticipants.value?.length || !Object.keys(regionsByCode.value).length) return null;
@@ -1348,18 +1382,25 @@ function applyCoalitionSuggestion(coalition) {
 }
 
 function quickSelectFrontierTarget(tg) {
-  if (!isFactionLocked.value && tg?.fairness && ['BOSS_1V3', 'STRONG_1V2'].includes(tg.fairness.tier) && tg.fairness.helpers?.length) {
+  setSlotRegion(1, tg.regionCode);
+}
+
+function launchHegemonCoalition() {
+  const sug = hegemonAllianceSuggestion.value;
+  if (!sug) return;
+  if (isTrainingMode.value && sug.helpers.length) {
     const selfCode = activeRegionCodes.value[0];
-    const codes = [selfCode, tg.regionCode, ...tg.fairness.helpers.map((h) => h.regionCode)];
-    const teams = codes.map((c) => (c === tg.regionCode ? 'TEAM_1' : 'TEAM_2'));
+    const codes = [selfCode, sug.targetRegionCode, ...sug.helpers.map((h) => h.regionCode)];
+    const teams = codes.map((c) => (c === sug.targetRegionCode ? 'TEAM_1' : 'TEAM_2'));
     applyCoalitionSuggestion({
-      buttonLabel: t('cv.vsLabel', { badge: tg.fairness.shortBadge, name: tg.defenderEmpireName }),
+      buttonLabel: `Liên Minh Thảo Phạt ${sug.hegemonEmpireName}`,
       regionCodes: codes,
       teamAssignments: teams,
     });
     return;
   }
-  setSlotRegion(1, tg.regionCode);
+  setSlotRegion(1, sug.targetRegionCode);
+  notice.value = `🤝 Đã khóa mục tiêu thảo phạt Bá Chủ ${sug.hegemonEmpireName} tại ${sug.targetRegionName}! Các chư hầu lân cận cũng đang tự động liên minh vây đánh.`;
 }
 function applyPreset(count, codes) {
   factionCount.value = count;
@@ -2410,8 +2451,7 @@ onBeforeUnmount(() => {
 
           <div v-if="empireFrontierSuggestion.targets.length" class="frontier-suggest-box">
             <small>
-              🎯 <b>{{ t('cv.frontierHead', { name: localizeEmpireLabel(empireFrontierSuggestion.empireName, empireFrontierSuggestion.empireCode) }) }}</b>
-              ({{ isFactionLocked ? 'chỉ đề xuất các vùng kế bên lãnh thổ gốc hoặc vùng đất bạn đã chiếm' : t('cv.frontierSub') }}):
+              🎯 <b>{{ t('cv.frontierHead', { name: localizeEmpireLabel(empireFrontierSuggestion.empireName, empireFrontierSuggestion.empireCode) }) }}</b>:
             </small>
             <div class="frontier-chips">
               <button
@@ -2420,18 +2460,26 @@ onBeforeUnmount(() => {
                 type="button"
                 class="frontier-chip"
                 :class="{ picked: activeRegionCodes.slice(1).includes(tg.regionCode) }"
-                :title="tg.fairness?.fullLabel || ''"
                 @click="quickSelectFrontierTarget(tg)"
               >
                 ⚔️ {{ localizeEmpireLabel(tg.regionName, tg.regionCode) }}
-                <small v-if="tg.viaRegionCode && tg.viaRegionCode !== empireFrontierSuggestion.empireCode">(giáp {{ localizeRegion(tg.viaRegionCode, tg.viaRegionName) }})</small>
-                <small v-else-if="tg.defenderEmpireCode !== tg.regionCode">({{ localizeEmpireLabel(tg.defenderEmpireName, tg.defenderEmpireCode) }})</small>
+                <small v-if="tg.defenderEmpireCode !== tg.regionCode">({{ localizeEmpireLabel(tg.defenderEmpireName, tg.defenderEmpireCode) }}<template v-if="tg.defenderRegionCount >= 2"> · {{ tg.defenderRegionCount }} vùng</template>)</small>
+                <small v-else-if="tg.defenderRegionCount >= 2">({{ tg.defenderRegionCount }} vùng)</small>
                 <small v-else-if="tg.isSplit">({{ t('stm.splitTag') }})</small>
-                <em
-                  v-if="tg.fairness"
-                  class="fair-chip-tag"
-                  :style="{ borderColor: tg.fairness.color, color: tg.fairness.color }"
-                >{{ tg.fairness.shortBadge }}</em>
+                <span v-if="tg.defenderRegionCount >= 4" class="frontier-crown" title="Đế Chế Bá Chủ">👑</span>
+              </button>
+            </div>
+            <!-- LIÊN MINH THẢO PHẠT BÁ CHỦ (THAY CHO CÁC NHÃN NÊN 1 CÂN 2 / 1 CÂN 3 RỐI RẮM) -->
+            <div v-if="hegemonAllianceSuggestion" class="hegemon-alliance-bar">
+              <span>
+                🤝 <b>Bá Chủ {{ hegemonAllianceSuggestion.hegemonEmpireName }}</b> đang nắm {{ hegemonAllianceSuggestion.hegemonRegionCount }} vùng
+                <template v-if="hegemonAllianceSuggestion.helperNames.length">
+                  — Chư hầu <b>{{ hegemonAllianceSuggestion.helperNames.join(', ') }}</b> sẵn sàng liên minh thảo phạt!
+                </template>
+                <template v-else>— Các chư hầu lân cận đang tự động hợp sức vây đánh!</template>
+              </span>
+              <button type="button" class="coalition-act-btn" @click="launchHegemonCoalition">
+                {{ isTrainingMode && hegemonAllianceSuggestion.helpers.length ? '🤝 Lập Liên Minh' : '⚔️ Đánh Bá Chủ' }}
               </button>
             </div>
           </div>
@@ -2523,24 +2571,6 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div v-if="isTrainingMode" class="selector-group">
-            <label>{{ t('cv.playMode') }}</label>
-            <div class="btn-row three-col">
-              <button :class="{ active: controlMode === 'PVE_1P' }" @click="controlMode = 'PVE_1P'">
-                <Swords :size="14" /><b>1P vs {{ factionCount - 1 }} Bot</b>
-                <small>{{ t('cv.pm1p') }}</small>
-              </button>
-              <button :class="{ active: controlMode === 'PVP_2P' }" @click="controlMode = 'PVP_2P'">
-                <Users :size="14" /><b>2P + {{ Math.max(0, factionCount - 2) }} Bot</b>
-                <small>{{ t('cv.pm2p') }}</small>
-              </button>
-              <button :class="{ active: controlMode === 'AI_VS_AI' }" @click="controlMode = 'AI_VS_AI'">
-                <Bot :size="14" /><b>{{ t('cv.pmObs', { n: factionCount }) }}</b>
-                <small>{{ t('cv.pmObsSub') }}</small>
-              </button>
-            </div>
-          </div>
-
           <!-- PHÒNG ĐẤU TỰ DO CÙNG BẠN BÈ -->
           <div v-if="showFriendCoop || activeFreeWaitingRoom" class="selector-group friend-coop-box">
             <div class="ctrl-quick-head">
@@ -2611,7 +2641,18 @@ onBeforeUnmount(() => {
           <div v-if="controlMode !== 'AI_VS_AI'" class="selector-group ctrl-quick-box hide-mobile-ctrl">
             <div class="ctrl-quick-head">
               <label>{{ t('cv.ctrlMode') }}</label>
-              <button class="tiny-cfg-btn" @click="showControlSetup = true"><Sliders :size="12" /> {{ t('cv.btnCustomize') }}</button>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                <button
+                  v-if="isTrainingMode"
+                  type="button"
+                  class="tiny-cfg-btn"
+                  :class="{ active: controlMode === 'PVP_2P' }"
+                  @click="controlMode = controlMode === 'PVP_2P' ? 'PVE_1P' : 'PVP_2P'"
+                >
+                  👥 {{ controlMode === 'PVP_2P' ? 'Đang bật 2P chung máy' : '2P chung máy' }}
+                </button>
+                <button class="tiny-cfg-btn" @click="showControlSetup = true"><Sliders :size="12" /> {{ t('cv.btnCustomize') }}</button>
+              </div>
             </div>
             <div class="ctrl-player-row">
               <span>🔴 P1:</span>
@@ -3095,6 +3136,11 @@ onBeforeUnmount(() => {
 .frontier-chip small{color:#94a3b8;font-weight:500}
 .fair-chip-tag{font-style:normal;font-size:.65rem;font-weight:800;padding:1px 6px;border-radius:999px;border:1px solid currentColor;background:rgba(0,0,0,.38)}
 .frontier-chip.picked,.frontier-chip:hover{border-color:#fde047;background:linear-gradient(135deg,rgba(250,204,21,.22),rgba(249,115,22,.16));color:#fef08a;transform:translateY(-1px)}
+.frontier-crown{font-size:.78rem;line-height:1;filter:drop-shadow(0 0 4px rgba(250,204,21,.6))}
+.hegemon-alliance-bar{margin-top:2px;padding:7px 10px;border-radius:9px;background:linear-gradient(135deg,rgba(245,158,11,.15),rgba(220,38,38,.12));border:1px solid rgba(251,191,36,.42);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.73rem;color:#fef3c7;line-height:1.35}
+.hegemon-alliance-bar b{color:#fde047}
+.coalition-act-btn{padding:4px 10px;border-radius:8px;border:1px solid #fde047;background:linear-gradient(135deg,rgba(245,158,11,.32),rgba(234,88,12,.26));color:#fef08a;font-size:.72rem;font-weight:800;cursor:pointer;white-space:nowrap;transition:all .16s ease}
+.coalition-act-btn:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(245,158,11,.3)}
 .quick-presets button{display:inline-flex;justify-content:center;align-items:center;gap:6px;padding:9px 10px;border-radius:10px;border:1px solid rgba(148,163,184,.3);background:rgba(22,31,48,.9);color:#e2e8f0;font-size:.77rem;font-weight:700;cursor:pointer;transition:all .18s ease}
 .quick-presets button.fair-rand-btn{border-color:rgba(250,204,21,.62);background:linear-gradient(135deg,rgba(245,158,11,.24),rgba(14,165,233,.2));color:#fef08a}
 .quick-presets button:hover{border-color:#38bdf8;transform:translateY(-1px);box-shadow:0 6px 16px rgba(56,189,248,.18)}

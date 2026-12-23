@@ -396,21 +396,21 @@ function regionFlag(code) {
 function regionOpacity(code) {
   const hasFocus = Boolean(props.myEmpireCode);
   if (!hasFocus) {
-    return inspectedCodeEff.value === code ? 0.84 : inspectedEmpireRegionSet.value.has(code) ? 0.74 : 0.58;
+    return inspectedCodeEff.value === code ? 0.88 : inspectedEmpireRegionSet.value.has(code) ? 0.80 : 0.72;
   }
-  if (myOwnedRegionSet.value.has(code)) return 0.88;
-  if (activeSlotByRegion.value[code]) return 0.78;
-  if (attackableCodeSet.value.has(code)) return 0.64;
-  if (inspectedCodeEff.value === code) return 0.60;
-  // Giữ rõ màu chủ sở hữu cho toàn bộ 22 vùng (không còn vùng xám nhạt như bỏ trống!)
-  return 0.48;
+  if (myOwnedRegionSet.value.has(code)) return 0.92;
+  if (activeSlotByRegion.value[code]) return 0.86;
+  if (attackableCodeSet.value.has(code)) return 0.80;
+  if (inspectedCodeEff.value === code) return 0.78;
+  // Hiển thị ĐẦY ĐỦ màu chủ sở hữu cho toàn bộ 22 vùng (chỉ phân biệt bằng viền vàng cho phe mình & viền xanh đứt nét cho vùng biên giới đánh được!)
+  return 0.72;
 }
 
 function regionLabelOpacity(code) {
   if (!props.myEmpireCode) return 1;
   if (myOwnedRegionSet.value.has(code) || activeSlotByRegion.value[code]) return 1;
-  if (attackableCodeSet.value.has(code) || inspectedCodeEff.value === code) return 0.94;
-  return 0.82;
+  if (attackableCodeSet.value.has(code) || inspectedCodeEff.value === code) return 0.96;
+  return 0.90;
 }
 
 const inspectedNeighbors = computed(() => {
@@ -984,7 +984,7 @@ async function handleDeleteHof(idx) {
 .season-svg.zoomed:active{cursor:grabbing}
 .compact .season-svg{max-height:360px}
 .poly-group{cursor:pointer;transition:opacity .15s}
-.poly-group.is-dimmed polygon{filter:saturate(0.55) brightness(0.75)}
+.poly-group.is-dimmed polygon{filter:none}
 .poly-group:hover polygon{fill-opacity:1;stroke:#fff6c8;stroke-width:1.05;filter:none}
 .emp-row.is-my-empire{border-color:#fde047 !important;background:linear-gradient(135deg,rgba(250,204,21,.22),rgba(15,23,42,.92)) !important;box-shadow:0 0 12px rgba(250,204,21,.22)}
 .emp-row.is-dim-empire{opacity:.68}
