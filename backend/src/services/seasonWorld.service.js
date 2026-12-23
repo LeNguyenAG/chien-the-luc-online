@@ -19,7 +19,7 @@ export const SKILL_BRACKETS = Object.freeze([
   { code: 'BA_CHU', name: 'Bá Chủ', icon: '👑', color: '#ff7b7b', min: 650, max: 99999, desc: 'Đỉnh cao thiên hạ · Chiến Thần & Hoàng Đế' },
 ]);
 
-const OFFLINE_SHIELD_MINUTES = 15;
+const OFFLINE_SHIELD_MINUTES = 6; // Khiên 6 phút sau mỗi lần thua lúc offline: tránh bị hội đồng trong 1 phút nhưng out 20-30p vẫn bị đánh mất đất thực tế!
 const MAX_EMPIRE_FOR_NEWCOMER = 8; // Nếu 1 đế chế đã chiếm > 8 vùng trong Map công khai -> tự chia Map # mới để người mới vào luôn công bằng!
 
 export function getBracketForPower(power = 0) {

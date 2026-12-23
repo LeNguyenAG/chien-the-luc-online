@@ -160,9 +160,9 @@ export function registerLiveWorldBattle({
     defenderUserId,
     targetRegionCode: targetRegionCode || defenderRegionCode || defenderEmpireCode,
     startedAt: Date.now(),
-    durationMs: durationMs || (kind === 'AI_VS_AI' ? (95000 + Math.floor(Math.random() * 55000)) : PLAYER_BATTLE_MAX_MS),
+    durationMs: durationMs || (kind === 'AI_VS_AI' ? (55000 + Math.floor(Math.random() * 40000)) : PLAYER_BATTLE_MAX_MS),
     progressPct: 4,
-    attackerMomentum: isOfflineHumanDefense ? 62 : (44 + Math.floor(Math.random() * 14)),
+    attackerMomentum: isOfflineHumanDefense ? 72 : (45 + Math.floor(Math.random() * 14)),
     isOfflineHumanDefense: Boolean(isOfflineHumanDefense),
     statusText: kind === 'PVP'
       ? '⚔️ Trận PvP trực tiếp đang diễn ra'
@@ -195,34 +195,44 @@ export function clearLiveBattleForEmpires(worldId, empireCodes = [], userId = nu
   if (removed) broadcastLiveBattles(worldId);
 }
 
-export function clearLiveBattlesForUser(userId) {
+export function handoverPlayerBattleToAi(worldId, userId) {
   if (!userId) return;
-  for (const [worldId, map] of liveBattlesByWorld.entries()) {
+  const targets = worldId ? [[worldId, liveBattlesByWorld.get(worldId)]] : Array.from(liveBattlesByWorld.entries());
+  for (const [wid, map] of targets) {
+    if (!map) continue;
     let changed = false;
     for (const [, b] of map.entries()) {
       if (b.attackerUserId === userId || b.defenderUserId === userId) {
-        // Khi người chơi out giữa chừng: KHÔNG hủy trận như chưa từng xảy ra — chuyển sang Bot đánh tiếp cho đến hết trận!
+        const userWasAttacker = b.attackerUserId === userId;
         b.kind = 'AI_VS_AI';
         b.attackerUserId = null;
         b.defenderUserId = null;
         b.isOfflineHumanDefense = true;
-        b.durationMs = Math.max(45000, Math.min(95000, (Date.now() - b.startedAt) + 55000));
-        b.statusText = '🤖 Chủ tướng rời trận — Bot đang đánh tiếp!';
+        // Phe có người chơi rời trận sẽ yếu thế hơn phe đối thủ (Bot Thủ Thành yếu) để có hệ quả thực tế!
+        b.attackerMomentum = userWasAttacker ? 30 : 74;
+        b.durationMs = Math.max(40000, Math.min(75000, (Date.now() - b.startedAt) + 45000));
+        b.statusText = '🤖 Chủ tướng rời trận — Bot đang đánh tiếp tới hồi kết!';
         changed = true;
       }
     }
-    if (changed) broadcastLiveBattles(worldId);
+    if (changed) broadcastLiveBattles(wid);
   }
+}
+
+export function clearLiveBattlesForUser(userId) {
+  handoverPlayerBattleToAi(null, userId);
 }
 
 async function resolveSimulatedAiBattle(battle) {
   try {
-    const attWinChance = Math.max(0.22, Math.min(0.84, (battle.attackerMomentum || 50) / 100));
+    const attWinChance = Math.max(0.20, Math.min(0.88, (battle.attackerMomentum || 50) / 100));
     const roll = Math.random();
     const attWon = roll < attWinChance;
-    // 62% chiếm trọn vùng, 23% chiếm 1 phần (hòa hoãn chia đất), 15% hòa 50/50 vùng tranh chấp
+    // Khi đánh người chơi offline (Bot Thủ Thành yếu): tỉ lệ chiếm trọn cao hơn (74%) để out lâu sẽ thực sự mất đất!
     const outcomeRoll = Math.random();
-    const outcome = outcomeRoll < 0.62 ? 'FULL_CONQUEST' : outcomeRoll < 0.85 ? 'PARTIAL_CONQUEST' : 'DRAW';
+    const fullThreshold = battle.isOfflineHumanDefense ? 0.74 : 0.62;
+    const partialThreshold = battle.isOfflineHumanDefense ? 0.90 : 0.85;
+    const outcome = outcomeRoll < fullThreshold ? 'FULL_CONQUEST' : outcomeRoll < partialThreshold ? 'PARTIAL_CONQUEST' : 'DRAW';
     const winnerEmp = outcome === 'DRAW' ? null : (attWon ? battle.attackerEmpireCode : battle.defenderEmpireCode);
 
     const payload = {
@@ -331,11 +341,11 @@ async function tickSingleWorld(worldId) {
     }
   }
 
-  // 2. Duy trì 2–3 trận giao tranh biên giới sống động giữa các thế lực trong Map
+  // 2. Duy trì 3–4 trận giao tranh biên giới sống động giữa các thế lực trong Map
   const activeEmpires = (detail.empires || []).filter((e) => e.weightedRegions > 0.05);
   const seatByRegion = new Map((detail.seats || []).map((s) => [s.regionCode, s]));
   const aiBattleCount = Array.from(map.values()).filter((b) => b.kind === 'AI_VS_AI').length;
-  const targetConcurrentAi = Math.min(3, Math.max(1, Math.floor(activeEmpires.length / 5)));
+  const targetConcurrentAi = Math.min(4, Math.max(1, Math.floor(activeEmpires.length / 4)));
 
   if (aiBattleCount < targetConcurrentAi && activeEmpires.length >= 2) {
     const shuffled = [...activeEmpires].sort(() => Math.random() - 0.5);
@@ -364,7 +374,15 @@ async function tickSingleWorld(worldId) {
       });
 
       if (!validTargets.length) continue;
-      const chosen = validTargets[Math.floor(Math.random() * validTargets.length)];
+      // Nếu có lãnh chúa người thật đang Offline & hết khiên ở sát biên giới -> Bot láng giềng ưu tiên nắm thời cơ (55%) tiến đánh!
+      const offlineHumanTargets = validTargets.filter((tg) => {
+        const defEmp = tg.defenderEmpireCode || resolveControllingEmpire(detail.season, tg.regionCode);
+        const ds = seatByRegion.get(defEmp);
+        return ds && !ds._isBotInternal;
+      });
+      const chosen = (offlineHumanTargets.length && Math.random() < 0.55)
+        ? offlineHumanTargets[Math.floor(Math.random() * offlineHumanTargets.length)]
+        : validTargets[Math.floor(Math.random() * validTargets.length)];
       const defEmp = chosen.defenderEmpireCode || resolveControllingEmpire(detail.season, chosen.regionCode);
       const defSeat = seatByRegion.get(defEmp);
       const isOfflineRealHuman = Boolean(defSeat && !defSeat._isBotInternal);

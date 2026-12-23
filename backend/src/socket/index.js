@@ -34,6 +34,7 @@ import {
   clearLiveBattleForEmpires,
   clearLiveBattlesForUser,
   getLiveBattlesForWorld,
+  handoverPlayerBattleToAi,
   isEmpireBusyInWorld,
   isUserInActiveWorldBattle,
   registerLiveWorldBattle,
@@ -799,9 +800,9 @@ export function setupSocket(io) {
       socket.leave(`world:${worldId}`);
     });
 
-    socket.on('world:battle:end', ({ worldId, empireCodes = [] } = {}) => {
-      if (worldId) clearLiveBattleForEmpires(worldId, empireCodes, socket.user.id);
-      else clearLiveBattlesForUser(socket.user.id);
+    socket.on('world:battle:end', ({ worldId } = {}) => {
+      // Nếu người chơi rời trận giữa chừng trước khi báo kết quả -> bàn giao cho Bot đánh tiếp thay vì hủy trận!
+      handoverPlayerBattleToAi(worldId || null, socket.user.id);
     });
 
     socket.on('world:invite', async ({ targetUserId, worldId } = {}) => {

@@ -9564,14 +9564,19 @@ onMounted(() => {
     const savedAtMs = Number(initialSnap.data?.savedAt || props.sessionMeta?.savedAt || 0);
     const offlineSec = savedAtMs > 0 ? Math.floor((Date.now() - savedAtMs) / 1000) : 0;
     if (!isOnline.value && !isObserver.value && offlineSec >= 8 && state && !matchEnded.value) {
-      const simSec = Math.min(360, offlineSec);
+      const simSec = Math.min(600, offlineSec);
       const savedAiFlags = [];
       for (const f of state.factions || []) {
         savedAiFlags.push({ f, isAi: f.isAi, botConfig: f.botConfig, mods: f.campaignMods });
         if (!f.isAi && !f.eliminated) {
+          // Phe người chơi vắng mặt -> Bot Thủ Thành yếu tạm giữ trận
           f.isAi = true;
-          f.botConfig = { decisionIntervalMs: 3900, itemChance: 0.14, buildChance: 0.03 };
-          f.campaignMods = { ...(f.campaignMods || {}), attackBonus: -0.08, defenseBonus: -0.08, regenPct: -0.14 };
+          f.botConfig = { decisionIntervalMs: 4400, itemChance: 0.12, buildChance: 0.02 };
+          f.campaignMods = { ...(f.campaignMods || {}), attackBonus: -0.14, defenseBonus: -0.12, regenPct: -0.22 };
+        } else if (f.isAi && !f.eliminated) {
+          // Đối thủ AI tranh thủ lúc chủ tướng vắng mặt -> chủ động ép công mạnh hơn thay vì đứng hòa!
+          f.botConfig = { decisionIntervalMs: 1750, itemChance: 0.52, buildChance: 0.14 };
+          f.campaignMods = { ...(f.campaignMods || {}), attackBonus: 0.10, defenseBonus: 0.08, regenPct: 0.12 };
         }
       }
       const stepDt = 0.25;
@@ -9588,7 +9593,7 @@ onMounted(() => {
       const m = Math.floor(simSec / 60);
       const sc = simSec % 60;
       const labelTime = m > 0 ? `${m}p${sc > 0 ? `${sc}s` : ''}` : `${sc}s`;
-      showCmdToast(`⏱️ Bạn rời trận ${labelTime} — Chiến trường đã tự diễn tiến với Bot Thủ Thành hỗ trợ!`);
+      showCmdToast(`⏱️ Bạn rời trận ${labelTime} — Chiến trường đã tự diễn tiến (Bot Thủ Thành yếu giữ trận)!`);
     }
   } else if (isOnline.value && props.onlineCtx?.isHost && !isSpectator.value) {
     // Chặn Host ghi đè snapshot rỗng trong 1.2s đầu để kịp nhận MP_RESUME_SNAPSHOT từ server nếu là vào lại trận!
