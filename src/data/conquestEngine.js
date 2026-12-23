@@ -3139,21 +3139,24 @@ export function chooseAiConquestMove(faction, allNodes, adjacency, activeConvoys
 // ============================================================================
 
 export const BATTLE_CALENDAR_CONSTANTS = Object.freeze({
-  SECONDS_PER_SEASON: 35, // 1 Mùa (3 tháng = 90 ngày) = 35s · 1 Năm (4 Mùa = 360 ngày) = 140s
+  SECONDS_PER_DAY: 60, // 1 ngày đêm (00:00 → 24:00) = 60 giây thật (30s ngày + 30s hoàng hôn/đêm/bình minh — dịu mắt, không chớp tắt!)
+  DAYS_PER_SEASON: 3, // 1 Mùa (Xuân/Hạ/Thu/Đông) = 3 ngày chiến dịch = 180 giây (3 phút)
   SEASONS_PER_YEAR: 4,
   MONTHS_PER_SEASON: 3,
-  DAYS_PER_MONTH: 30,
-  DAYS_PER_SEASON: 90,
-  DAYS_PER_YEAR: 360,
-  DAYS_PER_SECOND: 90 / 35, // ≈ 2.5714 ngày/giây — đồng bộ tuyệt đối với lịch Năm & Mùa
+  DAYS_PER_MONTH: 1,
+  DAYS_PER_YEAR: 12, // 4 Mùa × 3 Ngày = 12 ngày chiến dịch / 1 Năm (12 phút)
+  SECONDS_PER_SEASON: 180, // Đồng bộ tuyệt đối: 3 ngày × 60s = 180s
+  DAYS_PER_SECOND: 1 / 60, // Đúng chuẩn 1 ngày = 60 giây — đồng bộ 100% giữa Đồng Hồ Giờ, Lịch Ngày/Mùa, Hành Quân & Lương Thực!
+  START_HOUR_OF_DAY: 8, // Bắt đầu trận lúc 08:00 Sáng Ngày 1
   PX_PER_LI: 10, // 10 px bản đồ = 1 dặm hành quân
 });
 
-// Quy đổi hiển thị trực quan đồng bộ 100% với lịch Năm/Mùa (KHÔNG ảnh hưởng tính toán lõi)
+// Quy đổi hiển thị trực quan đồng bộ 100% với chu kỳ 1 Ngày = 60 giây (KHÔNG ảnh hưởng tốc độ chạy thật của quân)
 export function secondsToBattleDays(sec = 0) {
   const s = Number(sec || 0);
   if (s <= 0) return 0;
-  return Math.max(1, Math.round(s * BATTLE_CALENDAR_CONSTANTS.DAYS_PER_SECOND));
+  const days = s * BATTLE_CALENDAR_CONSTANTS.DAYS_PER_SECOND;
+  return days >= 1 ? Math.round(days * 10) / 10 : Math.max(0.1, Math.round(days * 10) / 10);
 }
 
 export function pxToBattleLi(px = 0) {
@@ -3237,17 +3240,21 @@ export const BATTLE_SEASONS = Object.freeze([
 
 export function computeBattleCalendar(elapsedSeconds = 0) {
   const sec = Math.max(0, Number(elapsedSeconds || 0));
-  const totalSeasons = Math.floor(sec / BATTLE_CALENDAR_CONSTANTS.SECONDS_PER_SEASON);
-  const year = Math.floor(totalSeasons / 4) + 1;
-  const seasonIdx = totalSeasons % 4;
+  // Đồng bộ tuyệt đối với Đồng Hồ Ngày/Đêm (bắt đầu lúc 08:00 Sáng Ngày 1; cứ bước qua 00:00 thì nhảy đúng +1 Ngày!)
+  const startSecOffset = (BATTLE_CALENDAR_CONSTANTS.START_HOUR_OF_DAY / 24) * BATTLE_CALENDAR_CONSTANTS.SECONDS_PER_DAY;
+  const effectiveSec = sec + startSecOffset;
+  const totalDays = Math.floor(effectiveSec / BATTLE_CALENDAR_CONSTANTS.SECONDS_PER_DAY);
+  const totalSeasons = Math.floor(totalDays / BATTLE_CALENDAR_CONSTANTS.DAYS_PER_SEASON);
+  const year = Math.floor(totalSeasons / BATTLE_CALENDAR_CONSTANTS.SEASONS_PER_YEAR) + 1;
+  const seasonIdx = totalSeasons % BATTLE_CALENDAR_CONSTANTS.SEASONS_PER_YEAR;
   const season = BATTLE_SEASONS[seasonIdx];
-  const seasonProgress = (sec % BATTLE_CALENDAR_CONSTANTS.SECONDS_PER_SEASON) / BATTLE_CALENDAR_CONSTANTS.SECONDS_PER_SEASON;
-  const dayInSeason = Math.min(BATTLE_CALENDAR_CONSTANTS.DAYS_PER_SEASON - 1, Math.floor(seasonProgress * BATTLE_CALENDAR_CONSTANTS.DAYS_PER_SEASON));
-  const monthInSeason = Math.min(3, Math.floor(dayInSeason / BATTLE_CALENDAR_CONSTANTS.DAYS_PER_MONTH) + 1);
-  const dayInMonth = (dayInSeason % BATTLE_CALENDAR_CONSTANTS.DAYS_PER_MONTH) + 1;
-  const monthOfYear = seasonIdx * 3 + monthInSeason;
-  const dayOfYear = seasonIdx * BATTLE_CALENDAR_CONSTANTS.DAYS_PER_SEASON + dayInSeason + 1;
-  const seasonSecondsLeft = Math.ceil(BATTLE_CALENDAR_CONSTANTS.SECONDS_PER_SEASON - (sec % BATTLE_CALENDAR_CONSTANTS.SECONDS_PER_SEASON));
+  const dayInSeason = totalDays % BATTLE_CALENDAR_CONSTANTS.DAYS_PER_SEASON; // 0..2
+  const monthInSeason = dayInSeason + 1; // 1..3
+  const monthOfYear = seasonIdx * 3 + monthInSeason; // 1..12
+  const dayOfYear = totalDays % BATTLE_CALENDAR_CONSTANTS.DAYS_PER_YEAR + 1;
+  const dayInMonth = dayInSeason + 1; // Ngày 1..3 của Mùa
+  const seasonEndSec = (totalSeasons + 1) * BATTLE_CALENDAR_CONSTANTS.SECONDS_PER_SEASON;
+  const seasonSecondsLeft = Math.max(1, Math.ceil(seasonEndSec - effectiveSec));
   const seasonDaysLeft = Math.max(1, BATTLE_CALENDAR_CONSTANTS.DAYS_PER_SEASON - dayInSeason);
   return {
     year,
@@ -3257,10 +3264,11 @@ export function computeBattleCalendar(elapsedSeconds = 0) {
     monthOfYear,
     dayInMonth,
     dayOfYear,
+    totalDays: totalDays + 1,
     seasonSecondsLeft,
     seasonDaysLeft,
     label: tr('ce.calLbl', 'Year {y}', { y: year, i: season.icon, s: season.short, m: monthOfYear }),
-    shortLabel: `N${year}·${season.icon}${season.short} ${dayInMonth}/T${monthOfYear}`,
+    shortLabel: `N${year}·${season.icon}${season.short} N${dayInMonth}/T${monthOfYear}`,
   };
 }
 

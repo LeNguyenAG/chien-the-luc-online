@@ -112,12 +112,102 @@ const activeSlotByRegion = computed(() => {
   return map;
 });
 
-// Tính các gradient chia nhiều màu sắc nét cho vùng bị chiếm 1 phần / đầu hàng / hòa
+// Tính các gradient chia nhiều màu ĐÚNG HƯỚNG ĐỊA LÝ:
+// Ví dụ: Từ Châu (Tây Bắc) chiếm 50% Duyện Châu -> nửa màu tím của Từ Châu PHẢI nằm sát biên giới phía Từ Châu,
+// trừ khi có dữ liệu thành chiếm thực tế (cityOwners) bị cắt sâu ở phía khác thì theo đúng vị trí thành đã chiếm!
 const splitGradients = computed(() => {
   const list = [];
+  const allTerrs = territories.value || {};
+
+  const getPolySvgCenter = (code) => {
+    const p = polyByCode[code];
+    if (!p?.label) return null;
+    return { x: p.label[0], y: 100 - p.label[1] };
+  };
+
+  const getCityOwnerCentroid = (regionCode, empCode, cityOwners) => {
+    if (!cityOwners || typeof cityOwners !== 'object') return null;
+    const cities = props.regionsByCode?.[regionCode]?.cities || [];
+    if (!cities.length) return null;
+    let sx = 0;
+    let sy = 0;
+    let cnt = 0;
+    for (const c of cities) {
+      if (cityOwners[c.code] === empCode && Number.isFinite(c.x) && Number.isFinite(c.y)) {
+        sx += c.x;
+        sy += c.y;
+        cnt += 1;
+      }
+    }
+    return cnt > 0 ? { x: sx / cnt, y: sy / cnt } : null;
+  };
+
+  const getEmpireAnchorForRegion = (regionCode, empCode) => {
+    // 1. Ưu tiên tìm các vùng đang thuộc Đế chế `empCode` mà GIÁP TRỰC TIẾP với `regionCode`
+    const nbs = props.regionsByCode?.[regionCode]?.neighbors || [];
+    let sx = 0;
+    let sy = 0;
+    let cnt = 0;
+    for (const nbCode of nbs) {
+      const nbTerr = allTerrs[nbCode];
+      const nbOwner = nbTerr?.dominantEmpireCode || nbTerr?.shares?.[0]?.empireCode || nbCode;
+      if (nbOwner === empCode) {
+        const pt = getPolySvgCenter(nbCode);
+        if (pt) { sx += pt.x; sy += pt.y; cnt += 1; }
+      }
+    }
+    if (cnt > 0) return { x: sx / cnt, y: sy / cnt };
+    // 2. Nếu không giáp trực tiếp (hoặc vùng gốc ở xa) -> lấy tâm của vùng gốc Đế chế (trừ khi chính là vùng bản địa)
+    if (empCode !== regionCode) {
+      return getPolySvgCenter(empCode);
+    }
+    return null;
+  };
+
   for (const poly of allPolys) {
-    const terr = territories.value[poly.code];
+    const terr = allTerrs[poly.code];
     if (!terr || !terr.isSplit || !terr.shares?.length) continue;
+
+    const cPt = getPolySvgCenter(poly.code) || { x: 50, y: 50 };
+    let dx = 1;
+    let dy = 1;
+
+    if (terr.shares.length >= 2) {
+      const emp0 = terr.shares[0].empireCode;
+      const emp1 = terr.shares[1].empireCode;
+
+      // Nếu có tọa độ thành bị chiếm thực tế từ trận chiến (hỗ trợ cả trường hợp đánh thọc sâu/chia cắt!)
+      const c0 = getCityOwnerCentroid(poly.code, emp0, terr.cityOwners);
+      const c1 = getCityOwnerCentroid(poly.code, emp1, terr.cityOwners);
+      if (c0 && c1 && Math.hypot(c1.x - c0.x, c1.y - c0.y) > 1) {
+        dx = c1.x - c0.x;
+        dy = c1.y - c0.y;
+      } else {
+        const a0 = getEmpireAnchorForRegion(poly.code, emp0);
+        const a1 = getEmpireAnchorForRegion(poly.code, emp1);
+        if (a0 && a1) {
+          dx = a1.x - a0.x;
+          dy = a1.y - a0.y;
+        } else if (a0 && !a1) {
+          // emp0 là phe ngoài tiến đánh vào vùng bản địa emp1 -> vector hướng TỪ emp0 QUA tâm vùng về phía đối diện!
+          dx = cPt.x - a0.x;
+          dy = cPt.y - a0.y;
+        } else if (!a0 && a1) {
+          // emp0 là chủ bản địa, emp1 là phe ngoài tiến đánh -> vector hướng TỪ tâm vùng VỀ phía emp1!
+          dx = a1.x - cPt.x;
+          dy = a1.y - cPt.y;
+        }
+      }
+    }
+
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = dx / len;
+    const ny = dy / len;
+    const x1 = `${Math.round(50 - nx * 50)}%`;
+    const y1 = `${Math.round(50 - ny * 50)}%`;
+    const x2 = `${Math.round(50 + nx * 50)}%`;
+    const y2 = `${Math.round(50 + ny * 50)}%`;
+
     const stops = [];
     let cursor = 0;
     terr.shares.forEach((s, idx) => {
@@ -127,7 +217,7 @@ const splitGradients = computed(() => {
       stops.push({ offset: `${Math.max(start, end - 0.8)}%`, color: s.color || poly.color });
       cursor = end;
     });
-    list.push({ id: `tts-split-${poly.code}`, stops });
+    list.push({ id: `tts-split-${poly.code}`, x1, y1, x2, y2, stops });
   }
   return list;
 });
@@ -497,10 +587,10 @@ async function handleDeleteHof(idx) {
               v-for="grad in splitGradients"
               :key="grad.id"
               :id="grad.id"
-              x1="0%"
-              y1="0%"
-              x2="100%"
-              y2="100%"
+              :x1="grad.x1"
+              :y1="grad.y1"
+              :x2="grad.x2"
+              :y2="grad.y2"
             >
               <stop v-for="(st, idx) in grad.stops" :key="idx" :offset="st.offset" :stop-color="st.color" />
             </linearGradient>

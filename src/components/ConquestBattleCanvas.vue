@@ -287,14 +287,17 @@ const autoSupplyEnabled = ref(true); // Tự động điều phối xe vận lư
 const showDayClock = ref(true); // Đồng hồ Ngày / Đêm nhỏ gọn trên HUD (bấm để ẩn / hiện)
 
 /**
- * Chu kỳ Ngày / Đêm dịu mắt (4 phút thật = 1 ngày đêm 24h trong game, bắt đầu 08:00 Sáng):
+ * Chu kỳ Ngày / Đêm đồng bộ 100% với Lịch Ngày/Mùa (`BATTLE_CALENDAR_CONSTANTS.SECONDS_PER_DAY = 60s`):
+ * - 1 ngày đêm (00:00 → 24:00) = 60 giây thật (2.5 giây = 1 giờ game; bắt đầu lúc 08:00 Sáng Ngày 1).
+ * - Đúng khi đồng hồ bước qua 00:00 -> Lịch Ngày tăng đúng +1 Ngày!
  * - 06:30–17:00: Ban Ngày (sáng rõ 100%)
- * - 17:00–19:30: Hoàng Hôn (ánh cam ấm rất nhẹ)
- * - 19:30–04:30: Đêm Trăng (tối xanh lam nhẹ alpha ~0.24) hoặc Đêm Không Trăng (~30% đêm / đêm Mưa-Sương: tối sâu ~0.46 & ẨN quân địch ngoài tầm sáng!)
+ * - 17:00–19:30: Hoàng Hôn (ánh cam ấm dịu)
+ * - 19:30–04:30: Đêm Trăng (xanh lam đêm rõ ràng alpha ~0.42 + đuốc thành ấm áp) hoặc Đêm Không Trăng (~30% đêm / đêm Mưa-Sương: siêu tối alpha ~0.64 & ẨN quân địch ngoài tầm sáng 265px!)
  * - 04:30–06:30: Bình Minh (sáng dần êm dịu)
  */
 function computeBattleDayNight(elapsedSec = 0, weatherCode = 'QUANG_DANG') {
-  const totalHours = 8 + Math.max(0, Number(elapsedSec || 0)) / 10; // 10s = 1 giờ game -> 240s = 1 ngày đêm
+  const secPerHour = 60 / 24; // 2.5 giây = 1 giờ game -> 60 giây = 1 ngày đêm 24 giờ!
+  const totalHours = 8 + Math.max(0, Number(elapsedSec || 0)) / secPerHour;
   const dayNum = 1 + Math.floor(totalHours / 24);
   const hourFloat = totalHours % 24;
   const hh = Math.floor(hourFloat);
@@ -325,36 +328,36 @@ function computeBattleDayNight(elapsedSec = 0, weatherCode = 'QUANG_DANG') {
     phase = 'DUSK';
     icon = '🌇';
     label = 'Hoàng Hôn';
-    if (p < 0.55) {
+    if (p < 0.45) {
       tintColor = 'rgb(205, 102, 40)';
-      tintAlpha = Math.sin((p / 0.55) * Math.PI * 0.5) * 0.13;
+      tintAlpha = Math.sin((p / 0.45) * Math.PI * 0.5) * 0.16;
     } else {
-      const nP = (p - 0.55) / 0.45;
-      tintColor = 'rgb(14, 24, 52)';
-      tintAlpha = 0.08 + nP * (isMoonlessNight ? 0.34 : 0.16);
+      const nP = (p - 0.45) / 0.55;
+      tintColor = isMoonlessNight ? 'rgb(5, 8, 20)' : 'rgb(8, 16, 42)';
+      tintAlpha = 0.12 + nP * (isMoonlessNight ? 0.50 : 0.30);
     }
-    torchAlpha = p * 0.65;
+    torchAlpha = p * 0.72;
   } else if (isNightWindow) {
     phase = isMoonlessNight ? 'MOONLESS' : 'NIGHT';
     icon = isMoonlessNight ? '🌑' : '🌙';
     label = isMoonlessNight ? 'Đêm Không Trăng' : 'Đêm Trăng';
-    tintColor = isMoonlessNight ? 'rgb(5, 8, 18)' : 'rgb(12, 22, 48)';
-    tintAlpha = isMoonlessNight ? 0.46 : 0.24;
-    torchAlpha = isMoonlessNight ? 0.95 : 0.62;
+    tintColor = isMoonlessNight ? 'rgb(3, 5, 14)' : 'rgb(8, 16, 42)';
+    tintAlpha = isMoonlessNight ? 0.64 : 0.42;
+    torchAlpha = isMoonlessNight ? 1.0 : 0.75;
   } else {
     // 04:30 - 06:30: Bình Minh sáng dần êm dịu
     const p = (hourFloat - 4.5) / 2.0;
     phase = 'DAWN';
     icon = '🌅';
     label = 'Bình Minh';
-    if (p < 0.5) {
-      tintColor = 'rgb(18, 28, 56)';
-      tintAlpha = (1 - p / 0.5) * 0.22;
+    if (p < 0.55) {
+      tintColor = 'rgb(12, 20, 48)';
+      tintAlpha = (1 - p / 0.55) * 0.40;
     } else {
       tintColor = 'rgb(235, 165, 92)';
-      tintAlpha = (1 - (p - 0.5) / 0.5) * 0.09;
+      tintAlpha = (1 - (p - 0.55) / 0.45) * 0.11;
     }
-    torchAlpha = (1 - p) * 0.5;
+    torchAlpha = (1 - p) * 0.6;
   }
 
   return {
@@ -9917,6 +9920,15 @@ onBeforeUnmount(() => {
             <span v-if="battlefieldRegionLabel" class="map-reg-tag">🗺️ {{ battlefieldRegionLabel }}</span>
             <span v-if="battlefieldRegionLabel && hud.calendar" class="w-sep">·</span>
             <span v-if="hud.calendar" class="cal-tag" :style="{ color: hud.calendar.season.color }">📅 {{ hud.calendar.shortLabel }}</span>
+            <span
+              v-if="hud.dayNight"
+              class="cal-clock-inline"
+              :class="{ moonless: hud.dayNight.isMoonless }"
+              :title="showDayClock ? `${hud.dayNight.label} · Bấm để thu gọn giờ` : 'Bấm để hiện giờ Ngày/Đêm'"
+              @click.stop="showDayClock = !showDayClock"
+            >
+              · {{ hud.dayNight.icon }}<template v-if="showDayClock"> <b>{{ hud.dayNight.clockStr }}</b><small v-if="hud.dayNight.isMoonless"> (Không Trăng)</small></template>
+            </span>
             <span v-if="hud.weather" class="w-sep">·</span>
             <span v-if="hud.weather">{{ hud.weather.icon }} <b>{{ hud.weather.name }}</b></span>
             <small v-if="hud.weather">{{ hud.weatherRemaining }}s</small>
@@ -10657,6 +10669,8 @@ onBeforeUnmount(() => {
 .day-clock-pill.collapsed{padding:0 8px}
 .day-clock-pill.moonless{border-color:#a855f7;background:rgba(88,28,135,.52);color:#f3e8ff}
 .day-clock-pill.moonless small{color:#e9d5ff;font-weight:800}
+.cal-clock-inline{cursor:pointer;color:#fde68a}
+.cal-clock-inline.moonless{color:#e9d5ff;font-weight:800}
 .hud-cluster.subtle{border-color:rgba(216,174,98,.18);color:#c7b89e}
 .hud-cluster small{color:#ad9f88;font-size:.69rem}
 .hud-cluster .c-info{color:#d8ae62;opacity:.8}
