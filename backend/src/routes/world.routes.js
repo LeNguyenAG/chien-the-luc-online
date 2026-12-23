@@ -11,6 +11,11 @@ import {
   listWorldsOverview,
   recordWorldBattle,
 } from '../services/seasonWorld.service.js';
+import {
+  clearLiveBattleForEmpires,
+  getLiveBattlesForWorld,
+  touchWatchedWorld,
+} from '../services/worldSimulator.service.js';
 
 const router = Router();
 
@@ -98,7 +103,11 @@ router.get('/:worldId', requireAuth, async (req, res) => {
   try {
     const detail = await getWorldDetail(req.params.worldId, req.user.id);
     if (!detail) return res.status(404).json({ message: 'Không tìm thấy Chiến Khu.' });
-    return res.json(detail);
+    touchWatchedWorld(detail.world.id);
+    return res.json({
+      ...detail,
+      liveBattles: getLiveBattlesForWorld(detail.world.id),
+    });
   } catch (err) {
     console.error('[WORLDS GET]', err);
     return res.status(500).json({ message: 'Không thể tải dữ liệu Chiến Khu.' });
@@ -112,6 +121,8 @@ router.post('/:worldId/battle', requireAuth, async (req, res) => {
     const result = await recordWorldBattle(req.params.worldId, payload, {
       isAiDefense: Boolean(payload.isAiDefense),
     });
+    const participantEmpires = (payload.participants || []).map((p) => p?.empireCode || p?.regionCode).filter(Boolean);
+    clearLiveBattleForEmpires(result?.world?.id || req.params.worldId, participantEmpires, req.user.id);
     const io = req.app.get('io');
     if (io && result?.world?.id) {
       io.to(`world:${result.world.id}`).emit('world:updated', {

@@ -43,6 +43,7 @@ const state = reactive({
   activeWorld: null,
   worldSeats: [],
   myWorldSeat: null,
+  worldLiveBattles: [],
   worldOverview: null,
   incomingWorldChallenge: null,
   outgoingWorldChallenge: null,
@@ -174,6 +175,11 @@ const state = reactive({
           ? `🚩 Diễn biến mới: ${ownerName} vừa chiếm ${first.isSplit ? '1 phần ' : 'trọn '}${rName}!`
           : `🚩 Lãnh thổ ${rName} vừa thay đổi chủ sở hữu!`;
       }
+    });
+
+    socket.on('world:live_battles', ({ worldId, liveBattles } = {}) => {
+      if (!worldId || state.activeWorld?.id !== worldId) return;
+      state.worldLiveBattles = Array.isArray(liveBattles) ? liveBattles : [];
     });
 
     socket.on('world:unified', ({ worldId, champion } = {}) => {
@@ -542,6 +548,7 @@ const state = reactive({
     if (Array.isArray(detail.empires)) state.empires = detail.empires;
     state.worldSeats = Array.isArray(detail.seats) ? detail.seats : [];
     state.myWorldSeat = detail.mySeat || null;
+    if (Array.isArray(detail.liveBattles)) state.worldLiveBattles = detail.liveBattles;
     if (socket?.connected) {
       socket.emit('world:subscribe', { worldId: detail.world.id });
     }
@@ -588,6 +595,7 @@ const state = reactive({
       state.activeWorld = null;
       state.worldSeats = [];
       state.myWorldSeat = null;
+      state.worldLiveBattles = [];
     }
   },
 
@@ -623,6 +631,11 @@ const state = reactive({
     if (!challengeId) return;
     state.outgoingWorldChallenge = null;
     socket?.emit('world:challenge:cancel', { challengeId });
+  },
+
+  notifyWorldBattleEnd(worldId = state.activeWorld?.id, empireCodes = []) {
+    if (!socket?.connected) return;
+    socket.emit('world:battle:end', { worldId, empireCodes });
   },
 
   onWorldChallenge(fn) {

@@ -101,8 +101,10 @@ const error = ref('');
 const notice = ref('');
 const showGuide = ref(false);
 const showControlSetup = ref(false);
+const showPersonalArchive = ref(false);
 const lobbyInfoTab = ref('INTEL'); // INTEL | FORCES | HISTORY
 const showFriendsCodeJoin = ref(false);
+const spectatingLiveBattle = ref(null); // LiveBattle đang vào xem ở chế độ Khán Giả
 const bootstrap = ref(null);
 
 // Chơi Đấu Tự Do cùng bạn bè & Hệ thống Chiến Khu Mùa Giải 22 Vùng (Map #01, #02...)
@@ -118,7 +120,9 @@ const worldJoinCode = ref('');
 const showWorldInvitePanel = ref(false);
 const activeWorldBattleMeta = ref(null); // { worldId, isAiDefense, defenderSeat }
 const outgoingChallengeSecLeft = ref(0);
+const incomingChallengeSecLeft = ref(0);
 let outgoingChallengeTimer = null;
+let incomingChallengeTimer = null;
 
 const activeWorld = computed(() => mp.activeWorld);
 const worldOverview = computed(() => mp.worldOverview);
@@ -288,6 +292,100 @@ watch(() => mp.outgoingWorldChallenge, (ch) => {
     outgoingChallengeSecLeft.value = 0;
   }
 });
+
+watch(() => mp.incomingWorldChallenge, (ch) => {
+  if (incomingChallengeTimer) { clearInterval(incomingChallengeTimer); incomingChallengeTimer = null; }
+  if (ch?.expiresAt) {
+    const tick = () => {
+      incomingChallengeSecLeft.value = Math.max(0, Math.ceil((ch.expiresAt - Date.now()) / 1000));
+    };
+    tick();
+    incomingChallengeTimer = setInterval(tick, 300);
+  } else {
+    incomingChallengeSecLeft.value = 0;
+  }
+});
+
+// Lịch sử RIÊNG CỦA MAP HIỆN TẠI (chỉ lấy trận diễn ra trong Map #NN này, hoàn toàn sạch 0 trận khi mở Map mới!)
+const activeWorldBattles = computed(() => {
+  const list = Array.isArray(mp.season?.battles) ? mp.season.battles : [];
+  return list.slice(0, 30).map((b, idx) => {
+    const parts = Array.isArray(b.participants) ? b.participants : [];
+    const fighters = parts
+      .map((p) => {
+        const reg = localizeRegion(p.regionCode || p.empireCode, p.empireName || p.regionCode);
+        return p.displayName && p.displayName !== p.empireName ? `${p.displayName} (${reg})` : reg;
+      })
+      .join(' ⚔ ');
+    const isDraw = b.outcome === 'DRAW';
+    const winCode = b.winnerEmpireCode || parts.find((p) => p.won)?.empireCode;
+    const winPart = parts.find((p) => p.won || (winCode && p.empireCode === winCode));
+    const winLabel = isDraw
+      ? '🤝 Hòa hoãn · Chia đất vùng tranh chấp'
+      : winPart
+        ? `👑 ${winPart.displayName || localizeRegion(winCode, b.winnerName)} (${localizeRegion(winCode, winCode)})`
+        : `👑 ${localizeRegion(winCode, b.winnerName || 'Chiến thắng')}`;
+    const changedText = (b.changes || [])
+      .map((ch) => {
+        const rName = localizeRegion(ch.regionCode, ch.regionName);
+        return ch.isSplit ? `${rName} (chia đất)` : `${rName} (chiếm trọn)`;
+      })
+      .join(', ');
+    return {
+      id: b.id || `wb-${idx}`,
+      at: formatEventClock(b.at),
+      fighters: fighters || 'Giao tranh biên giới',
+      winLabel,
+      changedText,
+      modeTag: b.mode === 'WORLD_SIM' ? '🌍 Diễn biến phòng' : b.mode === 'WORLD_PVP' ? '🔥 PvP Trực Tiếp' : '⚔️ Công Thành',
+    };
+  });
+});
+
+// Vào xem trực tiếp 1 trận đang diễn ra trong Map #NN (chế độ Khán Giả AI vs AI — không làm thay đổi kết quả thật trên server!)
+function spectateLiveWorldBattle(lb) {
+  if (!lb?.attackerRegionCode || !lb?.defenderRegionCode) return;
+  spectatingLiveBattle.value = lb;
+  const savedBefore = {
+    codes: [...selectedCodes.value],
+    count: factionCount.value,
+    mode: controlMode.value,
+  };
+  spectatingLiveBattle.value = { ...lb, _restore: savedBefore };
+  const att = lb.attackerRegionCode;
+  const def = lb.targetRegionCode || lb.defenderRegionCode;
+  const rest = selectedCodes.value.filter((c) => c !== att && c !== def);
+  selectedCodes.value = [att, def, ...rest].slice(0, 6);
+  factionCount.value = 2;
+  controlMode.value = 'AI_VS_AI';
+  activeWorldBattleMeta.value = null;
+  localSeasonRecorded = true; // Khán giả xem trận tuyệt đối KHÔNG gửi đè kết quả lên server!
+  matchHistoryRecorded = true;
+  resumeSnapshot.value = null;
+  battleKey.value += 1;
+  stage.value = 'BATTLE';
+}
+
+function handleExitBattleCanvas() {
+  if (spectatingLiveBattle.value?._restore) {
+    const r = spectatingLiveBattle.value._restore;
+    selectedCodes.value = r.codes;
+    factionCount.value = r.count;
+    controlMode.value = r.mode;
+    spectatingLiveBattle.value = null;
+    stage.value = 'LOBBY';
+    if (activeWorld.value?.id) mp.loadWorld(activeWorld.value.id).catch(() => {});
+    return;
+  }
+  if (activeWorld.value?.id && !props.campaignStage) {
+    mp.notifyWorldBattleEnd(activeWorld.value.id, activeRegionCodes.value);
+  }
+  if (props.campaignStage || props.activeRoom || props.resumeSession || props.navalPreset) {
+    emit('open-lobby');
+  } else {
+    stage.value = 'LOBBY';
+  }
+}
 
 watch(() => mp.worldNotice, (msg) => {
   if (msg) {
@@ -1802,7 +1900,7 @@ onMounted(async () => {
   unsubWorldChallenge = mp.onWorldChallenge((ev, payload) => {
     if (ev === 'resolved' && payload?.mode === 'AI_DEFENSE' && stage.value === 'LOBBY') {
       if (payload.reason === 'TIMEOUT') {
-        notice.value = '⏱️ Chủ đất không ứng chiến sau 25s — Tiến quân đánh với Quân Thủ Thành AI của đối thủ!';
+        notice.value = '⏱️ Chủ đất không ứng chiến sau 60s — Tiến quân đánh với Quân Thủ Thành AI của đối thủ!';
       } else if (payload.reason === 'DECLINED') {
         notice.value = '🤖 Chủ đất chọn để AI thủ thành — Tiến quân công thành ngay!';
       }
@@ -1816,6 +1914,20 @@ onMounted(async () => {
         isAiDefense: true,
         defenderSeat: payload.defenderSeat || null,
       });
+    } else if (ev === 'resolved' && payload?.mode === 'BOT_INVASION_DEFEND' && stage.value === 'LOBBY') {
+      notice.value = `⚔️ Bạn đã chấp nhận ứng chiến bảo vệ biên giới trước ${payload.attackerName || 'đối thủ'}!`;
+      const myCode = myWorldSeat.value?.regionCode || payload.targetRegionCode;
+      const invCode = payload.attackerRegionCode;
+      if (myCode && invCode) {
+        const next = [myCode, invCode, ...selectedCodes.value.filter((c) => c !== myCode && c !== invCode)];
+        selectedCodes.value = next.slice(0, 6);
+        factionCount.value = 2;
+      }
+      launchLocalBattleNow({
+        worldId: payload.worldId,
+        isAiDefense: false,
+        defenderSeat: null,
+      });
     } else if (ev === 'error' && payload?.message) {
       notice.value = payload.message;
     }
@@ -1826,6 +1938,7 @@ onBeforeUnmount(() => {
   if (unsubRoomStart) unsubRoomStart();
   if (unsubWorldChallenge) unsubWorldChallenge();
   if (outgoingChallengeTimer) clearInterval(outgoingChallengeTimer);
+  if (incomingChallengeTimer) clearInterval(incomingChallengeTimer);
 });
 </script>
 
@@ -1846,6 +1959,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="hero-btns">
         <button type="button" class="button button-primary hero-sm" @click="emit('open-lobby')">{{ t('cv.btnOnline') }}</button>
+        <button class="button button-secondary hero-sm" title="Kỷ lục & Tổng hợp lịch sử cá nhân" @click="showPersonalArchive = true"><Award :size="15" /> <span class="hide-xs">Kỷ Lục</span></button>
         <button class="button button-secondary hero-sm" :title="t('cv.btnControls')" @click="showControlSetup = true"><Sliders :size="15" /> <span class="hide-xs">{{ t('cv.btnControls') }}</span></button>
         <button class="button button-secondary hero-sm" :title="t('cv.btnGuide')" @click="showGuide = true"><BookOpen :size="15" /> <span class="hide-xs">{{ t('cv.btnGuide') }}</span></button>
         <button class="button button-secondary hero-sm" :title="t('cv.btnReset')" @click="resetAll"><RotateCcw :size="15" /></button>
@@ -1925,6 +2039,7 @@ onBeforeUnmount(() => {
             <span v-if="isFactionLocked" class="wh-lock-pill">🔒 <b>{{ localizeRegion(myWorldSeat.regionCode, regionsByCode[myWorldSeat.regionCode]?.name || myWorldSeat.regionName) }}</b> ({{ myWorldEmpire?.weightedRegions || 1 }}/22)</span>
             <span v-else class="wh-free-pill">🎯 Đấu Luyện Tự Do</span>
             <span v-if="worldTopEmpires[0]" class="wh-top1-mini">👑 Top 1: <b>{{ worldTopEmpires[0].lordName || worldTopEmpires[0].regionName }}</b> ({{ worldTopEmpires[0].weightedRegions }}/22)</span>
+            <span v-if="mp.worldLiveBattles.length" class="wh-live-mini" @click="lobbyInfoTab = 'INTEL'">🔴 {{ mp.worldLiveBattles.length }} trận đang đánh</span>
             <span v-if="worldEliminatedRegions.length" class="wh-elim-mini">☠️ Loại {{ worldEliminatedRegions.length }}</span>
             <span v-if="myWorldSeat.shieldRemainingSec > 0" class="wh-shield-pill">🛡️ {{ Math.ceil(myWorldSeat.shieldRemainingSec / 60) }}p</span>
           </div>
@@ -1984,16 +2099,71 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <!-- OVERLAY ĐẾM NGƯỢC CHIẾN THƯ PvP 25 GIÂY (BÊN CÔNG ĐANG CHỜ CHỦ ĐẤT ONLINE ỨNG CHIẾN) -->
+    <!-- OVERLAY ĐẾM NGƯỢC CHIẾN THƯ PvP 60 GIÂY (BÊN CÔNG ĐANG CHỜ CHỦ ĐẤT ONLINE ỨNG CHIẾN) -->
     <div v-if="mp.outgoingWorldChallenge" class="challenge-wait-backdrop">
       <div class="challenge-wait-modal panel">
         <Swords :size="36" class="gold-crown" />
         <span class="eyebrow">⚔️ CHIẾN THƯ TRỰC TIẾP · MAP #{{ String(mp.outgoingWorldChallenge.worldNumber || 1).padStart(2, '0') }}</span>
         <h3>Đang gửi Chiến Thư tới {{ mp.outgoingWorldChallenge.defenderRankIcon }} {{ mp.outgoingWorldChallenge.defenderName }}</h3>
-        <p>Chủ đất đang Online! Nếu đối thủ chấp nhận trong <b>{{ outgoingChallengeSecLeft }}s</b>, hai bên sẽ giao chiến <b>PvP thời gian thực</b>. Hết giờ hoặc từ chối sẽ tự động đánh với <b>Quân Thủ Thành AI</b> của chủ đất!</p>
+        <p>Chủ đất đang Online! Nếu đối thủ chấp nhận trong <b>{{ outgoingChallengeSecLeft }}s</b>, hai bên sẽ giao chiến <b>PvP thời gian thực</b>. Hết 1 phút hoặc từ chối sẽ tự động đánh với <b>Quân Thủ Thành AI</b> của đối thủ!</p>
         <div class="cwm-countdown">{{ outgoingChallengeSecLeft }}s</div>
         <button type="button" class="button button-ghost" @click="mp.cancelWorldChallenge()">Rút lại chiến thư</button>
       </div>
+    </div>
+
+    <!-- OVERLAY CHIẾN THƯ ĐẾN (60 GIÂY): LÁNG GIỀNG HOẶC NGƯỜI CHƠI KHÁC ĐANG TẤN CÔNG BIÊN GIỚI CỦA BẠN! -->
+    <div v-if="mp.incomingWorldChallenge && stage === 'LOBBY'" class="challenge-wait-backdrop">
+      <div class="challenge-wait-modal incoming-invasion panel">
+        <Swords :size="38" class="invasion-ico" />
+        <span class="eyebrow">🚨 CẢNH BÁO XÂM LƯỢC · MAP #{{ String(mp.incomingWorldChallenge.worldNumber || 1).padStart(2, '0') }}</span>
+        <h3>{{ mp.incomingWorldChallenge.attackerRankIcon }} {{ mp.incomingWorldChallenge.attackerName }} đang tiến đánh biên giới của bạn!</h3>
+        <p>
+          Quân địch từ <b>{{ localizeRegion(mp.incomingWorldChallenge.attackerRegionCode, mp.incomingWorldChallenge.attackerRegionCode) }}</b>
+          đang kéo sang đánh <b>{{ localizeRegion(mp.incomingWorldChallenge.targetRegionCode, mp.incomingWorldChallenge.targetRegionCode) }}</b>!
+          Nếu không vào thủ thành trong <b>{{ incomingChallengeSecLeft }}s</b>, trận đấu sẽ tự bắt đầu với <b>Bot Thủ Thành (yếu)</b> đánh hộ bạn!
+        </p>
+        <div class="cwm-countdown danger">{{ incomingChallengeSecLeft }}s</div>
+        <div class="cwm-actions">
+          <button type="button" class="start-btn-aurora cwm-accept" @click="mp.respondWorldChallenge(mp.incomingWorldChallenge.challengeId, true)">
+            <Swords :size="16" /> Ứng Chiến Thủ Thành Ngay
+          </button>
+          <button type="button" class="button button-ghost" @click="mp.respondWorldChallenge(mp.incomingWorldChallenge.challengeId, false)">
+            🤖 Để AI Thủ Hộ
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL KỶ LỤC & TỔNG HỢP LỊCH SỬ CÁ NHÂN (TÁCH RIÊNG KHỎI LỊCH SỬ CỦA TỪNG MAP!) -->
+    <div v-if="showPersonalArchive" class="guide-backdrop" @click.self="showPersonalArchive = false">
+      <section class="guide-modal panel">
+        <header>
+          <div>
+            <span class="eyebrow">🏆 TỔNG HỢP KỶ LỤC &amp; CHIẾN TÍCH CÁ NHÂN (MỌI MAP)</span>
+            <h2>Kỷ Lục &amp; Lưu Trữ Trận Đấu Cá Nhân</h2>
+          </div>
+          <button class="icon-close" @click="showPersonalArchive = false"><X :size="20" /></button>
+        </header>
+        <div class="archive-kpis">
+          <div><small>Tổng trận cá nhân</small><b>{{ prevPersonalRecords?.totalMatches || matchHistory.length }}</b></div>
+          <div><small>Diệt địch cao nhất</small><b>{{ Number(prevPersonalRecords?.maxTroopsKilled || 0).toLocaleString('vi-VN') }}</b></div>
+          <div><small>Chiếm thành cao nhất</small><b>{{ Number(prevPersonalRecords?.maxCitiesCaptured || 0) }}</b></div>
+          <div><small>Phá khí giới cao nhất</small><b>{{ Number(prevPersonalRecords?.maxSiegeKilled || 0) }}</b></div>
+        </div>
+        <div class="guide-body">
+          <div v-if="matchHistory.length" class="history-list">
+            <article v-for="h in matchHistory.slice(0, 20)" :key="h.id" class="history-item">
+              <div>
+                <small>{{ h.at }}</small>
+                <b>{{ h.fighters }}</b> → <span class="win-txt">👑 {{ h.winnerName }}</span> ({{ h.duration }})
+              </div>
+              <p class="score-line">📊 {{ h.scores }}</p>
+              <p v-if="h.unlocked?.length" class="unlock-line">✨ {{ h.unlocked.join(' · ') }}</p>
+            </article>
+          </div>
+          <p v-else class="empty-hist">Chưa có trận đấu cá nhân nào được lưu lại.</p>
+        </div>
+      </section>
     </div>
 
     <!-- MODAL CÀI ĐẶT 3 KIỂU ĐIỀU KHIỂN & TÙY CHỈNH NÚT -->
@@ -2331,23 +2501,57 @@ onBeforeUnmount(() => {
         </article>
       </section>
 
-      <!-- KHU VỰC THÔNG TIN GỘP GỌN THEO TAB (TÌNH HÌNH PHÒNG · THÀNH & TƯỚNG · LỊCH SỬ) -->
+      <!-- KHU VỰC THÔNG TIN GỘP GỌN THEO TAB (TÌNH HÌNH PHÒNG · THÀNH & TƯỚNG · LỊCH SỬ RIÊNG CỦA MAP NÀY) -->
       <section class="panel unified-info-hub">
         <div class="uih-tabs">
           <button type="button" :class="{ active: lobbyInfoTab === 'INTEL' }" @click="lobbyInfoTab = 'INTEL'">
             📊 Tình Hình Phòng
-            <small v-if="worldEliminatedRegions.length">({{ 22 - worldEliminatedRegions.length }}/22)</small>
+            <small v-if="mp.worldLiveBattles.length" class="live-tab-badge">🔴 {{ mp.worldLiveBattles.length }}</small>
+            <small v-else-if="worldEliminatedRegions.length">({{ 22 - worldEliminatedRegions.length }}/22)</small>
           </button>
           <button type="button" :class="{ active: lobbyInfoTab === 'FORCES' }" @click="lobbyInfoTab = 'FORCES'">
             🏯 Thành &amp; Võ Tướng <small>({{ selectedParticipants.length }})</small>
           </button>
           <button type="button" :class="{ active: lobbyInfoTab === 'HISTORY' }" @click="lobbyInfoTab = 'HISTORY'">
-            📜 Lịch Sử <small>({{ matchHistory.length }})</small>
+            📜 Lịch Sử {{ activeWorld ? `Map #${String(activeWorld.worldNumber).padStart(2, '0')}` : 'Mùa Này' }}
+            <small>({{ activeWorldBattles.length }})</small>
           </button>
         </div>
 
-        <!-- TAB 1: TÌNH HÌNH PHÒNG (TOP 1 ĐẤT ĐAI · KHU VỰC BỊ LOẠI · CHIẾN BÁO · TƯƠNG QUAN KÈO) -->
+        <!-- TAB 1: TÌNH HÌNH PHÒNG (TRẬN ĐANG ĐÁNH LIVE + VÀO XEM · TOP 1 ĐẤT ĐAI · KHU VỰC BỊ LOẠI · CHIẾN BÁO) -->
         <div v-if="lobbyInfoTab === 'INTEL'" class="uih-body">
+          <!-- CÁC TRẬN GIAO TRANH ĐANG DIỄN RA TRỰC TIẾP TRONG MAP NÀY (CÓ THỂ VÀO XEM!) -->
+          <div v-if="activeWorld && activeWorld.mode !== 'SOLO_BOT'" class="live-battles-panel">
+            <div class="lbp-head">
+              <b>🔥 Trận Đang Giao Tranh Trong Map #{{ String(activeWorld.worldNumber).padStart(2, '0') }} ({{ mp.worldLiveBattles.length }})</b>
+              <small>Các thế lực đang đánh nhau không thể bị mời chồng · Bấm <b>Vào Xem</b> để quan chiến trực tiếp</small>
+            </div>
+            <div v-if="mp.worldLiveBattles.length" class="lbp-grid">
+              <article v-for="lb in mp.worldLiveBattles" :key="lb.id" class="lbp-card" :class="lb.kind.toLowerCase()">
+                <div class="lbp-top">
+                  <span class="lbp-tag">
+                    {{ lb.kind === 'PVP' ? '🔥 PvP Trực Tiếp' : lb.kind === 'PLAYER_VS_AI' ? '⚔️ Lãnh Chúa Công Thành' : '🤖 Chiến Sự Biên Giới' }}
+                  </span>
+                  <small>⏱ {{ Math.floor(lb.elapsedSec / 60) }}p{{ String(lb.elapsedSec % 60).padStart(2, '0') }}s</small>
+                </div>
+                <div class="lbp-match">
+                  <b>{{ lb.attackerName }} <small>({{ localizeRegion(lb.attackerRegionCode, lb.attackerRegionCode) }})</small></b>
+                  <span class="lbp-vs">⚔</span>
+                  <b>{{ lb.defenderName }} <small>({{ localizeRegion(lb.targetRegionCode || lb.defenderRegionCode, lb.defenderRegionCode) }})</small></b>
+                </div>
+                <div class="lbp-bar-wrap">
+                  <div class="lbp-bar">
+                    <div class="lbp-bar-fill" :style="{ width: `${lb.progressPct}%` }" />
+                  </div>
+                  <small>{{ lb.statusText }} · {{ lb.progressPct }}%</small>
+                </div>
+                <button type="button" class="lbp-watch-btn" @click="spectateLiveWorldBattle(lb)">
+                  👁️ Vào Xem Trận
+                </button>
+              </article>
+            </div>
+            <small v-else class="wib-empty">Đang điều quân áp sát biên giới... Các trận giao tranh mới trong phòng sẽ sớm bùng nổ!</small>
+          </div>
           <div v-if="activeWorld" class="wh-intel-grid">
             <div class="wh-intel-box top1">
               <div class="wib-head">
@@ -2456,19 +2660,23 @@ onBeforeUnmount(() => {
           </article>
         </div>
 
-        <!-- TAB 3: LỊCH SỬ GIAO CHIẾN -->
+        <!-- TAB 3: LỊCH SỬ RIÊNG CỦA MAP HIỆN TẠI (KHÔNG TRỘN LỊCH SỬ CŨ CỦA MAP KHÁC!) -->
         <div v-else class="uih-body">
-          <div v-if="matchHistory.length" class="history-list">
-            <article v-for="h in matchHistory.slice(0, 10)" :key="h.id" class="history-item">
-              <div>
-                <small>{{ h.at }}</small>
-                <b>{{ h.fighters }}</b> → <span class="win-txt">👑 {{ h.winnerName }}</span> ({{ h.duration }})
+          <div class="map-hist-head">
+            <small>Chỉ hiển thị các trận giao tranh diễn ra trong <b>{{ activeWorld ? `Map #${String(activeWorld.worldNumber).padStart(2, '0')}` : 'Mùa giải hiện tại' }}</b>.</small>
+            <button type="button" class="tiny-cfg-btn" @click="showPersonalArchive = true">🏆 Xem Kỷ Lục &amp; Lịch Sử Cá Nhân Tổng</button>
+          </div>
+          <div v-if="activeWorldBattles.length" class="history-list">
+            <article v-for="b in activeWorldBattles" :key="b.id" class="history-item">
+              <div class="mhi-top">
+                <small>{{ b.at }}</small>
+                <span class="mhi-tag">{{ b.modeTag }}</span>
               </div>
-              <p class="score-line">📊 {{ h.scores }}</p>
-              <p v-if="h.unlocked?.length" class="unlock-line">✨ {{ h.unlocked.join(' · ') }}</p>
+              <div><b>{{ b.fighters }}</b> → <span class="win-txt">{{ b.winLabel }}</span></div>
+              <p v-if="b.changedText" class="score-line">🚩 Biến động lãnh thổ: {{ b.changedText }}</p>
             </article>
           </div>
-          <p v-else class="empty-hist">{{ t('cv.emptyHist') }}</p>
+          <p v-else class="empty-hist">Map này vừa khởi tạo — chưa có trận giao tranh nào kết thúc!</p>
         </div>
       </section>
 
@@ -2497,7 +2705,7 @@ onBeforeUnmount(() => {
         @update-controls="updateControlProfiles"
         @match-recorded="(r) => { recordMatchHistoryOnce(r); if (!props.campaignStage) reportLocalSeasonOnce(r); }"
         @match-end="onMatchEnd"
-        @exit="(props.campaignStage || props.activeRoom || props.resumeSession || props.navalPreset) ? emit('open-lobby') : (stage = 'LOBBY')"
+        @exit="handleExitBattleCanvas"
       />
     </template>
 
@@ -3026,4 +3234,43 @@ onBeforeUnmount(() => {
   .msl-pair b{font-size:.82rem;color:#fef08a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .msl-btn{width:auto;padding:10px 16px;font-size:.84rem;white-space:nowrap;flex:none}
 }
+
+.wh-live-mini{padding:2px 8px;border-radius:99px;background:rgba(244,63,94,.22);border:1px solid rgba(251,113,133,.55);color:#fecdd3;font-size:.71rem;font-weight:800;cursor:pointer;animation:pulseLive 1.8s ease infinite}
+@keyframes pulseLive{0%,100%{box-shadow:0 0 0 0 rgba(244,63,94,.35)}50%{box-shadow:0 0 12px 2px rgba(244,63,94,.45)}}
+.live-tab-badge{color:#fda4af !important;font-weight:900 !important}
+
+.live-battles-panel{padding:11px 13px;border-radius:12px;background:linear-gradient(145deg,rgba(42,14,22,.42),rgba(10,16,28,.9));border:1px solid rgba(251,113,133,.34);display:grid;gap:9px}
+.lbp-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.lbp-head b{font-size:.82rem;color:#fecdd3}
+.lbp-head small{font-size:.7rem;color:#94a3b8}
+.lbp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(265px,1fr));gap:8px}
+.lbp-card{padding:9px 11px;border-radius:10px;background:rgba(15,23,42,.88);border:1px solid rgba(148,163,184,.25);border-left:3px solid #fb7185;display:grid;gap:6px}
+.lbp-card.pvp{border-left-color:#facc15;background:linear-gradient(135deg,rgba(56,38,14,.55),rgba(15,23,42,.92))}
+.lbp-top{display:flex;justify-content:space-between;align-items:center;font-size:.69rem;color:#94a3b8}
+.lbp-tag{font-weight:800;color:#fda4af}
+.lbp-card.pvp .lbp-tag{color:#fde047}
+.lbp-match{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:.77rem;color:#f8fafc}
+.lbp-match small{color:#94a3b8;font-weight:500}
+.lbp-vs{color:#fb7185;font-weight:900}
+.lbp-bar-wrap{display:grid;gap:3px}
+.lbp-bar-wrap small{font-size:.68rem;color:#cbd5e1}
+.lbp-bar{height:5px;border-radius:99px;background:rgba(255,255,255,.1);overflow:hidden}
+.lbp-bar-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#f43f5e,#f59e0b,#38bdf8);transition:width .6s ease}
+.lbp-watch-btn{padding:5px 10px;border-radius:8px;border:1px solid rgba(56,189,248,.48);background:rgba(14,165,233,.18);color:#bae6fd;font-size:.73rem;font-weight:800;cursor:pointer;justify-self:start;transition:all .15s ease}
+.lbp-watch-btn:hover{background:rgba(14,165,233,.34);color:#fff;transform:translateY(-1px)}
+
+.incoming-invasion{border-color:#f43f5e;background:linear-gradient(155deg,#2a1019,#111827)}
+.invasion-ico{color:#fb7185}
+.cwm-countdown.danger{color:#fb7185;text-shadow:0 0 22px rgba(244,63,94,.6)}
+.cwm-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:100%}
+.cwm-accept{width:auto;padding:10px 18px;font-size:.86rem}
+
+.archive-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.archive-kpis>div{padding:10px;border-radius:10px;background:rgba(15,23,42,.85);border:1px solid rgba(250,204,21,.28);text-align:center;display:grid;gap:3px}
+.archive-kpis small{font-size:.7rem;color:#94a3b8}
+.archive-kpis b{font-size:1.1rem;color:#fde047}
+.map-hist-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:.76rem;color:#cbd5e1}
+.mhi-top{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.mhi-tag{font-size:.67rem;font-weight:800;color:#7dd3fc}
+@media(max-width:640px){.archive-kpis{grid-template-columns:repeat(2,1fr)}}
 </style>

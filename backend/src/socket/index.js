@@ -29,6 +29,16 @@ import {
 import { getRankTier } from '../../../src/data/rank.data.js';
 import { getWorldDetail, joinSpecificWorld, resolveRegionDefender } from '../services/seasonWorld.service.js';
 import { areRegionsOrEmpiresBordering, isRegionFullyOwnedBy, resolveControllingEmpire } from '../../../src/offline/season.rules.js';
+import {
+  attachWorldSimulatorIO,
+  clearLiveBattleForEmpires,
+  clearLiveBattlesForUser,
+  getLiveBattlesForWorld,
+  isEmpireBusyInWorld,
+  isUserInActiveWorldBattle,
+  registerLiveWorldBattle,
+  touchWatchedWorld,
+} from '../services/worldSimulator.service.js';
 
 const roomSnapshots = new Map();
 const disconnectGraceTimers = new Map(); // userId -> timeout handle
@@ -36,7 +46,7 @@ const DISCONNECT_FORFEIT_MS = 90000; // 90s chờ kết nối lại trước khi
 const pendingInvites = new Map(); // inviteId -> invite object (tự hết hạn sau 60s)
 const INVITE_TTL_MS = 60000;
 const pendingWorldChallenges = new Map(); // challengeId -> { ... , timer }
-const WORLD_CHALLENGE_TIMEOUT_MS = 25000; // 25 giây chờ chủ đất Online ứng chiến PvP trực tiếp!
+const WORLD_CHALLENGE_TIMEOUT_MS = 60000; // 60 giây (1 phút) chờ ứng chiến trước khi Bot Thủ Thành tự đánh hộ!
 
 function cleanupExpiredInvites() {
   const now = Date.now();
@@ -62,6 +72,93 @@ async function notifyFriendsPresence(io, userId, isOnline) {
 export function setupSocket(io) {
   attachMatchmakingIO(io);
   attachLiveSnapshotGetter((rid) => roomSnapshots.get(rid) || null);
+
+  function hasPendingChallengeForUser(userId) {
+    if (!userId) return false;
+    for (const ch of pendingWorldChallenges.values()) {
+      if (ch.attackerUserId === userId || ch.defenderUserId === userId) return true;
+    }
+    return false;
+  }
+
+  // Kết nối bộ mô phỏng Chiến Khu sống (tự diễn ra các trận biên giới + gửi Chiến Thư 60s từ láng giềng!)
+  attachWorldSimulatorIO(io, {
+    onBotInvasion: ({
+      world,
+      attackerEmpireCode,
+      attackerRegionCode,
+      attackerName,
+      attackerRankIcon,
+      defenderSeat,
+      targetRegionCode,
+    }) => {
+      if (!world?.id || !defenderSeat?.userId) return;
+      if (isUserInActiveWorldBattle(defenderSeat.userId) || hasPendingChallengeForUser(defenderSeat.userId)) return;
+      if (isEmpireBusyInWorld(world.id, attackerEmpireCode) || isEmpireBusyInWorld(world.id, defenderSeat.regionCode)) return;
+
+      const challengeId = crypto.randomUUID();
+      const expiresAt = Date.now() + WORLD_CHALLENGE_TIMEOUT_MS;
+
+      const timer = setTimeout(() => {
+        const ch = pendingWorldChallenges.get(challengeId);
+        if (!ch) return;
+        pendingWorldChallenges.delete(challengeId);
+        io.to(`user:${ch.defenderUserId}`).emit('world:challenge:expired', { challengeId, autoBotDefense: true });
+        // Hết 60 giây không ứng chiến -> tự động khởi động trận biên giới với Bot Thủ Thành yếu đánh hộ!
+        registerLiveWorldBattle({
+          worldId: ch.worldId,
+          kind: 'AI_VS_AI',
+          attackerEmpireCode: ch.attackerEmpireCode,
+          attackerRegionCode: ch.attackerRegionCode,
+          attackerName: ch.attackerName,
+          defenderEmpireCode: ch.defenderEmpireCode,
+          defenderRegionCode: ch.targetRegionCode,
+          defenderName: ch.defenderName,
+          targetRegionCode: ch.targetRegionCode,
+          isOfflineHumanDefense: true,
+        });
+      }, WORLD_CHALLENGE_TIMEOUT_MS);
+
+      pendingWorldChallenges.set(challengeId, {
+        challengeId,
+        isBotInvasion: true,
+        worldId: world.id,
+        worldNumber: world.worldNumber,
+        worldName: world.name,
+        attackerUserId: null,
+        attackerEmpireCode,
+        attackerRegionCode,
+        attackerName,
+        attackerRankIcon,
+        defenderUserId: defenderSeat.userId,
+        defenderName: defenderSeat.displayName,
+        defenderEmpireCode: defenderSeat.regionCode,
+        defenderSeat,
+        targetRegionCode: targetRegionCode || defenderSeat.regionCode,
+        theaterMode: 'LAND',
+        expiresAt,
+        timer,
+      });
+
+      io.to(`user:${defenderSeat.userId}`).emit('world:challenge:incoming', {
+        challengeId,
+        isBotInvasion: true,
+        worldId: world.id,
+        worldNumber: world.worldNumber,
+        worldName: world.name,
+        attackerUserId: null,
+        attackerName,
+        attackerRankIcon: attackerRankIcon || '⚔️',
+        attackerRegionCode,
+        attackerEmpireCode,
+        targetRegionCode: targetRegionCode || defenderSeat.regionCode,
+        defenderEmpireCode: defenderSeat.regionCode,
+        theaterMode: 'LAND',
+        expiresInSec: Math.round(WORLD_CHALLENGE_TIMEOUT_MS / 1000),
+        expiresAt,
+      });
+    },
+  });
 
   io.use(async (socket, next) => {
     try {
@@ -116,6 +213,7 @@ export function setupSocket(io) {
       if (!remaining || remaining.size === 0) {
         pool.query('UPDATE users SET is_online = 0, last_seen = NOW(3) WHERE id = ?', [discUid]).catch(() => {});
         notifyFriendsPresence(io, discUid, false);
+        clearLiveBattlesForUser(discUid);
 
         // Nếu đang ở trong trận Online/Rank: bắt đầu đếm ngược 90s; quá hạn không vào lại thì xử đầu hàng để trận kết thúc & tính điểm Rank
         getActiveMatchForUser(discUid).then((sess) => {
@@ -689,11 +787,21 @@ export function setupSocket(io) {
     socket.on('world:subscribe', ({ worldId } = {}) => {
       if (!worldId) return;
       socket.join(`world:${worldId}`);
+      touchWatchedWorld(worldId);
+      socket.emit('world:live_battles', {
+        worldId,
+        liveBattles: getLiveBattlesForWorld(worldId),
+      });
     });
 
     socket.on('world:unsubscribe', ({ worldId } = {}) => {
       if (!worldId) return;
       socket.leave(`world:${worldId}`);
+    });
+
+    socket.on('world:battle:end', ({ worldId, empireCodes = [] } = {}) => {
+      if (worldId) clearLiveBattleForEmpires(worldId, empireCodes, socket.user.id);
+      else clearLiveBattlesForUser(socket.user.id);
     });
 
     socket.on('world:invite', async ({ targetUserId, worldId } = {}) => {
@@ -784,11 +892,33 @@ export function setupSocket(io) {
             return;
           }
           attackerRegionCode = attCode;
+
+          // Ràng buộc chống mời/đánh chồng khi 1 trong 2 phe đang bận giao chiến ở trận khác!
+          if (isUserInActiveWorldBattle(socket.user.id) || isEmpireBusyInWorld(worldId, attEmpire)) {
+            socket.emit('world:challenge:error', { message: '⚔️ Bạn đang có một trận chiến chưa kết thúc trong Chiến Khu này!' });
+            return;
+          }
+          if (isEmpireBusyInWorld(worldId, info.defenderEmpireCode) || (info.defenderSeat && isUserInActiveWorldBattle(info.defenderSeat.userId))) {
+            socket.emit('world:challenge:error', { message: '⚔️ Đối thủ này đang bận giao chiến ở một mặt trận khác! Hãy chờ hoặc chọn vùng biên giới khác.' });
+            return;
+          }
         }
 
         const defSeat = info.defenderSeat;
         // 1. Nếu vùng đích thuộc về Bot trống hoặc chính mình -> vào trận ngay!
         if (!defSeat || defSeat.userId === socket.user.id) {
+          registerLiveWorldBattle({
+            worldId,
+            kind: 'PLAYER_VS_AI',
+            attackerEmpireCode: resolveControllingEmpire(info.season, attackerRegionCode),
+            attackerRegionCode,
+            attackerName: socket.user.displayName,
+            attackerUserId: socket.user.id,
+            defenderEmpireCode: info.defenderEmpireCode,
+            defenderRegionCode: targetRegionCode,
+            defenderName: defSeat?.displayName || info.defenderEmpireCode,
+            targetRegionCode,
+          });
           socket.emit('world:challenge:resolved', {
             mode: 'AI_DEFENSE',
             reason: 'BOT_TERRITORY',
@@ -807,6 +937,18 @@ export function setupSocket(io) {
           const publicSeat = { ...defSeat };
           delete publicSeat._isBotInternal;
           delete publicSeat.isBot;
+          const startBotFight = () => registerLiveWorldBattle({
+            worldId,
+            kind: 'PLAYER_VS_AI',
+            attackerEmpireCode: resolveControllingEmpire(info.season, attackerRegionCode),
+            attackerRegionCode,
+            attackerName: socket.user.displayName,
+            attackerUserId: socket.user.id,
+            defenderEmpireCode: info.defenderEmpireCode,
+            defenderRegionCode: targetRegionCode,
+            defenderName: publicSeat.displayName,
+            targetRegionCode,
+          });
           if (defSeat.isOnline) {
             const fakeCid = crypto.randomUUID();
             socket.emit('world:challenge:waiting', {
@@ -818,10 +960,11 @@ export function setupSocket(io) {
               defenderRankIcon: defSeat.rankIcon,
               attackerRegionCode,
               targetRegionCode,
-              expiresInSec: 25,
+              expiresInSec: Math.round(WORLD_CHALLENGE_TIMEOUT_MS / 1000),
               expiresAt: Date.now() + WORLD_CHALLENGE_TIMEOUT_MS,
             });
             setTimeout(() => {
+              startBotFight();
               socket.emit('world:challenge:resolved', {
                 challengeId: fakeCid,
                 mode: 'AI_DEFENSE',
@@ -835,6 +978,7 @@ export function setupSocket(io) {
               });
             }, 1400 + Math.floor(Math.random() * 1200));
           } else {
+            startBotFight();
             socket.emit('world:challenge:resolved', {
               mode: 'AI_DEFENSE',
               reason: 'DEFENDER_OFFLINE',
@@ -969,6 +1113,35 @@ export function setupSocket(io) {
         pendingWorldChallenges.delete(challengeId);
 
         if (!accept) {
+          if (ch.isBotInvasion) {
+            // Người chơi để AI thủ hộ trước đợt tấn công từ láng giềng -> chạy trận AI_VS_AI trên bản đồ!
+            registerLiveWorldBattle({
+              worldId: ch.worldId,
+              kind: 'AI_VS_AI',
+              attackerEmpireCode: ch.attackerEmpireCode,
+              attackerRegionCode: ch.attackerRegionCode,
+              attackerName: ch.attackerName,
+              defenderEmpireCode: ch.defenderEmpireCode,
+              defenderRegionCode: ch.targetRegionCode,
+              defenderName: ch.defenderName,
+              targetRegionCode: ch.targetRegionCode,
+              isOfflineHumanDefense: true,
+            });
+            return;
+          }
+          registerLiveWorldBattle({
+            worldId: ch.worldId,
+            kind: 'PLAYER_VS_AI',
+            attackerEmpireCode: ch.attackerRegionCode,
+            attackerRegionCode: ch.attackerRegionCode,
+            attackerName: ch.attackerName,
+            attackerUserId: ch.attackerUserId,
+            defenderEmpireCode: ch.defenderEmpireCode,
+            defenderRegionCode: ch.targetRegionCode,
+            defenderName: ch.defenderName,
+            targetRegionCode: ch.targetRegionCode,
+            isOfflineHumanDefense: true,
+          });
           io.to(`user:${ch.attackerUserId}`).emit('world:challenge:resolved', {
             challengeId,
             mode: 'AI_DEFENSE',
@@ -978,6 +1151,35 @@ export function setupSocket(io) {
             targetRegionCode: ch.targetRegionCode,
             defenderEmpireCode: ch.defenderEmpireCode,
             defenderSeat: ch.defenderSeat,
+            theaterMode: ch.theaterMode,
+          });
+          return;
+        }
+
+        // Trường hợp chấp nhận ứng chiến trước đợt tấn công từ Láng Giềng Bot -> Người chơi tự cầm quân thủ thành ngay!
+        if (ch.isBotInvasion) {
+          registerLiveWorldBattle({
+            worldId: ch.worldId,
+            kind: 'PLAYER_VS_AI',
+            attackerEmpireCode: ch.attackerEmpireCode,
+            attackerRegionCode: ch.attackerRegionCode,
+            attackerName: ch.attackerName,
+            defenderEmpireCode: ch.defenderEmpireCode,
+            defenderRegionCode: ch.targetRegionCode,
+            defenderName: ch.defenderName,
+            defenderUserId: ch.defenderUserId,
+            targetRegionCode: ch.targetRegionCode,
+          });
+          io.to(`user:${ch.defenderUserId}`).emit('world:challenge:resolved', {
+            challengeId,
+            mode: 'BOT_INVASION_DEFEND',
+            reason: 'ACCEPTED',
+            worldId: ch.worldId,
+            attackerRegionCode: ch.attackerRegionCode,
+            attackerEmpireCode: ch.attackerEmpireCode,
+            attackerName: ch.attackerName,
+            targetRegionCode: ch.targetRegionCode,
+            defenderEmpireCode: ch.defenderEmpireCode,
             theaterMode: ch.theaterMode,
           });
           return;
@@ -1036,6 +1238,20 @@ export function setupSocket(io) {
           slotTeams: ['TEAM_1', 'TEAM_2'],
           worldMeta: room.worldMeta,
         };
+
+        registerLiveWorldBattle({
+          worldId: ch.worldId,
+          kind: 'PVP',
+          attackerEmpireCode: ch.attackerRegionCode,
+          attackerRegionCode: ch.attackerRegionCode,
+          attackerName: ch.attackerName,
+          attackerUserId: ch.attackerUserId,
+          defenderEmpireCode: ch.defenderEmpireCode,
+          defenderRegionCode: ch.targetRegionCode,
+          defenderName: ch.defenderName,
+          defenderUserId: ch.defenderUserId,
+          targetRegionCode: ch.targetRegionCode,
+        });
 
         io.to(`user:${ch.attackerUserId}`).emit('world:challenge:pvp_start', {
           challengeId,
