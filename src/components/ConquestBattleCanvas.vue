@@ -1734,7 +1734,7 @@ function demobilizeNodeTroops(nodeCode, forceFactionId = null) {
 
 function runAutoSupplyTick() {
   if (!state || !autoSupplyEnabled.value || matchEnded.value || isObserver.value) return;
-  const maxWagonsPerTick = 2;
+  const maxWagonsPerTick = 3;
   let spawned = 0;
   for (const fid of activeHumanFids.value) {
     if (spawned >= maxWagonsPerTick) break;
@@ -1750,38 +1750,98 @@ function runAutoSupplyTick() {
       }
     }
 
-    for (let i = 0; i < state.nodes.length && spawned < maxWagonsPerTick; i += 1) {
-      const need = state.nodes[i];
-      if (!need || need.ownerId !== fid) continue;
-      if (incomingTo.has(need.code)) continue;
-      const needMax = Math.max(1, Number(need.localGrainMax || (need.tier === 'KHO_LUONG' ? 2400 : 1400)));
-      const needCur = Number(need.localGrain ?? 0);
-      if (needCur / needMax >= 0.35) continue;
+    // Ưu tiên tiếp tế TIỀN TUYẾN (frontlineDist = 0) trước, rồi mới tới tuyến dự bị (1..2).
+    // Hậu phương sâu (isDeepRear) không tự xin xe lương kéo ngược từ ngoài vào!
+    const needyNodes = [];
+    for (let i = 0; i < state.nodes.length; i += 1) {
+      const n = state.nodes[i];
+      if (!n || n.ownerId !== fid || n.isDeepRear) continue;
+      if (incomingTo.has(n.code)) continue;
+      const nMax = Math.max(1, Number(n.localGrainMax || (n.tier === 'KHO_LUONG' ? 2400 : 1400)));
+      const nCur = Number(n.localGrain ?? 0);
+      const ratio = nCur / nMax;
+      // Tiền tuyến cần lương sớm hơn (< 48%), tuyến dự bị cần khi < 34%
+      const threshold = (n.frontlineDist || 0) === 0 ? 0.48 : 0.34;
+      if (ratio >= threshold) continue;
+      needyNodes.push({ node: n, dist: Number(n.frontlineDist || 0), ratio, nMax, nCur });
+    }
+    needyNodes.sort((a, b) => a.dist - b.dist || a.ratio - b.ratio);
 
-      // Quét CHỈ các thành kề trực tiếp (1 cạnh, O(deg) -> không chạy BFS/Dijkstra!)
-      const adj = state.adjacency.get(need.code);
-      if (!adj) continue;
+    for (let k = 0; k < needyNodes.length && spawned < maxWagonsPerTick; k += 1) {
+      const { node: need, dist: needDist, ratio: needRatio } = needyNodes[k];
+
+      // BFS gọn nhẹ tối đa 4 bước qua đất đồng minh để tìm nguồn lương từ HẬU PHƯƠNG SÂU & THÀNH TRONG ra tiền tuyến!
       let bestDonor = null;
-      let bestIsGranary = false;
-      let bestGrain = -1;
-      for (const nbCode of adj) {
-        const nb = state.nodeByCode[nbCode];
-        if (!nb || nb.ownerId !== fid || nb.supplyLocked) continue;
-        const nbMax = Math.max(1, Number(nb.localGrainMax || (nb.tier === 'KHO_LUONG' ? 2400 : 1400)));
-        const nbCur = Number(nb.localGrain ?? 0);
-        if (nbCur / nbMax <= 0.6) continue;
-        const isGranary = nb.tier === 'KHO_LUONG';
-        if (!bestDonor || (isGranary && !bestIsGranary) || (isGranary === bestIsGranary && nbCur > bestGrain)) {
-          bestDonor = nb;
-          bestIsGranary = isGranary;
-          bestGrain = nbCur;
+      let bestScore = -Infinity;
+      let bestGrain = 0;
+      let bestIsDeepRear = false;
+
+      const visited = new Set([need.code]);
+      const queue = [{ code: need.code, hops: 0 }];
+      while (queue.length) {
+        const cur = queue.shift();
+        if (cur.hops >= 4) continue;
+        const adj = state.adjacency.get(cur.code);
+        if (!adj) continue;
+        for (const nbCode of adj) {
+          if (visited.has(nbCode)) continue;
+          const nb = state.nodeByCode[nbCode];
+          if (!nb || !isAllyOwner(nb.ownerId, fid)) continue;
+          visited.add(nbCode);
+          const nextHops = cur.hops + 1;
+          queue.push({ code: nbCode, hops: nextHops });
+
+          // Chỉ lấy lương từ thành của CHÍNH MÌNH và chưa bị khóa vận lương
+          if (nb.ownerId !== fid || nb.supplyLocked) continue;
+          const nbDist = Number(nb.frontlineDist || 0);
+
+          // TUYỆT ĐỐI KHÔNG vận lương ngược từ tiền tuyến về hậu phương (nbDist < needDist)!
+          if (nbDist < needDist) continue;
+
+          const nbMax = Math.max(1, Number(nb.localGrainMax || (nb.tier === 'KHO_LUONG' ? 2400 : 1400)));
+          const nbCur = Number(nb.localGrain ?? 0);
+          const nbRatio = nbCur / nbMax;
+
+          if (nbDist > needDist) {
+            // Hậu phương sâu (isDeepRear) hoặc thành trong (nbDist > needDist) vận ra ngoài:
+            // Thành trong đất an toàn sẵn sàng xuất lương từ mức > 42%, tuyến dự bị từ > 55%
+            const minDonorRatio = nb.isDeepRear ? 0.42 : 0.55;
+            if (nbRatio <= minDonorRatio) continue;
+            const isGranary = nb.tier === 'KHO_LUONG';
+            // Ưu tiên tối đa hậu phương sâu (isDeepRear) -> càng sâu trong đất an toàn càng ưu tiên xuất ra trước -> Kho lương -> nhiều lương -> ít bước hơn
+            const score = (nb.isDeepRear ? 1000 : 0)
+              + nbDist * 180
+              + (isGranary ? 140 : 0)
+              + nbRatio * 120
+              - nextHops * 18;
+            if (score > bestScore) {
+              bestScore = score;
+              bestDonor = nb;
+              bestGrain = nbCur;
+              bestIsDeepRear = Boolean(nb.isDeepRear);
+            }
+          } else if (nbDist === 0 && needDist === 0 && nextHops === 1 && needRatio < 0.22) {
+            // Trường hợp đặc biệt & hạn chế: CẢ 2 MẶT ĐỀU LÀ CHIẾN TRƯỜNG (cùng frontlineDist = 0)
+            // Chỉ san sẻ khẩn cấp nếu thành kề cận đang rất dư lương (>= 78%) và thành kia sắp cạn (< 22%)!
+            if (nbRatio < 0.78) continue;
+            const score = -500 + nbRatio * 100; // Luôn xếp sau mọi nguồn từ hậu phương!
+            if (score > bestScore) {
+              bestScore = score;
+              bestDonor = nb;
+              bestGrain = nbCur;
+              bestIsDeepRear = false;
+            }
+          }
         }
       }
       if (!bestDonor) continue;
 
       const donorMax = Math.max(1, Number(bestDonor.localGrainMax || (bestDonor.tier === 'KHO_LUONG' ? 2400 : 1400)));
-      const maxSafeSend = Math.floor(bestGrain - donorMax * 0.45);
-      const sendAmt = Math.min(maxSafeSend, Math.floor(bestGrain * 0.28));
+      // Hậu phương sâu giữ lại 25% lương là đủ an toàn; tuyến dự bị giữ 42%; chiến trường 2 mặt giữ 60%
+      const reserveRatio = bestIsDeepRear ? 0.25 : ((bestDonor.frontlineDist || 0) === 0 ? 0.60 : 0.42);
+      const sendFraction = bestIsDeepRear ? 0.38 : ((bestDonor.frontlineDist || 0) === 0 ? 0.20 : 0.30);
+      const maxSafeSend = Math.floor(bestGrain - donorMax * reserveRatio);
+      const sendAmt = Math.min(maxSafeSend, Math.floor(bestGrain * sendFraction));
       if (sendAmt < SUPPLY_WAGON_RULES.MIN_GRAIN) continue;
 
       if (dispatchSupplyWagon(fid, bestDonor.code, need.code, sendAmt, { silent: true })) {

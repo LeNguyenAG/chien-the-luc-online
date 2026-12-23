@@ -101,6 +101,8 @@ const error = ref('');
 const notice = ref('');
 const showGuide = ref(false);
 const showControlSetup = ref(false);
+const lobbyInfoTab = ref('INTEL'); // INTEL | FORCES | HISTORY
+const showFriendsCodeJoin = ref(false);
 const bootstrap = ref(null);
 
 // Chơi Đấu Tự Do cùng bạn bè & Hệ thống Chiến Khu Mùa Giải 22 Vùng (Map #01, #02...)
@@ -1829,112 +1831,99 @@ onBeforeUnmount(() => {
   </section>
 
   <div v-else class="conquest-page">
-    <header class="cq-hero panel">
-      <div>
+    <header class="cq-hero compact-hero panel">
+      <div class="cq-hero-left">
         <span class="eyebrow">{{ t('cv.heroEyebrow') }}</span>
         <h1>{{ t('cv.heroTitle') }}</h1>
-        <p>{{ t('cv.heroDesc') }}</p>
       </div>
       <div class="hero-btns">
-        <button type="button" class="button button-primary" @click="emit('open-lobby')">{{ t('cv.btnOnline') }}</button>
-        <button class="button button-secondary" @click="showControlSetup = true"><Sliders :size="16" /> {{ t('cv.btnControls') }}</button>
-        <button class="button button-secondary" @click="showGuide = true"><BookOpen :size="16" /> {{ t('cv.btnGuide') }}</button>
-        <button class="button button-secondary" @click="resetAll"><RotateCcw :size="16" /> {{ t('cv.btnReset') }}</button>
+        <button type="button" class="button button-primary hero-sm" @click="emit('open-lobby')">{{ t('cv.btnOnline') }}</button>
+        <button class="button button-secondary hero-sm" :title="t('cv.btnControls')" @click="showControlSetup = true"><Sliders :size="15" /> <span class="hide-xs">{{ t('cv.btnControls') }}</span></button>
+        <button class="button button-secondary hero-sm" :title="t('cv.btnGuide')" @click="showGuide = true"><BookOpen :size="15" /> <span class="hide-xs">{{ t('cv.btnGuide') }}</span></button>
+        <button class="button button-secondary hero-sm" :title="t('cv.btnReset')" @click="resetAll"><RotateCcw :size="15" /></button>
       </div>
     </header>
 
     <div v-if="notice" class="alert alert-success">{{ notice }}</div>
 
-    <!-- TRUNG TÂM 3 CHẾ ĐỘ ĐẤU TỰ DO (CHỐNG SPAM: TỐI ĐA DUY NHẤT 3 PHÒNG KHÁC LOẠI · 1 PHÒNG / CHẾ ĐỘ!) -->
-    <section v-if="stage === 'LOBBY' && !props.campaignStage && !props.activeRoom && !props.navalPreset" class="worlds-hub panel">
-      <div class="wh-top">
-        <div class="wh-title-wrap">
-          <span class="eyebrow wh-eyebrow-aurora">🏛️ CHẾ ĐỘ CHIẾN KHU 22 VÙNG · TỐI ĐA 3 PHÒNG KHÁC LOẠI ({{ myActiveWorldCount }}/3 ĐANG MỞ)</span>
-          <h2>
-            <Crown :size="18" class="wh-crown-glow" />
-            <template v-if="activeWorld">
-              Chiến Khu #{{ String(activeWorld.worldNumber).padStart(2, '0') }} · Mùa {{ activeWorld.seasonNumber }}
-              <span class="wh-mode-pill" :class="activeWorld.mode.toLowerCase()">
-                {{ activeWorld.mode === 'PUBLIC_MATCH' ? '⚔️ Tranh Bá (Khóa Phe · Random Vùng)' : activeWorld.mode === 'FRIENDS_PRIVATE' ? '🤝 Phòng Bạn Bè (Mời Bạn + Ghép Bù)' : '🎯 Đấu Luyện (100% Bot · Tự Do)' }}
-              </span>
-            </template>
-            <template v-else>Chọn 1 trong 3 Chế Độ Chiến Khu (Mỗi chế độ tối đa 1 phòng)</template>
-          </h2>
-        </div>
+    <!-- THANH CHỌN 3 CHẾ ĐỘ GỌN GÀNG & CHUYỂN MAP # (TỐI GIẢN CHO ĐIỆN THOẠI & PC) -->
+    <section v-if="stage === 'LOBBY' && !props.campaignStage && !props.activeRoom && !props.navalPreset" class="worlds-hub compact-hub panel">
+      <div class="wh-compact-modes">
+        <button
+          type="button"
+          class="wh-seg-btn pub"
+          :class="{ active: activeWorld?.mode === 'PUBLIC_MATCH' }"
+          :disabled="worldBusy"
+          @click="handleAutoJoinPublicWorld"
+        >
+          <span class="wsb-main"><Swords :size="14" /> <b>Tranh Bá</b></span>
+          <small>{{ myWorldByMode.PUBLIC_MATCH ? `Map #${String(myWorldByMode.PUBLIC_MATCH.worldNumber).padStart(2, '0')}` : 'Ghép 22 vùng' }}</small>
+        </button>
 
-        <div v-if="worldOverview?.mySkill" class="wh-skill-badge" :style="{ '--bc': worldOverview.mySkill.bracket.color }">
-          <span>{{ worldOverview.mySkill.bracket.icon }} Nhóm: <b>{{ worldOverview.mySkill.bracket.name }}</b></span>
-          <small>{{ worldOverview.mySkill.rankIcon }} {{ worldOverview.mySkill.rankName }} · Lực chiến ghép: {{ worldOverview.mySkill.skillPower }}</small>
-        </div>
+        <button
+          type="button"
+          class="wh-seg-btn frd"
+          :class="{ active: activeWorld?.mode === 'FRIENDS_PRIVATE' }"
+          :disabled="worldBusy"
+          @click="handleCreateCustomWorld('FRIENDS_PRIVATE')"
+        >
+          <span class="wsb-main"><Users :size="14" /> <b>Bạn Bè</b></span>
+          <small>{{ myWorldByMode.FRIENDS_PRIVATE ? `Map #${String(myWorldByMode.FRIENDS_PRIVATE.worldNumber).padStart(2, '0')}` : 'Tạo / Mời bạn' }}</small>
+        </button>
+
+        <button
+          type="button"
+          class="wh-seg-btn trn"
+          :class="{ active: activeWorld?.mode === 'SOLO_BOT' }"
+          :disabled="worldBusy"
+          @click="handleCreateCustomWorld('SOLO_BOT')"
+        >
+          <span class="wsb-main"><Bot :size="14" /> <b>Đấu Luyện</b></span>
+          <small>{{ myWorldByMode.SOLO_BOT ? `Map #${String(myWorldByMode.SOLO_BOT.worldNumber).padStart(2, '0')}` : '100% Bot · Tự do' }}</small>
+        </button>
+
+        <button
+          type="button"
+          class="wh-seg-btn code-toggle"
+          :class="{ active: showFriendsCodeJoin }"
+          title="Nhập mã mời Chiến Khu Bạn Bè"
+          @click="showFriendsCodeJoin = !showFriendsCodeJoin"
+        >
+          <span class="wsb-main">🔑 <b>Mã Mời</b></span>
+          <small>Vào phòng bạn</small>
+        </button>
       </div>
 
-      <!-- 3 THẺ CHẾ ĐỘ RÕ RÀNG (KHÔNG THỂ SPAM PHÒNG: MỖI CHẾ ĐỘ TỐI ĐA 1 PHÒNG ĐANG CHƠI!) -->
-      <div class="wh-modes-trio">
-        <div class="wh-mode-card pub" :class="{ active: activeWorld?.mode === 'PUBLIC_MATCH' }">
-          <div class="wmc-top">
-            <b>⚔️ 1. Tranh Bá Thiên Hạ</b>
-            <span class="wmc-slot-cap">{{ myWorldByMode.PUBLIC_MATCH ? `Map #${String(myWorldByMode.PUBLIC_MATCH.worldNumber).padStart(2, '0')}` : '0/1 Phòng' }}</span>
-          </div>
-          <p>Ghép ngang trình 22 Lãnh Chúa · <b>Random vùng công bằng</b> · Khóa phe suốt mùa · Thống nhất 22/22 khắc Ngọc Tỷ!</p>
-          <button type="button" class="wh-action-btn primary-aurora" :disabled="worldBusy" @click="handleAutoJoinPublicWorld">
-            <Swords :size="14" /> {{ myWorldByMode.PUBLIC_MATCH ? `Mở Map #${String(myWorldByMode.PUBLIC_MATCH.worldNumber).padStart(2, '0')} Đang Chơi` : '⚔️ Ghép Chiến Khu Ngay' }}
-          </button>
-        </div>
-
-        <div class="wh-mode-card frd" :class="{ active: activeWorld?.mode === 'FRIENDS_PRIVATE' }">
-          <div class="wmc-top">
-            <b>🤝 2. Chiến Khu Bạn Bè</b>
-            <span class="wmc-slot-cap">{{ myWorldByMode.FRIENDS_PRIVATE ? `Map #${String(myWorldByMode.FRIENDS_PRIVATE.worldNumber).padStart(2, '0')}` : '0/1 Phòng' }}</span>
-          </div>
-          <p>Mời bạn bè vào chung Map 22 vùng · <b>Random vùng công bằng</b> · Ghép bù người/bot ngang trình nếu thiếu người!</p>
-          <div class="wmc-frd-actions">
-            <button type="button" class="wh-action-btn teal-aurora" :disabled="worldBusy" @click="handleCreateCustomWorld('FRIENDS_PRIVATE')">
-              <Users :size="14" /> {{ myWorldByMode.FRIENDS_PRIVATE ? `Mở Map #${String(myWorldByMode.FRIENDS_PRIVATE.worldNumber).padStart(2, '0')}` : '🤝 Tạo Phòng Bạn Bè' }}
-            </button>
-            <div class="wh-code-mini">
-              <input v-model="worldJoinCode" type="text" maxlength="12" placeholder="Mã mời..." @keyup.enter="handleSelectOrJoinWorld(worldJoinCode)" />
-              <button type="button" class="wh-code-go" :disabled="worldBusy || !worldJoinCode.trim()" @click="handleSelectOrJoinWorld(worldJoinCode)">Vào</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="wh-mode-card trn" :class="{ active: activeWorld?.mode === 'SOLO_BOT' }">
-          <div class="wmc-top">
-            <b>🎯 3. Đấu Luyện (100% Bot AI)</b>
-            <span class="wmc-slot-cap">{{ myWorldByMode.SOLO_BOT ? `Map #${String(myWorldByMode.SOLO_BOT.worldNumber).padStart(2, '0')}` : '0/1 Phòng' }}</span>
-          </div>
-          <p><b>Tự do 100%:</b> tự chọn phe mình cầm, tự chọn vùng muốn đánh, chọn số phe &amp; độ khó Bot <b>Low → Extra High</b>!</p>
-          <button type="button" class="wh-action-btn violet-aurora" :disabled="worldBusy" @click="handleCreateCustomWorld('SOLO_BOT')">
-            <Bot :size="14" /> {{ myWorldByMode.SOLO_BOT ? `Mở Đấu Luyện #${String(myWorldByMode.SOLO_BOT.worldNumber).padStart(2, '0')}` : '🎯 Vào Đấu Luyện Ngay' }}
-          </button>
-        </div>
+      <!-- Ô NHẬP MÃ MỜI (CHỈ MỞ KHI BẤM NÚT MÃ MỜI) -->
+      <div v-if="showFriendsCodeJoin" class="wh-code-drawer">
+        <input v-model="worldJoinCode" type="text" maxlength="12" placeholder="Nhập mã mời Chiến Khu (VD: CK01AB)..." @keyup.enter="handleSelectOrJoinWorld(worldJoinCode)" />
+        <button type="button" class="wh-code-go" :disabled="worldBusy || !worldJoinCode.trim()" @click="handleSelectOrJoinWorld(worldJoinCode)">Vào Map</button>
       </div>
 
-      <!-- TRẠNG THÁI LÃNH CHÚA TRONG MAP # HIỆN TẠI -->
-      <div v-if="activeWorld" class="wh-active-bar" :class="{ unified: activeWorld.status === 'UNIFIED', fallen: myWorldSeat?.status === 'ELIMINATED' }">
+      <!-- THANH TRẠNG THÁI GỌN 1 DÒNG CỦA MAP HIỆN TẠI -->
+      <div v-if="activeWorld" class="wh-active-bar compact-bar" :class="{ unified: activeWorld.status === 'UNIFIED', fallen: myWorldSeat?.status === 'ELIMINATED' }">
         <div v-if="activeWorld.status === 'UNIFIED'" class="wh-status-msg">
-          👑 <b>MÙA {{ activeWorld.seasonNumber }} · MAP #{{ String(activeWorld.worldNumber).padStart(2, '0') }} ĐÃ THỐNG NHẤT THIÊN HẠ!</b>
-          Thiên Tử: <b>{{ activeWorld.championName }}</b> ({{ localizeRegion(activeWorld.championRegion, activeWorld.championRegionName) }}) — Ngọc Tỷ đã được khắc vĩnh viễn vào Trang Cá Nhân!
-          <button type="button" class="tiny-cfg-btn" @click="handleAutoJoinPublicWorld">⚔️ Đăng Ký Chiến Khu # Mới</button>
+          👑 <b>MAP #{{ String(activeWorld.worldNumber).padStart(2, '0') }} ĐÃ THỐNG NHẤT!</b>
+          Thiên Tử: <b>{{ activeWorld.championName }}</b> ({{ localizeRegion(activeWorld.championRegion, activeWorld.championRegionName) }})
+          <button type="button" class="tiny-cfg-btn" @click="handleAutoJoinPublicWorld">⚔️ Sang Map Mới</button>
         </div>
         <div v-else-if="myWorldSeat?.status === 'ELIMINATED'" class="wh-status-msg">
-          ⚔️ <b>Lãnh thổ của bạn tại Map #{{ String(activeWorld.worldNumber).padStart(2, '0') }} đã thất thủ!</b>
-          Chiến tích tham chiến đã được ghi vào Trang Cá Nhân. Bạn có thể đăng ký sang một Chiến Khu # mới ngay lập tức!
-          <button type="button" class="tiny-cfg-btn" @click="handleAutoJoinPublicWorld">🔄 Ghép Chiến Khu # Mới Ngay</button>
+          ☠️ <b>Bạn đã bị loại tại Map #{{ String(activeWorld.worldNumber).padStart(2, '0') }}!</b>
+          <button type="button" class="tiny-cfg-btn" @click="handleAutoJoinPublicWorld">🔄 Ghép Map Mới Ngay</button>
         </div>
         <div v-else-if="myWorldSeat" class="wh-lord-strip">
           <div class="wh-lord-info">
-            <span v-if="isFactionLocked" class="wh-lock-pill">🔒 Khóa Phe: <b>{{ localizeRegion(myWorldSeat.regionCode, regionsByCode[myWorldSeat.regionCode]?.name || myWorldSeat.regionName) }}</b></span>
-            <span v-else class="wh-free-pill">🎯 Đấu Luyện Tự Do · Tự chọn bất kỳ phe &amp; vùng nào</span>
-            <span>🗺️ Sở hữu: <b>{{ myWorldEmpire?.weightedRegions || 1 }}/22 vùng</b></span>
-            <span v-if="activeWorld.mode === 'PUBLIC_MATCH' || mp.season?.opponentsFilled">👥 Chiến Khu: <b>{{ activeWorld.activeHumanCount }}/22 Lãnh Chúa</b></span>
-            <span v-else-if="activeWorld.mode === 'FRIENDS_PRIVATE'">👥 Bạn bè đã vào: <b>{{ activeWorld.activeHumanCount }}/22</b> (còn {{ Math.max(0, 22 - activeWorld.activeHumanCount) }} vùng trống)</span>
-            <span v-if="myWorldSeat.shieldRemainingSec > 0" class="wh-shield-pill">🛡️ Khiên bảo hộ: {{ Math.ceil(myWorldSeat.shieldRemainingSec / 60) }}p</span>
+            <span class="wmc-num">MAP #{{ String(activeWorld.worldNumber).padStart(2, '0') }}</span>
+            <span v-if="isFactionLocked" class="wh-lock-pill">🔒 <b>{{ localizeRegion(myWorldSeat.regionCode, regionsByCode[myWorldSeat.regionCode]?.name || myWorldSeat.regionName) }}</b> ({{ myWorldEmpire?.weightedRegions || 1 }}/22)</span>
+            <span v-else class="wh-free-pill">🎯 Đấu Luyện Tự Do</span>
+            <span v-if="worldTopEmpires[0]" class="wh-top1-mini">👑 Top 1: <b>{{ worldTopEmpires[0].lordName || worldTopEmpires[0].regionName }}</b> ({{ worldTopEmpires[0].weightedRegions }}/22)</span>
+            <span v-if="worldEliminatedRegions.length" class="wh-elim-mini">☠️ Loại {{ worldEliminatedRegions.length }}</span>
+            <span v-if="myWorldSeat.shieldRemainingSec > 0" class="wh-shield-pill">🛡️ {{ Math.ceil(myWorldSeat.shieldRemainingSec / 60) }}p</span>
           </div>
           <div class="wh-lord-tools">
             <template v-if="activeWorld.mode === 'FRIENDS_PRIVATE'">
-              <button type="button" class="tiny-cfg-btn" @click="copyWorldInviteCode(activeWorld.inviteCode)">📋 Mã mời: {{ activeWorld.inviteCode }}</button>
-              <button type="button" class="tiny-cfg-btn" @click="openWorldInviteFriends">👥 Mời Bạn Bè</button>
+              <button type="button" class="tiny-cfg-btn" @click="copyWorldInviteCode(activeWorld.inviteCode)">📋 {{ activeWorld.inviteCode }}</button>
+              <button type="button" class="tiny-cfg-btn" @click="openWorldInviteFriends">👥 Mời</button>
               <button
                 v-if="activeWorld.activeHumanCount < 22 && activeWorld.hostUserId === auth.user?.id"
                 type="button"
@@ -1942,114 +1931,47 @@ onBeforeUnmount(() => {
                 :disabled="worldBusy"
                 @click="handleFillFriendsOpponents"
               >
-                ⚔️ Ghép Đủ 22 Lãnh Chúa (Bù Ngang Trình)
+                ⚔️ Ghép Đủ 22
               </button>
             </template>
-            <button type="button" class="tiny-cfg-btn danger-mini" @click="handleLeaveActiveWorld">Rời Map Này</button>
+            <button type="button" class="tiny-cfg-btn danger-mini" @click="handleLeaveActiveWorld">Rời Map</button>
           </div>
         </div>
         <div v-else class="wh-status-msg">
-          👁️ Đang xem <b>Map #{{ String(activeWorld.worldNumber).padStart(2, '0') }}</b> ({{ activeWorld.activeHumanCount }}/22 lãnh chúa).
-          <button v-if="activeWorld.status === 'ACTIVE' && activeWorld.botRegionsOpen > 0" type="button" class="tiny-cfg-btn" @click="handleSelectOrJoinWorld(activeWorld.id)">⚔️ Tham Gia Map Này Ngay</button>
+          👁️ Đang xem <b>Map #{{ String(activeWorld.worldNumber).padStart(2, '0') }}</b> ({{ activeWorld.activeHumanCount }}/22).
+          <button v-if="activeWorld.status === 'ACTIVE' && activeWorld.botRegionsOpen > 0" type="button" class="tiny-cfg-btn" @click="handleSelectOrJoinWorld(activeWorld.id)">⚔️ Tham Gia</button>
         </div>
 
-        <!-- KHUNG MỜI BẠN BÈ RÕ RÀNG CHO PHÒNG BẠN BÈ -->
-        <div v-if="(showWorldInvitePanel || activeWorld.mode === 'FRIENDS_PRIVATE') && activeWorld.mode === 'FRIENDS_PRIVATE' && myWorldSeat?.status === 'ACTIVE'" class="wh-invite-drawer">
+        <!-- KHUNG MỜI BẠN BÈ (CHỈ MỞ KHI BẤM MỜI HOẶC PHÒNG BẠN BÈ CHƯA ĐỦ NGƯỜI) -->
+        <div v-if="showWorldInvitePanel && activeWorld.mode === 'FRIENDS_PRIVATE' && myWorldSeat?.status === 'ACTIVE'" class="wh-invite-drawer">
           <div class="wid-head">
-            <small>🤝 <b>Mời bạn bè vào Map #{{ String(activeWorld.worldNumber).padStart(2, '0') }}</b> (mỗi người vào sẽ nhận 1 vùng đất ngẫu nhiên; phần vùng thiếu bấm <b>Ghép Đủ 22 Lãnh Chúa</b> để bù người/bot ngang trình):</small>
-            <button type="button" class="tiny-cfg-btn" @click="loadFreeFriends">🔄 Tải danh sách bạn</button>
+            <small>🤝 <b>Mời bạn bè vào Map #{{ String(activeWorld.worldNumber).padStart(2, '0') }}</b> (Mã: <b>{{ activeWorld.inviteCode }}</b>)</small>
+            <button type="button" class="tiny-cfg-btn" @click="loadFreeFriends">🔄 Tải lại</button>
           </div>
           <div v-if="freeFriends.length" class="fc-friends-list">
             <div v-for="fr in freeFriends" :key="fr.userId" class="fc-friend-chip">
               <span><i class="fc-dot" :class="{ on: fr.isOnline }" /> {{ fr.displayName }}</span>
-              <button type="button" class="tiny-cfg-btn" @click="mp.inviteFriendToWorld(fr.userId, activeWorld.id); notice = `📨 Đã gửi lời mời vào Map #${String(activeWorld.worldNumber).padStart(2, '0')} cho ${fr.displayName}!`">Mời vào Map</button>
+              <button type="button" class="tiny-cfg-btn" @click="mp.inviteFriendToWorld(fr.userId, activeWorld.id); notice = `📨 Đã mời ${fr.displayName} vào Map #${String(activeWorld.worldNumber).padStart(2, '0')}!`">Mời</button>
             </div>
           </div>
-          <small v-else class="fc-wait-note">Bấm "Tải danh sách bạn" hoặc gửi mã mời <b>{{ activeWorld.inviteCode }}</b> cho bạn bè nhập ở ô Mã mời phía trên!</small>
-        </div>
-
-        <!-- BẢNG DIỄN BIẾN CHIẾN KHU TRỰC TIẾP: TOP 1 ĐẤT ĐAI · KHU VỰC BỊ LOẠI · VÙNG ĐẤT BỊ CHIẾM -->
-        <div class="wh-intel-grid">
-          <div class="wh-intel-box top1">
-            <div class="wib-head">
-              <b>🏆 Top Đất Đai Trong Phòng</b>
-              <small>{{ 22 - worldEliminatedRegions.length }}/22 khu vực còn lại</small>
-            </div>
-            <div v-if="worldTopEmpires.length" class="wib-top-list">
-              <div v-for="emp in worldTopEmpires" :key="emp.empireCode" class="wib-top-row" :class="{ first: emp.rank === 1 }">
-                <span class="wib-rank">{{ emp.rank === 1 ? '👑 #1' : emp.rank === 2 ? '🥈 #2' : '🥉 #3' }}</span>
-                <span class="wib-dot" :style="{ background: emp.color }" />
-                <span class="wib-who">
-                  <b>{{ emp.lordName || emp.regionName }}</b>
-                  <small v-if="emp.lordName">({{ emp.regionName }})</small>
-                </span>
-                <span class="wib-land"><b>{{ emp.weightedRegions }}/22</b> <small>({{ emp.sharePct }}%)</small></span>
-              </div>
-              <small v-if="worldTopEmpires[0]?.conqueredNames?.length" class="wib-conq-line">
-                🚩 Top 1 đã chiếm: <b>{{ worldTopEmpires[0].conqueredNames.join(', ') }}</b>
-              </small>
-            </div>
-            <small v-else class="wib-empty">Đang khởi tạo bản đồ 22 vùng...</small>
-          </div>
-
-          <div class="wh-intel-box elim">
-            <div class="wib-head">
-              <b>☠️ Khu Vực Đã Bị Loại ({{ worldEliminatedRegions.length }})</b>
-              <small>Mất toàn bộ lãnh thổ</small>
-            </div>
-            <div v-if="worldEliminatedRegions.length" class="wib-elim-chips">
-              <span
-                v-for="el in worldEliminatedRegions"
-                :key="el.regionCode"
-                class="wib-elim-chip"
-                :title="el.conqueredByName ? `Bị ${el.conqueredByLordName || el.conqueredByName} chiếm` : 'Đã bị loại'"
-              >
-                ☠️ <b>{{ el.regionName }}</b>
-                <small v-if="el.lordName">· {{ el.lordName }}</small>
-              </span>
-            </div>
-            <small v-else class="wib-empty">Chưa có khu vực nào bị loại — cả 22 vùng vẫn đang tranh bá!</small>
-          </div>
-
-          <div class="wh-intel-box feed">
-            <div class="wib-head">
-              <b>📜 Vùng Đất Bị Chiếm &amp; Chiến Báo</b>
-              <small>{{ worldLiveEvents.length }} sự kiện gần nhất</small>
-            </div>
-            <div v-if="worldLiveEvents.length" class="wib-feed-list">
-              <div v-for="ev in worldLiveEvents.slice(0, 6)" :key="ev.id" class="wib-feed-item" :class="ev.kind">
-                <span>{{ ev.text }}</span>
-                <small v-if="ev.timeStr">{{ ev.timeStr }}</small>
-              </div>
-            </div>
-            <small v-else class="wib-empty">Chưa có vùng đất nào đổi chủ trong Chiến Khu này.</small>
-          </div>
+          <small v-else class="fc-wait-note">Gửi mã mời <b>{{ activeWorld.inviteCode }}</b> cho bạn bè nhập vào nút 🔑 Mã Mời!</small>
         </div>
       </div>
 
-      <!-- DANH SÁCH CÁC CHIẾN KHU CỦA BẠN & CHIẾN KHU ĐANG MỞ (PHÂN BIỆT THEO SỐ #01, #02...) -->
-      <div v-if="(worldOverview?.activeWorlds?.length || 0) + (worldOverview?.unifiedWorlds?.length || 0) > 0" class="wh-maps-strip">
+      <!-- DANH SÁCH MAP #01, #02... LƯỚT NGANG GỌN NHẸ -->
+      <div v-if="(worldOverview?.activeWorlds?.length || 0) + (worldOverview?.unifiedWorlds?.length || 0) > 1" class="wh-maps-rail">
         <button
           v-for="w in [...(worldOverview?.activeWorlds || []), ...(worldOverview?.unifiedWorlds || []).slice(0, 4)]"
           :key="w.id"
           type="button"
-          class="wh-map-card"
-          :class="{ selected: activeWorld?.id === w.id, unified: w.status === 'UNIFIED', joined: w.mySeatStatus === 'ACTIVE' }"
+          class="wh-map-pill"
+          :class="{ selected: activeWorld?.id === w.id, unified: w.status === 'UNIFIED' }"
           @click="mp.loadWorld(w.id).then(() => { anchorSlotsToMyWorldSeat(); if (w.mode === 'FRIENDS_PRIVATE') loadFreeFriends(); })"
         >
-          <div class="wmc-head">
-            <span class="wmc-num">MAP #{{ String(w.worldNumber).padStart(2, '0') }}</span>
-            <span class="wmc-season">Mùa {{ w.seasonNumber }}</span>
-            <span class="wmc-tag" :style="{ color: w.bracket?.color || '#f5d07a' }">{{ w.mode === 'SOLO_BOT' ? '🎯 Đấu Luyện' : (w.mode === 'FRIENDS_PRIVATE' ? '🤝 Bạn bè' : `${w.bracket?.icon || '⚔️'} ${w.bracket?.name}`) }}</span>
-          </div>
-          <div class="wmc-meta">
-            <span>👥 {{ w.activeHumanCount }}/22 {{ w.mode === 'SOLO_BOT' ? 'Bot AI' : 'Lãnh chúa' }}</span>
-            <span v-if="w.status === 'UNIFIED'" class="wmc-champ">👑 {{ w.championName }}</span>
-            <span v-else-if="w.topEmpireCode || w.topEmpireName">🏆 Top 1: {{ w.topEmpireLordName ? `${w.topEmpireLordName} · ` : '' }}{{ localizeRegion(w.topEmpireCode, w.topEmpireName) }} ({{ w.topEmpireRegions }}/22)</span>
-            <span v-if="w.eliminatedCount > 0" class="wmc-elim">☠️ Loại {{ w.eliminatedCount }}</span>
-          </div>
-          <small v-if="w.mySeatStatus === 'ACTIVE'" class="wmc-mine">★ Phe của bạn: {{ localizeRegion(w.myRegionCode, w.myRegionName) }}</small>
-          <small v-else-if="w.mySeatStatus === 'ELIMINATED'" class="wmc-fallen">Đã diệt quốc</small>
+          <b>MAP #{{ String(w.worldNumber).padStart(2, '0') }}</b>
+          <span>{{ w.mode === 'SOLO_BOT' ? '🎯 Luyện' : (w.mode === 'FRIENDS_PRIVATE' ? '🤝 Bạn bè' : '⚔️ Tranh Bá') }}</span>
+          <small v-if="w.mySeatStatus === 'ACTIVE'" class="wmp-mine">· {{ localizeRegion(w.myRegionCode, w.myRegionName) }}</small>
+          <small v-else-if="w.topEmpireCode">· 🏆 {{ localizeRegion(w.topEmpireCode, w.topEmpireName) }}</small>
         </button>
       </div>
     </section>
@@ -2159,27 +2081,14 @@ onBeforeUnmount(() => {
             @select-region="onMapRegionClick"
             @advance-season="handleAdvanceSeason"
           />
-
-          <MatchupIntelCard
-            :report="preBattleReport"
-            :can-apply-coalition="true"
-            :can-auto-balance="factionCount >= 3"
-            @apply-coalition="applyCoalitionSuggestion"
-            @auto-balance="applyAutoBalancedTeams(2)"
-          />
         </div>
 
-        <!-- CỘT PHẢI: BẢNG THIẾT LẬP MẶT TRẬN & CHỌN ĐỘ KHÓ BOT -->
+        <!-- CỘT PHẢI (TRÊN MOBILE ĐƯỢC ĐẨY LÊN TRƯỚC): CHỌN MỤC TIÊU & BẮT ĐẦU CHIẾN ĐẤU NGAY! -->
         <article class="panel config-card deck-config-col">
-          <header>
-            <div><span class="eyebrow">{{ t('cv.pickEyebrow') }}</span><h2>{{ t('cv.pickTitle') }}</h2></div>
-            <Gamepad2 :size="20" class="cfg-head-ico" />
-          </header>
-
-          <div v-if="isTrainingMode" class="quick-presets">
-            <button class="fair-rand-btn" @click="drawRandomBorderMatchup(false)"><Dices :size="14" /> {{ t('cv.btnRandFair', { n: factionCount }) }}</button>
-            <button @click="drawRandomBorderMatchup(true)"><Dices :size="14" /> 🎯 Random quanh {{ regionsByCode[selectedCodes[0]]?.short || 'Phe 1' }}</button>
-          </div>
+          <button class="start-btn-aurora top-launch-btn" @click="startBattle">
+            <Swords :size="19" />
+            <span>{{ t('cv.btnStart') }} ({{ selectedParticipants.map((p) => p.short).join(' ⚔ ') }})</span>
+          </button>
 
           <div v-if="empireFrontierSuggestion.targets.length" class="frontier-suggest-box">
             <small>
@@ -2207,6 +2116,11 @@ onBeforeUnmount(() => {
                 >{{ tg.fairness.shortBadge }}</em>
               </button>
             </div>
+          </div>
+
+          <div v-if="isTrainingMode" class="quick-presets">
+            <button class="fair-rand-btn" @click="drawRandomBorderMatchup(false)"><Dices :size="14" /> {{ t('cv.btnRandFair', { n: factionCount }) }}</button>
+            <button @click="drawRandomBorderMatchup(true)"><Dices :size="14" /> 🎯 Random quanh {{ regionsByCode[selectedCodes[0]]?.short || 'Phe 1' }}</button>
           </div>
 
           <!-- ĐỘ KHÓ BOT AI (HIỆN TRONG ĐẤU LUYỆN 100% BOT AI) -->
@@ -2375,8 +2289,8 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- CHỌN 3 KIỂU ĐIỀU KHIỂN -->
-          <div v-if="controlMode !== 'AI_VS_AI'" class="selector-group ctrl-quick-box">
+          <!-- CHỌN 3 KIỂU ĐIỀU KHIỂN (ẨN BỚT TRÊN MOBILE — ĐÃ CÓ NÚT PHÍM TRÊN HEADER) -->
+          <div v-if="controlMode !== 'AI_VS_AI'" class="selector-group ctrl-quick-box hide-mobile-ctrl">
             <div class="ctrl-quick-head">
               <label>{{ t('cv.ctrlMode') }}</label>
               <button class="tiny-cfg-btn" @click="showControlSetup = true"><Sliders :size="12" /> {{ t('cv.btnCustomize') }}</button>
@@ -2406,78 +2320,160 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
+        </article>
+      </section>
 
-          <button class="start-btn-aurora" @click="startBattle">
-            <Swords :size="19" />
-            <span>{{ t('cv.btnStart') }} ({{ selectedParticipants.map((p) => p.short).join(' ⚔ ') }})</span>
+      <!-- KHU VỰC THÔNG TIN GỘP GỌN THEO TAB (TÌNH HÌNH PHÒNG · THÀNH & TƯỚNG · LỊCH SỬ) -->
+      <section class="panel unified-info-hub">
+        <div class="uih-tabs">
+          <button type="button" :class="{ active: lobbyInfoTab === 'INTEL' }" @click="lobbyInfoTab = 'INTEL'">
+            📊 Tình Hình Phòng
+            <small v-if="worldEliminatedRegions.length">({{ 22 - worldEliminatedRegions.length }}/22)</small>
           </button>
-        </article>
-      </section>
+          <button type="button" :class="{ active: lobbyInfoTab === 'FORCES' }" @click="lobbyInfoTab = 'FORCES'">
+            🏯 Thành &amp; Võ Tướng <small>({{ selectedParticipants.length }})</small>
+          </button>
+          <button type="button" :class="{ active: lobbyInfoTab === 'HISTORY' }" @click="lobbyInfoTab = 'HISTORY'">
+            📜 Lịch Sử <small>({{ matchHistory.length }})</small>
+          </button>
+        </div>
 
-      <!-- XEM TRƯỚC CÁC THÀNH TRÌ THẬT, BUFF LỊCH SỬ & VÕ TƯỚNG CỦA CÁC VÙNG THAM CHIẾN -->
-      <section class="participants-grid">
-        <article v-for="p in selectedParticipants" :key="p.regionCode" class="panel faction-box" :style="{ '--fc': p.color }">
-          <header>
-            <span>
-              <i />
-              <b>{{ p.regionName }}</b>
-              <em class="ctrl-tag">{{ p.roleTag }}</em>
-              <select v-model="slotTeams[p.slotIdx]" class="team-select" :title="t('cv.teamSelTip')">
-                <option value="FFA">{{ t('cv.optFfa') }}</option>
-                <option value="TEAM_1">{{ t('cv.team1') }}</option>
-                <option value="TEAM_2">{{ t('cv.team2') }}</option>
-                <option value="TEAM_3">{{ t('cv.team3') }}</option>
-              </select>
-            </span>
-            <small>{{ t('cv.wins') }} {{ p.record?.wins || 0 }} · {{ t('cv.milScore') }}: <b class="gold-num">★{{ p.legacy.score }}</b> · {{ t('cv.reserve') }}: <b>+{{ p.record?.carryoverReserve || 0 }}</b></small>
-          </header>
-
-          <!-- BUFF LỊCH SỬ ĐANG HIỆU LỰC -->
-          <div class="legacy-row">
-            <span class="legacy-lbl"><Award :size="13" /> {{ t('cv.legacyLbl') }}</span>
-            <template v-if="p.legacy.active.length">
-              <span v-for="m in p.legacy.active" :key="m.code" class="legacy-pill" :title="m.desc">{{ m.icon }} {{ m.name }} ({{ m.desc }})</span>
-            </template>
-            <span v-else class="legacy-none">{{ t('cv.legacyNone', { score: REGION_LEGACY_MILESTONES[0].minScore, icon: REGION_LEGACY_MILESTONES[0].icon, name: REGION_LEGACY_MILESTONES[0].name }) }}</span>
-            <small v-if="p.nextMilestone" class="next-ms">{{ t('cv.nextMs') }}: {{ p.nextMilestone.icon }} {{ p.nextMilestone.minScore }}{{ t('histExtra.ptsShort') }}</small>
-          </div>
-
-          <!-- DANH SÁCH THÀNH TRÌ THẬT SẼ RA TRẬN -->
-          <div class="cities-preview">
-            <span v-for="c in p.citiesPreview" :key="c.code || c.id" class="city-tag" :data-tier="c.tierInfo.tier">
-              {{ c.tierInfo.icon }} {{ c.ten }} <small>{{ c.tierInfo.defaultTroops }} {{ t('cv.troops') }} · +{{ c.tierInfo.regenPerSec }}/s</small>
-            </span>
-          </div>
-
-          <!-- 6 VÕ TƯỚNG -->
-          <div class="mini-gens">
-            <span v-for="g in p.record?.generals || []" :key="g.role" :data-status="g.status.toLowerCase()" :title="`${g.name}: ${GENERAL_GARRISON_BUFFS[g.role]?.summary}`">
-              {{ bootstrap.generalsCatalog[g.role]?.badge }} {{ localizeGeneralRole(g.role, 'prebattle', g.title) }}
-              <em class="h-row"><Heart v-for="n in 2" :key="n" :size="9" :class="{ lost: n > g.lives }" /></em>
-              <button v-if="g.status === 'BAT_SONG'" class="ransom-mini" @click="ransomGeneral(p.regionCode, g.role)">{{ t('cv.ransomBtn') }}</button>
-            </span>
-          </div>
-        </article>
-      </section>
-
-      <!-- LỊCH SỬ GIAO CHIẾN -->
-      <section class="panel history-panel">
-        <header>
-          <h3><History :size="17" /> {{ t('cv.histTitle') }}</h3>
-          <small>{{ matchHistory.length }} {{ t('stm.battlesRecorded') }}</small>
-        </header>
-        <div v-if="matchHistory.length" class="history-list">
-          <article v-for="h in matchHistory.slice(0, 10)" :key="h.id" class="history-item">
-            <div>
-              <small>{{ h.at }}</small>
-              <b>{{ h.fighters }}</b> → <span class="win-txt">👑 {{ h.winnerName }}</span> ({{ h.duration }})
+        <!-- TAB 1: TÌNH HÌNH PHÒNG (TOP 1 ĐẤT ĐAI · KHU VỰC BỊ LOẠI · CHIẾN BÁO · TƯƠNG QUAN KÈO) -->
+        <div v-if="lobbyInfoTab === 'INTEL'" class="uih-body">
+          <div v-if="activeWorld" class="wh-intel-grid">
+            <div class="wh-intel-box top1">
+              <div class="wib-head">
+                <b>🏆 Top Đất Đai Trong Phòng</b>
+                <small>{{ 22 - worldEliminatedRegions.length }}/22 khu vực còn lại</small>
+              </div>
+              <div v-if="worldTopEmpires.length" class="wib-top-list">
+                <div v-for="emp in worldTopEmpires" :key="emp.empireCode" class="wib-top-row" :class="{ first: emp.rank === 1 }">
+                  <span class="wib-rank">{{ emp.rank === 1 ? '👑 #1' : emp.rank === 2 ? '🥈 #2' : '🥉 #3' }}</span>
+                  <span class="wib-dot" :style="{ background: emp.color }" />
+                  <span class="wib-who">
+                    <b>{{ emp.lordName || emp.regionName }}</b>
+                    <small v-if="emp.lordName">({{ emp.regionName }})</small>
+                  </span>
+                  <span class="wib-land"><b>{{ emp.weightedRegions }}/22</b> <small>({{ emp.sharePct }}%)</small></span>
+                </div>
+                <small v-if="worldTopEmpires[0]?.conqueredNames?.length" class="wib-conq-line">
+                  🚩 Top 1 đã chiếm: <b>{{ worldTopEmpires[0].conqueredNames.join(', ') }}</b>
+                </small>
+              </div>
+              <small v-else class="wib-empty">Đang khởi tạo bản đồ 22 vùng...</small>
             </div>
-            <p class="score-line">📊 {{ h.scores }}</p>
-            <p v-if="h.unlocked?.length" class="unlock-line">✨ {{ h.unlocked.join(' · ') }}</p>
+
+            <div class="wh-intel-box elim">
+              <div class="wib-head">
+                <b>☠️ Khu Vực Đã Bị Loại ({{ worldEliminatedRegions.length }})</b>
+                <small>Mất toàn bộ lãnh thổ</small>
+              </div>
+              <div v-if="worldEliminatedRegions.length" class="wib-elim-chips">
+                <span
+                  v-for="el in worldEliminatedRegions"
+                  :key="el.regionCode"
+                  class="wib-elim-chip"
+                  :title="el.conqueredByName ? `Bị ${el.conqueredByLordName || el.conqueredByName} chiếm` : 'Đã bị loại'"
+                >
+                  ☠️ <b>{{ el.regionName }}</b>
+                  <small v-if="el.lordName">· {{ el.lordName }}</small>
+                </span>
+              </div>
+              <small v-else class="wib-empty">Chưa có khu vực nào bị loại — cả 22 vùng vẫn đang tranh bá!</small>
+            </div>
+
+            <div class="wh-intel-box feed">
+              <div class="wib-head">
+                <b>📜 Vùng Đất Bị Chiếm &amp; Chiến Báo</b>
+                <small>{{ worldLiveEvents.length }} sự kiện gần nhất</small>
+              </div>
+              <div v-if="worldLiveEvents.length" class="wib-feed-list">
+                <div v-for="ev in worldLiveEvents.slice(0, 6)" :key="ev.id" class="wib-feed-item" :class="ev.kind">
+                  <span>{{ ev.text }}</span>
+                  <small v-if="ev.timeStr">{{ ev.timeStr }}</small>
+                </div>
+              </div>
+              <small v-else class="wib-empty">Chưa có vùng đất nào đổi chủ trong Chiến Khu này.</small>
+            </div>
+          </div>
+
+          <MatchupIntelCard
+            :report="preBattleReport"
+            :can-apply-coalition="true"
+            :can-auto-balance="factionCount >= 3"
+            @apply-coalition="applyCoalitionSuggestion"
+            @auto-balance="applyAutoBalancedTeams(2)"
+          />
+        </div>
+
+        <!-- TAB 2: XEM TRƯỚC THÀNH TRÌ, BUFF LỊCH SỬ & VÕ TƯỚNG -->
+        <div v-else-if="lobbyInfoTab === 'FORCES'" class="participants-grid">
+          <article v-for="p in selectedParticipants" :key="p.regionCode" class="panel faction-box" :style="{ '--fc': p.color }">
+            <header>
+              <span>
+                <i />
+                <b>{{ p.regionName }}</b>
+                <em class="ctrl-tag">{{ p.roleTag }}</em>
+                <select v-if="isTrainingMode" v-model="slotTeams[p.slotIdx]" class="team-select" :title="t('cv.teamSelTip')">
+                  <option value="FFA">{{ t('cv.optFfa') }}</option>
+                  <option value="TEAM_1">{{ t('cv.team1') }}</option>
+                  <option value="TEAM_2">{{ t('cv.team2') }}</option>
+                  <option value="TEAM_3">{{ t('cv.team3') }}</option>
+                </select>
+              </span>
+              <small>{{ t('cv.wins') }} {{ p.record?.wins || 0 }} · {{ t('cv.milScore') }}: <b class="gold-num">★{{ p.legacy.score }}</b></small>
+            </header>
+
+            <div class="legacy-row">
+              <span class="legacy-lbl"><Award :size="13" /> {{ t('cv.legacyLbl') }}</span>
+              <template v-if="p.legacy.active.length">
+                <span v-for="m in p.legacy.active" :key="m.code" class="legacy-pill" :title="m.desc">{{ m.icon }} {{ m.name }}</span>
+              </template>
+              <span v-else class="legacy-none">{{ t('cv.legacyNone', { score: REGION_LEGACY_MILESTONES[0].minScore, icon: REGION_LEGACY_MILESTONES[0].icon, name: REGION_LEGACY_MILESTONES[0].name }) }}</span>
+            </div>
+
+            <div class="cities-preview">
+              <span v-for="c in p.citiesPreview" :key="c.code || c.id" class="city-tag" :data-tier="c.tierInfo.tier">
+                {{ c.tierInfo.icon }} {{ c.ten }} <small>{{ c.tierInfo.defaultTroops }} · +{{ c.tierInfo.regenPerSec }}/s</small>
+              </span>
+            </div>
+
+            <div class="mini-gens">
+              <span v-for="g in p.record?.generals || []" :key="g.role" :data-status="g.status.toLowerCase()" :title="`${g.name}: ${GENERAL_GARRISON_BUFFS[g.role]?.summary}`">
+                {{ bootstrap.generalsCatalog[g.role]?.badge }} {{ localizeGeneralRole(g.role, 'prebattle', g.title) }}
+                <em class="h-row"><Heart v-for="n in 2" :key="n" :size="9" :class="{ lost: n > g.lives }" /></em>
+                <button v-if="g.status === 'BAT_SONG'" class="ransom-mini" @click="ransomGeneral(p.regionCode, g.role)">{{ t('cv.ransomBtn') }}</button>
+              </span>
+            </div>
           </article>
         </div>
-        <p v-else class="empty-hist">{{ t('cv.emptyHist') }}</p>
+
+        <!-- TAB 3: LỊCH SỬ GIAO CHIẾN -->
+        <div v-else class="uih-body">
+          <div v-if="matchHistory.length" class="history-list">
+            <article v-for="h in matchHistory.slice(0, 10)" :key="h.id" class="history-item">
+              <div>
+                <small>{{ h.at }}</small>
+                <b>{{ h.fighters }}</b> → <span class="win-txt">👑 {{ h.winnerName }}</span> ({{ h.duration }})
+              </div>
+              <p class="score-line">📊 {{ h.scores }}</p>
+              <p v-if="h.unlocked?.length" class="unlock-line">✨ {{ h.unlocked.join(' · ') }}</p>
+            </article>
+          </div>
+          <p v-else class="empty-hist">{{ t('cv.emptyHist') }}</p>
+        </div>
       </section>
+
+      <!-- THANH XUẤT QUÂN DÍNH DƯỚI ĐÁY RIÊNG CHO ĐIỆN THOẠI (LUÔN THẤY NÚT ĐÁNH KHÔNG CẦN LƯỚT!) -->
+      <div class="mobile-sticky-launch">
+        <div class="msl-pair">
+          <small>{{ isFactionLocked ? '🔒 Đấu Tự Do' : '🎯 Đấu Luyện' }}</small>
+          <b>{{ selectedParticipants.map((p) => p.short).join(' ⚔ ') }}</b>
+        </div>
+        <button type="button" class="start-btn-aurora msl-btn" @click="startBattle">
+          <Swords :size="16" /> {{ t('cv.btnStart') }}
+        </button>
+      </div>
     </template>
 
     <!-- FULLSCREEN REAL-TIME BATTLE -->
@@ -2967,5 +2963,59 @@ onBeforeUnmount(() => {
 .challenge-wait-modal p{margin:0;font-size:.82rem;color:#cbd5e1;line-height:1.45}
 .cwm-countdown{font-size:2.3rem;font-weight:900;color:#fde047;text-shadow:0 0 20px rgba(250,204,21,.5)}
 
-@media(max-width:1100px){.lobby-top-grid,.trait-grid,.participants-grid{grid-template-columns:1fr}.slot-selects,.quick-presets{grid-template-columns:1fr}.bot-diff-row{grid-template-columns:repeat(2,1fr)}.btn-row.five-col{grid-template-columns:repeat(3,1fr)}.wh-code-join{margin-left:0;width:100%}.wh-code-join input{flex:1}}
+@media(max-width:1100px){.lobby-top-grid,.trait-grid,.participants-grid{grid-template-columns:1fr}.slot-selects,.quick-presets{grid-template-columns:1fr}.bot-diff-row{grid-template-columns:repeat(2,1fr)}.btn-row.five-col{grid-template-columns:repeat(3,1fr)}.wh-code-join{margin-left:0;width:100%}.wh-code-join input{flex:1}.deck-config-col{order:-1}}
+
+.compact-hero{padding:11px 16px;gap:10px}
+.compact-hero h1{margin:2px 0 0;font-size:clamp(18px,2.2vw,24px)}
+.hero-sm{padding:6px 10px;font-size:.76rem;min-height:34px}
+.compact-hub{padding:10px 12px;display:grid;gap:8px}
+.wh-compact-modes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.wh-seg-btn{padding:8px 10px;border-radius:10px;border:1px solid rgba(148,163,184,.26);background:rgba(15,23,42,.86);color:#e2e8f0;text-align:left;cursor:pointer;display:grid;gap:2px;transition:all .16s ease}
+.wh-seg-btn:hover:not(:disabled){border-color:#38bdf8;transform:translateY(-1px)}
+.wh-seg-btn .wsb-main{display:inline-flex;align-items:center;gap:5px;font-size:.8rem}
+.wh-seg-btn small{font-size:.67rem;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wh-seg-btn.pub.active{border-color:#facc15;background:linear-gradient(135deg,rgba(120,76,12,.58),rgba(15,23,42,.95));color:#fef08a}
+.wh-seg-btn.frd.active{border-color:#38bdf8;background:linear-gradient(135deg,rgba(12,74,110,.58),rgba(15,23,42,.95));color:#bae6fd}
+.wh-seg-btn.trn.active{border-color:#a78bfa;background:linear-gradient(135deg,rgba(76,29,149,.58),rgba(15,23,42,.95));color:#e9d5ff}
+.wh-seg-btn.code-toggle.active{border-color:#38bdf8;background:rgba(14,165,233,.2)}
+.wh-code-drawer{display:flex;gap:6px}
+.wh-code-drawer input{flex:1;min-width:0;padding:8px 11px;border-radius:9px;border:1px solid rgba(56,189,248,.4);background:rgba(10,16,28,.92);color:#f0f9ff;font-size:.8rem;text-transform:uppercase}
+.compact-bar{padding:8px 11px}
+.wh-top1-mini{font-size:.74rem;color:#fef08a}
+.wh-elim-mini{font-size:.73rem;color:#fca5a5;font-weight:700}
+.wh-maps-rail{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.wh-map-pill{flex:none;display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:99px;border:1px solid rgba(148,163,184,.28);background:rgba(15,23,42,.85);color:#cbd5e1;font-size:.72rem;cursor:pointer;white-space:nowrap}
+.wh-map-pill b{color:#38bdf8}
+.wh-map-pill.selected{border-color:#facc15;background:rgba(250,204,21,.18);color:#fef08a}
+.wh-map-pill.selected b{color:#fde047}
+.wmp-mine{color:#4ade80;font-weight:700}
+
+.unified-info-hub{padding:12px 14px;display:grid;gap:10px}
+.uih-tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid rgba(148,163,184,.18);padding-bottom:8px}
+.uih-tabs button{padding:7px 12px;border-radius:9px;border:1px solid rgba(148,163,184,.24);background:rgba(15,23,42,.78);color:#cbd5e1;font-size:.78rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:all .15s ease}
+.uih-tabs button small{color:#94a3b8;font-weight:600}
+.uih-tabs button.active{border-color:#38bdf8;background:linear-gradient(135deg,rgba(14,165,233,.26),rgba(59,130,246,.16));color:#f0f9ff}
+.uih-body{display:grid;gap:10px}
+
+.mobile-sticky-launch{display:none}
+@media(max-width:900px){
+  .conquest-page{padding-bottom:74px;gap:10px}
+  .hide-xs,.hide-mobile-ctrl{display:none !important}
+  .wh-compact-modes{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .wh-seg-btn{padding:7px 9px}
+  .deck-config-col{padding:12px}
+  .slot-selects{grid-template-columns:1fr 1fr}
+  .mobile-sticky-launch{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    position:fixed;left:0;right:0;bottom:0;z-index:85;
+    padding:9px 14px calc(9px + env(safe-area-inset-bottom));
+    background:rgba(10,15,26,.96);backdrop-filter:blur(10px);
+    border-top:1.5px solid rgba(250,204,21,.45);
+    box-shadow:0 -10px 26px rgba(0,0,0,.62);
+  }
+  .msl-pair{display:grid;gap:1px;min-width:0}
+  .msl-pair small{font-size:.66rem;color:#94a3b8}
+  .msl-pair b{font-size:.82rem;color:#fef08a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .msl-btn{width:auto;padding:10px 16px;font-size:.84rem;white-space:nowrap;flex:none}
+}
 </style>
