@@ -287,13 +287,10 @@ const autoSupplyEnabled = ref(true); // Tự động điều phối xe vận lư
 const showDayClock = ref(true); // Đồng hồ Ngày / Đêm nhỏ gọn trên HUD (bấm để ẩn / hiện)
 
 /**
- * Chu kỳ Ngày / Đêm đồng bộ 100% với Lịch Ngày/Mùa (`BATTLE_CALENDAR_CONSTANTS.SECONDS_PER_DAY = 60s`):
- * - 1 ngày đêm (00:00 → 24:00) = 60 giây thật (2.5 giây = 1 giờ game; bắt đầu lúc 08:00 Sáng Ngày 1).
- * - Đúng khi đồng hồ bước qua 00:00 -> Lịch Ngày tăng đúng +1 Ngày!
- * - 06:30–17:00: Ban Ngày (sáng rõ 100%)
- * - 17:00–19:30: Hoàng Hôn (ánh cam ấm dịu)
- * - 19:30–04:30: Đêm Trăng (xanh lam đêm rõ ràng alpha ~0.42 + đuốc thành ấm áp) hoặc Đêm Không Trăng (~30% đêm / đêm Mưa-Sương: siêu tối alpha ~0.64 & ẨN quân địch ngoài tầm sáng 265px!)
- * - 04:30–06:30: Bình Minh (sáng dần êm dịu)
+ * Chu kỳ Ngày / Đêm CHUYỂN SẮC LIỀN MẠCH 100% (C¹-continuous cosine smoothstep — KHÔNG BAO GIỜ nhảy bậc đột ngột!):
+ * - Đồng bộ tuyệt đối với Lịch Ngày/Mùa (`BATTLE_CALENDAR_CONSTANTS.SECONDS_PER_DAY = 60s`, bắt đầu 08:00 Sáng).
+ * - Ban ngày: rgb(255,255,255) -> Hoàng hôn ấm nhẹ -> Chạng vạng -> Đêm Trăng rgb(142,158,198) hoặc Đêm Không Trăng rgb(84,94,128) -> Hừng đông -> Bình minh -> Ban ngày!
+ * - Dùng 'multiply' nên chỉ giảm ánh sáng môi trường (TỐI SẮC NÉT, TUYỆT ĐỐI KHÔNG MỜ ĐỤC!).
  */
 function computeBattleDayNight(elapsedSec = 0, weatherCode = 'QUANG_DANG') {
   const secPerHour = 60 / 24; // 2.5 giây = 1 giờ game -> 60 giây = 1 ngày đêm 24 giờ!
@@ -308,56 +305,58 @@ function computeBattleDayNight(elapsedSec = 0, weatherCode = 'QUANG_DANG') {
   const nightIndex = Math.floor((totalHours + 4.5) / 24);
   const stormyWeather = weatherCode === 'MUA_BAO' || weatherCode === 'SUONG_MU';
   const moonlessRoll = ((nightIndex * 2654435761) >>> 0) % 10;
-  const isNightWindow = hourFloat >= 19.5 || hourFloat < 4.5;
-  const isMoonlessNight = isNightWindow && (stormyWeather || moonlessRoll < 3);
+  const isMoonlessCandidate = stormyWeather || moonlessRoll < 3;
+  const isNightWindow = hourFloat >= 19.75 || hourFloat < 4.5;
+  const isMoonlessNight = isNightWindow && isMoonlessCandidate;
+
+  // Các mốc chuyển sắc liên tục 24h (khớp đầu 00:00 = cuối 24:00 nên chuyển mượt không hề giật!)
+  const nightRgb = isMoonlessCandidate ? [84, 94, 128] : [142, 158, 198];
+  const nightTorch = isMoonlessCandidate ? 0.96 : 0.74;
+  const keyframes = [
+    { h: 0.0, rgb: nightRgb, torch: nightTorch },
+    { h: 3.75, rgb: nightRgb, torch: nightTorch },
+    { h: 5.0, rgb: [188, 180, 200], torch: 0.44 },
+    { h: 6.25, rgb: [246, 224, 198], torch: 0.14 },
+    { h: 7.5, rgb: [255, 255, 255], torch: 0.0 },
+    { h: 16.5, rgb: [255, 255, 255], torch: 0.0 },
+    { h: 18.0, rgb: [244, 212, 182], torch: 0.24 },
+    { h: 19.25, rgb: [186, 174, 202], torch: 0.54 },
+    { h: 20.5, rgb: nightRgb, torch: nightTorch },
+    { h: 24.0, rgb: nightRgb, torch: nightTorch },
+  ];
+
+  let k0 = keyframes[0];
+  let k1 = keyframes[keyframes.length - 1];
+  for (let i = 0; i < keyframes.length - 1; i += 1) {
+    if (hourFloat >= keyframes[i].h && hourFloat <= keyframes[i + 1].h) {
+      k0 = keyframes[i];
+      k1 = keyframes[i + 1];
+      break;
+    }
+  }
+  const span = Math.max(0.001, k1.h - k0.h);
+  const rawFrac = Math.max(0, Math.min(1, (hourFloat - k0.h) / span));
+  // Cosine smoothstep: đạo hàm = 0 ở hai đầu mốc -> chuyển sắc siêu êm như phim!
+  const t = 0.5 - 0.5 * Math.cos(Math.PI * rawFrac);
+  const mr = Math.round(k0.rgb[0] + (k1.rgb[0] - k0.rgb[0]) * t);
+  const mg = Math.round(k0.rgb[1] + (k1.rgb[1] - k0.rgb[1]) * t);
+  const mb = Math.round(k0.rgb[2] + (k1.rgb[2] - k0.rgb[2]) * t);
+  const torchAlpha = k0.torch + (k1.torch - k0.torch) * t;
+  const needsMultiply = mr < 254 || mg < 254 || mb < 254;
 
   let phase = 'DAY';
   let icon = '☀️';
   let label = 'Ban Ngày';
-  let tintColor = 'rgba(0,0,0,0)';
-  let tintAlpha = 0;
-  let torchAlpha = 0;
-
-  if (hourFloat >= 6.5 && hourFloat < 17.0) {
-    phase = 'DAY';
-    icon = '☀️';
-    label = 'Ban Ngày';
-    tintAlpha = 0;
-  } else if (hourFloat >= 17.0 && hourFloat < 19.5) {
-    const p = (hourFloat - 17.0) / 2.5;
-    phase = 'DUSK';
-    icon = '🌇';
-    label = 'Hoàng Hôn';
-    if (p < 0.45) {
-      tintColor = 'rgb(205, 102, 40)';
-      tintAlpha = Math.sin((p / 0.45) * Math.PI * 0.5) * 0.16;
-    } else {
-      const nP = (p - 0.45) / 0.55;
-      tintColor = isMoonlessNight ? 'rgb(5, 8, 20)' : 'rgb(8, 16, 42)';
-      tintAlpha = 0.12 + nP * (isMoonlessNight ? 0.50 : 0.30);
-    }
-    torchAlpha = p * 0.72;
+  if (hourFloat >= 7.0 && hourFloat < 17.0) {
+    phase = 'DAY'; icon = '☀️'; label = 'Ban Ngày';
+  } else if (hourFloat >= 17.0 && hourFloat < 19.75) {
+    phase = 'DUSK'; icon = '🌇'; label = 'Hoàng Hôn';
   } else if (isNightWindow) {
     phase = isMoonlessNight ? 'MOONLESS' : 'NIGHT';
     icon = isMoonlessNight ? '🌑' : '🌙';
     label = isMoonlessNight ? 'Đêm Không Trăng' : 'Đêm Trăng';
-    tintColor = isMoonlessNight ? 'rgb(3, 5, 14)' : 'rgb(8, 16, 42)';
-    tintAlpha = isMoonlessNight ? 0.64 : 0.42;
-    torchAlpha = isMoonlessNight ? 1.0 : 0.75;
   } else {
-    // 04:30 - 06:30: Bình Minh sáng dần êm dịu
-    const p = (hourFloat - 4.5) / 2.0;
-    phase = 'DAWN';
-    icon = '🌅';
-    label = 'Bình Minh';
-    if (p < 0.55) {
-      tintColor = 'rgb(12, 20, 48)';
-      tintAlpha = (1 - p / 0.55) * 0.40;
-    } else {
-      tintColor = 'rgb(235, 165, 92)';
-      tintAlpha = (1 - (p - 0.55) / 0.45) * 0.11;
-    }
-    torchAlpha = (1 - p) * 0.6;
+    phase = 'DAWN'; icon = '🌅'; label = 'Bình Minh';
   }
 
   return {
@@ -367,8 +366,10 @@ function computeBattleDayNight(elapsedSec = 0, weatherCode = 'QUANG_DANG') {
     phase,
     icon,
     label,
-    tintColor,
-    tintAlpha,
+    mr,
+    mg,
+    mb,
+    needsMultiply,
     torchAlpha,
     isMoonless: isMoonlessNight,
     isNight: isNightWindow,
@@ -2064,6 +2065,85 @@ function confirmDeployModal(order) {
   syncHud();
 }
 
+function ensureStateRoadConnectivity() {
+  if (!state || !Array.isArray(state.nodes) || state.nodes.length < 2) return;
+  const existingKeys = new Set((state.edgeMeta || []).map((e) => e.key));
+  const linkNodes = (aCode, bCode) => {
+    if (!aCode || !bCode || aCode === bCode) return;
+    const na = state.nodeByCode[aCode];
+    const nb = state.nodeByCode[bCode];
+    if (!na || !nb) return;
+    if (!state.adjacency.has(aCode)) state.adjacency.set(aCode, new Set());
+    if (!state.adjacency.has(bCode)) state.adjacency.set(bCode, new Set());
+    state.adjacency.get(aCode).add(bCode);
+    state.adjacency.get(bCode).add(aCode);
+    const ek = edgeKeyOf(aCode, bCode);
+    if (!existingKeys.has(ek)) {
+      existingKeys.add(ek);
+      state.edges.push([aCode, bCode]);
+      state.edgeMeta.push({ a: aCode, b: bCode, key: ek });
+      if (!state.edgeWaypoints[ek]) {
+        state.edgeWaypoints[ek] = buildCurvedRoadWaypoints(na, nb, state.terrainFeatures?.mountains || [], ek.length * 17);
+      }
+    }
+  };
+  // 1. Bảo đảm mọi đường tự mở (customRoads) đều luôn tồn tại 2 chiều trong adjacency!
+  for (const cr of state.customRoads || []) {
+    linkNodes(cr.aCode, cr.bCode);
+  }
+  // 2. Dọn các liên kết mồ côi trỏ tới node đã bị xóa
+  for (const [code, set] of state.adjacency.entries()) {
+    if (!state.nodeByCode[code]) { state.adjacency.delete(code); continue; }
+    for (const nb of Array.from(set)) {
+      if (!state.nodeByCode[nb]) set.delete(nb);
+    }
+  }
+  // 3. Kiểm định toàn đồ thị liên thông 100%: nếu bất kỳ thành nào bị tách biệt (0 đường / đảo cô lập) -> tự nối liền vào thành gần nhất!
+  const getComps = () => {
+    const seen = new Set();
+    const comps = [];
+    for (const n of state.nodes) {
+      if (!n || seen.has(n.code)) continue;
+      const comp = [];
+      const q = [n.code];
+      seen.add(n.code);
+      while (q.length) {
+        const u = q.shift();
+        comp.push(u);
+        for (const v of state.adjacency.get(u) || []) {
+          if (!seen.has(v) && state.nodeByCode[v]) {
+            seen.add(v);
+            q.push(v);
+          }
+        }
+      }
+      comps.push(comp);
+    }
+    return comps;
+  };
+  let comps = getComps();
+  let guard = 0;
+  while (comps.length > 1 && ++guard < 30) {
+    comps.sort((a, b) => b.length - a.length);
+    const mainSet = new Set(comps[0]);
+    const isolated = comps[1];
+    let bestA = null; let bestB = null; let bestD = Infinity;
+    for (const u of isolated) {
+      const nu = state.nodeByCode[u];
+      if (!nu) continue;
+      for (const v of mainSet) {
+        const nv = state.nodeByCode[v];
+        if (!nv) continue;
+        const d = Math.hypot(nu.x - nv.x, nu.y - nv.y);
+        if (d < bestD) { bestD = d; bestA = u; bestB = v; }
+      }
+    }
+    if (!bestA || !bestB) break;
+    linkNodes(bestA, bestB);
+    comps = getComps();
+  }
+}
+
 function dispatchMarch(factionId, fromCode, toCode, ratio = 0.5, customOrder = null) {
   const fromNode = state.nodeByCode[fromCode];
   const toNode = state.nodeByCode[toCode];
@@ -2071,6 +2151,13 @@ function dispatchMarch(factionId, fromCode, toCode, ratio = 0.5, customOrder = n
   if (fromNode.ownerId !== factionId) return false;
 
   const isBandit = factionId === CONQUEST_CONSTANTS.BANDIT_FACTION_ID;
+  // Đồng bộ chắc chắn mọi đường tự mở vào adjacency trước khi tìm đường hành quân!
+  for (const cr of state.customRoads || []) {
+    if (state.nodeByCode[cr.aCode] && state.nodeByCode[cr.bCode]) {
+      state.adjacency.get(cr.aCode)?.add(cr.bCode);
+      state.adjacency.get(cr.bCode)?.add(cr.aCode);
+    }
+  }
   // TÌM ĐƯỜNG THỰC TẾ DỌC THEO QUAN ĐẠO (cho phép xuyên qua nhiều thành phe mình / đồng minh, CẤM bay thẳng cắt bản đồ!)
   const routeCodes = findAlliedRoadPath(fromCode, toCode, factionId, state.nodeByCode, state.adjacency, isAllyOwner);
   if (!routeCodes || routeCodes.length < 2) {
@@ -2733,6 +2820,7 @@ function dismantleTempCamp(campNode, evacuated = true) {
     if (state.cursors[fid]?.focusCode === code) state.cursors[fid].focusCode = state.nodes[0]?.code;
     if (state.cursors[fid]?.sourceCode === code) state.cursors[fid].sourceCode = null;
   }
+  ensureStateRoadConnectivity();
   spawnSmoke(campNode.x, campNode.y, 4);
 }
 
@@ -4318,6 +4406,7 @@ function applyOnlineSnapshot(snap) {
       }
     }
   }
+  ensureStateRoadConnectivity();
   for (const sf of snap.factions || []) {
     const f = state.factionById[sf.id];
     if (f) {
@@ -8146,39 +8235,15 @@ function render() {
     drawDynamicWeatherOverlay(ctx, W, H, state.weather, state.elapsed, isMobileDevice.value || avgFrameMs > 23);
   }
 
-  // 11c. Chu kỳ Ngày / Đêm SẮC NÉT bằng 'multiply' (chỉ giảm ánh sáng môi trường -> TỐI CHÂN THỰC, TUYỆT ĐỐI KHÔNG PHỦ MÀN MỜ ĐỤC!)
-  if (dayNightNow.tintAlpha > 0.005) {
+  // 11c. Chu kỳ Ngày / Đêm CHUYỂN SẮC LIỀN MẠCH 100% bằng 'multiply' (tối sắc nét, không mờ đục, không bao giờ nhảy bậc đột ngột!)
+  if (dayNightNow.needsMultiply) {
     ctx.save();
-    const a = Math.max(0, Math.min(1, dayNightNow.tintAlpha));
-    let mr = 255;
-    let mg = 255;
-    let mb = 255;
-    if (dayNightNow.phase === 'DUSK' || dayNightNow.phase === 'DAWN') {
-      // Hoàng hôn / Bình minh: ánh sáng ấm nhẹ, giữ nguyên 100% độ nét & tương phản
-      mr = Math.round(255 - a * 45);
-      mg = Math.round(255 - a * 105);
-      mb = Math.round(255 - a * 155);
-    } else if (dayNightNow.isMoonless) {
-      // Đêm không trăng: tối sâu sắc nét (không mờ xám!)
-      mr = Math.round(255 - a * 265);
-      mg = Math.round(255 - a * 255);
-      mb = Math.round(255 - a * 215);
-    } else {
-      // Đêm trăng: tối xanh đêm dịu mắt, giữ nguyên độ nét từng chi tiết thành trì & binh lính
-      mr = Math.round(255 - a * 225);
-      mg = Math.round(255 - a * 205);
-      mb = Math.round(255 - a * 145);
-    }
-    mr = Math.max(58, Math.min(255, mr));
-    mg = Math.max(66, Math.min(255, mg));
-    mb = Math.max(96, Math.min(255, mb));
-
     ctx.globalCompositeOperation = 'multiply';
     ctx.globalAlpha = 1;
-    ctx.fillStyle = `rgb(${mr}, ${mg}, ${mb})`;
+    ctx.fillStyle = `rgb(${dayNightNow.mr}, ${dayNightNow.mg}, ${dayNightNow.mb})`;
     ctx.fillRect(0, 0, W, H);
 
-    if (dayNightNow.torchAlpha > 0.08) {
+    if (dayNightNow.torchAlpha > 0.05) {
       ctx.globalCompositeOperation = 'screen';
       for (let i = 0; i < state.nodes.length; i += 1) {
         const nd = state.nodes[i];

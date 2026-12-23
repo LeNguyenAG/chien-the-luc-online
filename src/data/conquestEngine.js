@@ -2412,23 +2412,25 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
     });
   }
 
-  // 6. Đẩy riêng các điểm trung lập ra khoảng trống rộng rãi (>= 500px quanh thành thật, KHÔNG làm dịch thành thật!)
+  // 6. Đẩy tách mọi cặp thành/điểm bị chồng đè lên nhau (tránh 2 thành dính sát nhau làm bấm nhầm hoặc mở đường dính nhầm thành khác!)
   const minPoiDist = factionCount >= 5 ? 430 : 520;
-  for (let iter = 0; iter < 55; iter += 1) {
+  const minCityCityDist = 250;
+  for (let iter = 0; iter < 60; iter += 1) {
     for (let i = 0; i < nodes.length; i += 1) {
       for (let j = i + 1; j < nodes.length; j += 1) {
         const a = nodes[i];
         const b = nodes[j];
-        if (a.isDbCity && b.isDbCity) continue; // Thành thật đã giãn chuẩn ở Bước 3!
+        const bothCities = a.isDbCity && b.isDbCity;
+        const targetDist = bothCities ? minCityCityDist : minPoiDist;
         let dx = b.x - a.x;
         let dy = b.y - a.y;
         let d = Math.hypot(dx, dy);
         if (d < 1) { dx = 1; dy = 0.5; d = 1.1; }
-        if (d < minPoiDist) {
-          const push = (minPoiDist - d) * 0.48;
+        if (d < targetDist) {
+          const push = (targetDist - d) * (bothCities ? 0.42 : 0.48);
           const uxPush = dx / d;
           const uyPush = dy / d;
-          const wa = a.isDbCity ? 0 : (b.isDbCity ? 1 : 0.5);
+          const wa = bothCities ? 0.5 : (a.isDbCity ? 0 : (b.isDbCity ? 1 : 0.5));
           const wb = 1 - wa;
           if (wa > 0) {
             a.x = Math.max(padBoundX, Math.min(W - padBoundX, a.x - uxPush * push * wa));
@@ -2718,6 +2720,54 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
         usedInJunction.add(m.code);
       }
       createdJunctions += 1;
+    }
+
+    // 7d. KIỂM ĐỊNH LIÊN THÔNG 100% SAU KHI DỰNG NGÃ BA / NGÃ TƯ:
+    // Đảm bảo TUYỆT ĐỐI KHÔNG CÓ BẤT KỲ THÀNH NÀO bị cô lập (0 đường) hay tách thành đảo riêng biệt!
+    const getComponents = () => {
+      const visited = new Set();
+      const comps = [];
+      for (const n of nodes) {
+        if (visited.has(n.code)) continue;
+        const comp = [];
+        const q = [n.code];
+        visited.add(n.code);
+        while (q.length) {
+          const u = q.shift();
+          comp.push(u);
+          for (const v of adjacency.get(u) || []) {
+            if (!visited.has(v) && byCode[v]) {
+              visited.add(v);
+              q.push(v);
+            }
+          }
+        }
+        comps.push(comp);
+      }
+      return comps;
+    };
+    let comps = getComponents();
+    let repairGuard = 0;
+    while (comps.length > 1 && ++repairGuard < 40) {
+      comps.sort((a, b) => b.length - a.length);
+      const mainSet = new Set(comps[0]);
+      const isolatedComp = comps[1];
+      let bestA = null;
+      let bestB = null;
+      let bestD = Infinity;
+      for (const uCode of isolatedComp) {
+        const nu = byCode[uCode];
+        if (!nu) continue;
+        for (const vCode of mainSet) {
+          const nv = byCode[vCode];
+          if (!nv) continue;
+          const d = Math.hypot(nu.x - nv.x, nu.y - nv.y);
+          if (d < bestD) { bestD = d; bestA = uCode; bestB = vCode; }
+        }
+      }
+      if (!bestA || !bestB) break;
+      addEdge(bestA, bestB);
+      comps = getComponents();
     }
   }
 
