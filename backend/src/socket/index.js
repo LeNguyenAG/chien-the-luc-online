@@ -33,11 +33,14 @@ import {
   attachWorldSimulatorIO,
   clearLiveBattleForEmpires,
   clearLiveBattlesForUser,
+  getLiveBattleById,
+  getLiveBattleSnapshot,
   getLiveBattlesForWorld,
   handoverPlayerBattleToAi,
   isEmpireBusyInWorld,
   isUserInActiveWorldBattle,
   registerLiveWorldBattle,
+  saveLiveBattleSnapshot,
   touchWatchedWorld,
 } from '../services/worldSimulator.service.js';
 
@@ -803,6 +806,31 @@ export function setupSocket(io) {
     socket.on('world:battle:end', ({ worldId } = {}) => {
       // Nếu người chơi rời trận giữa chừng trước khi báo kết quả -> bàn giao cho Bot đánh tiếp thay vì hủy trận!
       handoverPlayerBattleToAi(worldId || null, socket.user.id);
+    });
+
+    socket.on('world:live_snapshot', ({ worldId, snapshot } = {}) => {
+      if (!worldId || !snapshot) return;
+      saveLiveBattleSnapshot(worldId, socket.user.id, snapshot);
+    });
+
+    socket.on('world:spectate:join', ({ worldId, battleId } = {}) => {
+      if (!battleId) return;
+      socket.join(`spectate:${battleId}`);
+      const snap = getLiveBattleSnapshot(battleId);
+      const b = getLiveBattleById(worldId, battleId);
+      if (snap) {
+        socket.emit('world:spectate:snapshot', {
+          worldId,
+          battleId,
+          snapshot: snap,
+          elapsedSec: b ? Math.max(0, Math.floor((Date.now() - b.startedAt) / 1000)) : 0,
+        });
+      }
+    });
+
+    socket.on('world:spectate:leave', ({ battleId } = {}) => {
+      if (!battleId) return;
+      socket.leave(`spectate:${battleId}`);
     });
 
     socket.on('world:invite', async ({ targetUserId, worldId } = {}) => {

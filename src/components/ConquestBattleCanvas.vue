@@ -285,6 +285,9 @@ const hideFloatingChrome = ref(false);
 const weatherBarHidden = ref(false);
 const autoSupplyEnabled = ref(true); // Tự động điều phối xe vận lương giữa các thành kề cận mỗi 4 giây
 const showDayClock = ref(true); // Đồng hồ Ngày / Đêm nhỏ gọn trên HUD (bấm để ẩn / hiện)
+const liveClockStr = ref('08:00'); // Cập nhật mượt từng phút game (~24Hz) thay vì nhảy cóc theo nhịp syncHud!
+let worldLiveSnapAccum = 0;
+let unsubWorldSpectate = null;
 
 const smoothLightingState = { mr: 255, mg: 255, mb: 255, torch: 0, lastPerfMs: 0 };
 
@@ -5999,6 +6002,15 @@ function updateSimulation(dt) {
     autoSupplyAccum = 0;
     runAutoSupplyTick();
   }
+  // Phát snapshot trực tiếp mỗi 2.2s cho khán giả đang "Vào Xem Trận" trong Chiến Khu 22 vùng!
+  if (props.config?.worldId && !isObserver.value && !matchEnded.value) {
+    worldLiveSnapAccum += dt;
+    if (worldLiveSnapAccum >= 2.2) {
+      worldLiveSnapAccum = 0;
+      const snap = buildOnlineSnapshotPayload(false);
+      if (snap) mp.sendWorldLiveSnapshot(props.config.worldId, snap);
+    }
+  }
   if (!matchEnded.value && !isObserver.value && props.sessionMeta) {
     localSaveAccum += dt;
     // Lưu cục bộ tối đa 1 lần mỗi 3s nếu có biến động lớn (hoặc định kỳ 8s), đảm bảo F5 vẫn khôi phục đủ mà không nghẽn Main Thread
@@ -7765,6 +7777,9 @@ function render() {
   }
   const EMPTY_ARR = [];
   const dayNightNow = computeBattleDayNight(state.elapsed || 0, state.weather?.code || 'QUANG_DANG');
+  if (liveClockStr.value !== dayNightNow.clockStr) {
+    liveClockStr.value = dayNightNow.clockStr;
+  }
   const isMoonlessDarkForViewer = Boolean(dayNightNow.isMoonless && viewerFid && !isObserver.value);
 
   // Kiểm tra 1 điểm (x, y) có đang được ánh đuốc của thành ta, quân ta đang hành quân, hoặc phục binh ta soi sáng trong Đêm Không Trăng hay không!
@@ -9732,6 +9747,31 @@ onMounted(() => {
       const labelTime = m > 0 ? `${m}p${sc > 0 ? `${sc}s` : ''}` : `${sc}s`;
       showCmdToast(`⏱️ Bạn rời trận ${labelTime} — Chiến trường đã tự diễn tiến (Bot Thủ Thành yếu giữ trận)!`);
     }
+  } else if (props.config?.spectateLiveBattle && state) {
+    // VÀO XEM TRẬN ĐANG DIỄN RA SONG SONG: tua ngay tới đúng thời điểm thực tế của trận đang đánh + nhận luồng snapshot trực tiếp nếu là trận của người chơi!
+    const sp = props.config.spectateLiveBattle;
+    const liveElapsed = Math.max(0, sp.startedAt ? Math.floor((Date.now() - sp.startedAt) / 1000) : Number(sp.elapsedSec || 0));
+    const simSec = Math.min(360, liveElapsed);
+    if (simSec >= 2) {
+      const stepDt = 0.25;
+      const steps = Math.floor(simSec / stepDt);
+      for (let s = 0; s < steps && !matchEnded.value; s += 1) {
+        updateSimulation(stepDt);
+      }
+      syncHud();
+      const m = Math.floor(simSec / 60);
+      const sc = simSec % 60;
+      showCmdToast(`👁️ Đang quan chiến trực tiếp tại phút ${String(m).padStart(2, '0')}:${String(sc).padStart(2, '0')}!`);
+    }
+    if (sp.worldId && sp.battleId) {
+      mp.joinWorldSpectate(sp.worldId, sp.battleId);
+      unsubWorldSpectate = mp.onWorldSpectateSnapshot((payload) => {
+        if (payload?.battleId === sp.battleId && payload?.snapshot && state) {
+          applyOnlineSnapshot(payload.snapshot);
+          syncHud();
+        }
+      });
+    }
   } else if (isOnline.value && props.onlineCtx?.isHost && !isSpectator.value) {
     // Chặn Host ghi đè snapshot rỗng trong 1.2s đầu để kịp nhận MP_RESUME_SNAPSHOT từ server nếu là vào lại trận!
     hostSyncHoldTimer = 1.2;
@@ -9838,6 +9878,13 @@ onBeforeUnmount(() => {
   stopWarBgm();
   if (unsubMpConnect) { unsubMpConnect(); unsubMpConnect = null; }
   if (unsubMp) { unsubMp(); unsubMp = null; }
+  if (unsubWorldSpectate) {
+    unsubWorldSpectate();
+    unsubWorldSpectate = null;
+    if (props.config?.spectateLiveBattle?.battleId) {
+      mp.leaveWorldSpectate(props.config.spectateLiveBattle.battleId);
+    }
+  }
   if (releaseFocus) { releaseFocus(); releaseFocus = null; }
   if (rafId) { window.cancelAnimationFrame(rafId); rafId = null; }
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
@@ -9902,7 +9949,7 @@ onBeforeUnmount(() => {
         >
           <span>{{ hud.dayNight?.icon || '☀️' }}</span>
           <template v-if="showDayClock">
-            <b>{{ hud.dayNight?.clockStr || '08:00' }}</b>
+            <b class="clock-digits">{{ liveClockStr }}</b>
             <small>{{ hud.dayNight?.isMoonless ? 'Không Trăng' : `N${hud.dayNight?.dayNum || 1}` }}</small>
           </template>
         </button>
@@ -10094,7 +10141,7 @@ onBeforeUnmount(() => {
               :title="showDayClock ? `${hud.dayNight.label} · ${hud.dayNight.solarTerm} (Ngày ${hud.dayNight.daylightHours}h / Đêm ${hud.dayNight.nightHours}h) · Bấm để thu gọn` : 'Bấm để hiện giờ Ngày/Đêm'"
               @click.stop="showDayClock = !showDayClock"
             >
-              · {{ hud.dayNight.icon }}<template v-if="showDayClock"> <b>{{ hud.dayNight.clockStr }}</b><small v-if="hud.dayNight.isMoonless"> (Không Trăng)</small></template>
+              · {{ hud.dayNight.icon }}<template v-if="showDayClock"> <b class="clock-digits">{{ liveClockStr }}</b><small v-if="hud.dayNight.isMoonless"> (Không Trăng)</small></template>
             </span>
             <span v-if="hud.weather" class="w-sep">·</span>
             <span v-if="hud.weather">{{ hud.weather.icon }} <b>{{ hud.weather.name }}</b></span>
@@ -10838,6 +10885,7 @@ onBeforeUnmount(() => {
 .day-clock-pill.moonless small{color:#e9d5ff;font-weight:800}
 .cal-clock-inline{cursor:pointer;color:#fde68a}
 .cal-clock-inline.moonless{color:#e9d5ff;font-weight:800}
+.clock-digits{font-variant-numeric:tabular-nums;display:inline-block;min-width:38px;text-align:center}
 .hud-cluster.subtle{border-color:rgba(216,174,98,.18);color:#c7b89e}
 .hud-cluster small{color:#ad9f88;font-size:.69rem}
 .hud-cluster .c-info{color:#d8ae62;opacity:.8}

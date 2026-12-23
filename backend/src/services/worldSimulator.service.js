@@ -18,6 +18,7 @@ let simTimer = null;
 
 const watchedWorlds = new Map(); // worldId -> { lastActivityMs }
 const liveBattlesByWorld = new Map(); // worldId -> Map<battleId, LiveBattle>
+const liveSnapshotsByBattle = new Map(); // battleId -> { snapshot, updatedAt }
 const botInvasionCooldown = new Map(); // userId -> nextAllowedMs
 
 function getWorldBattlesMap(worldId) {
@@ -175,6 +176,37 @@ export function registerLiveWorldBattle({
   return battle;
 }
 
+export function saveLiveBattleSnapshot(worldId, userId, snapshot) {
+  if (!worldId || !snapshot) return null;
+  const map = liveBattlesByWorld.get(worldId);
+  if (!map) return null;
+  for (const b of map.values()) {
+    if (userId && (b.attackerUserId === userId || b.defenderUserId === userId)) {
+      liveSnapshotsByBattle.set(b.id, { snapshot, updatedAt: Date.now() });
+      if (ioRef) {
+        ioRef.to(`spectate:${b.id}`).emit('world:spectate:snapshot', {
+          worldId,
+          battleId: b.id,
+          snapshot,
+          elapsedSec: Math.max(0, Math.floor((Date.now() - b.startedAt) / 1000)),
+        });
+      }
+      return b.id;
+    }
+  }
+  return null;
+}
+
+export function getLiveBattleSnapshot(battleId) {
+  if (!battleId) return null;
+  return liveSnapshotsByBattle.get(battleId)?.snapshot || null;
+}
+
+export function getLiveBattleById(worldId, battleId) {
+  if (!worldId || !battleId) return null;
+  return liveBattlesByWorld.get(worldId)?.get(battleId) || null;
+}
+
 export function clearLiveBattleForEmpires(worldId, empireCodes = [], userId = null) {
   if (!worldId) return;
   const map = liveBattlesByWorld.get(worldId);
@@ -188,6 +220,7 @@ export function clearLiveBattleForEmpires(worldId, empireCodes = [], userId = nu
     ) {
       if (b.kind !== 'AI_VS_AI' || empSet.size >= 2) {
         map.delete(id);
+        liveSnapshotsByBattle.delete(id);
         removed = true;
       }
     }

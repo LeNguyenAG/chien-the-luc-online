@@ -960,6 +960,7 @@ const battleConfig = computed(() => {
     };
   });
   const battlefieldRegionId = matchedRoom?.regionId || effectiveRoom?.regionId || selectedCodes.value[0] || 'TU_LE';
+  const liveSpectate = spectatingLiveBattle.value;
   return {
     controlMode: effectiveRoom ? 'PVE_1P' : controlMode.value,
     observerMode: !effectiveRoom && controlMode.value === 'AI_VS_AI',
@@ -967,6 +968,15 @@ const battleConfig = computed(() => {
     battlefieldRegionId,
     regions: bootstrap.value.regions,
     factions,
+    worldId: activeWorldBattleMeta.value?.worldId || activeWorld.value?.id || null,
+    spectateLiveBattle: liveSpectate ? {
+      worldId: liveSpectate.worldId,
+      battleId: liveSpectate.id,
+      kind: liveSpectate.kind,
+      startedAt: liveSpectate.startedAt,
+      elapsedSec: Math.max(0, Math.floor((Date.now() - (liveSpectate.startedAt || Date.now())) / 1000)),
+      attackerMomentum: liveSpectate.attackerMomentum ?? 50,
+    } : null,
   };
 });
 

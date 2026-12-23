@@ -14,6 +14,7 @@ const friendListeners = new Set();
 const connectListeners = new Set();
 const worldChallengeListeners = new Set();
 const worldInviteAcceptedListeners = new Set();
+const worldSpectateListeners = new Set();
 
 function getSocketUrl() {
   const explicit = String(import.meta.env.VITE_SOCKET_URL || '').trim().replace(/\/+$/, '');
@@ -180,6 +181,13 @@ const state = reactive({
     socket.on('world:live_battles', ({ worldId, liveBattles } = {}) => {
       if (!worldId || state.activeWorld?.id !== worldId) return;
       state.worldLiveBattles = Array.isArray(liveBattles) ? liveBattles : [];
+    });
+
+    socket.on('world:spectate:snapshot', (payload) => {
+      if (!payload?.battleId || !payload?.snapshot) return;
+      for (const fn of worldSpectateListeners) {
+        try { fn(payload); } catch { /* ignore */ }
+      }
     });
 
     socket.on('world:unified', ({ worldId, champion } = {}) => {
@@ -636,6 +644,26 @@ const state = reactive({
   notifyWorldBattleEnd(worldId = state.activeWorld?.id, empireCodes = []) {
     if (!socket?.connected) return;
     socket.emit('world:battle:end', { worldId, empireCodes });
+  },
+
+  sendWorldLiveSnapshot(worldId, snapshot) {
+    if (!socket?.connected || !worldId || !snapshot) return;
+    socket.emit('world:live_snapshot', { worldId, snapshot });
+  },
+
+  joinWorldSpectate(worldId, battleId) {
+    if (!socket?.connected || !battleId) return;
+    socket.emit('world:spectate:join', { worldId, battleId });
+  },
+
+  leaveWorldSpectate(battleId) {
+    if (!socket?.connected || !battleId) return;
+    socket.emit('world:spectate:leave', { battleId });
+  },
+
+  onWorldSpectateSnapshot(fn) {
+    worldSpectateListeners.add(fn);
+    return () => worldSpectateListeners.delete(fn);
   },
 
   onWorldChallenge(fn) {
