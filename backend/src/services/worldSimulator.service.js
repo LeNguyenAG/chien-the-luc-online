@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import pool from '../config/db.js';
 import {
   REGION_BY_CODE,
   getEmpireFrontierTargets,
@@ -6,7 +7,7 @@ import {
 } from '../../../src/offline/season.rules.js';
 import { getWorldDetail, recordWorldBattle } from './seasonWorld.service.js';
 
-const WATCH_TTL_MS = 18 * 60 * 1000; // Tự tạm dừng mô phỏng nếu 18 phút không có ai xem Map
+const WATCH_TTL_MS = 6 * 60 * 60 * 1000; // Thế giới vẫn tự vận hành liên tục tới 6 tiếng kể cả khi người chơi tạm out!
 const SIM_TICK_MS = 10000; // Nhịp cập nhật thế giới sống mỗi 10 giây
 const PLAYER_BATTLE_MAX_MS = 35 * 60 * 1000; // An toàn giải phóng khóa nếu client tắt đột ngột
 const BOT_INVASION_COOLDOWN_MS = 85 * 1000; // Tối thiểu 85s giữa 2 lần láng giềng gửi chiến thư
@@ -30,6 +31,14 @@ export function attachWorldSimulatorIO(io, { onBotInvasion } = {}) {
   ioRef = io;
   if (typeof onBotInvasion === 'function') botInvasionHandler = onBotInvasion;
   if (!simTimer) {
+    // Nạp toàn bộ các Chiến Khu ACTIVE từ DB khi server khởi động để thế giới chạy liên tục kể cả lúc chưa có ai mở trang!
+    pool.query("SELECT id FROM season_worlds WHERE status = 'ACTIVE' AND mode != 'SOLO_BOT' LIMIT 24")
+      .then(([rows]) => {
+        for (const r of rows || []) {
+          if (r?.id) watchedWorlds.set(r.id, { lastActivityMs: Date.now() });
+        }
+      })
+      .catch(() => {});
     simTimer = setInterval(() => {
       tickLivingWorlds().catch((err) => {
         console.error('[WORLD SIM TICK]', err?.message || err);
@@ -189,14 +198,20 @@ export function clearLiveBattleForEmpires(worldId, empireCodes = [], userId = nu
 export function clearLiveBattlesForUser(userId) {
   if (!userId) return;
   for (const [worldId, map] of liveBattlesByWorld.entries()) {
-    let removed = false;
-    for (const [id, b] of map.entries()) {
+    let changed = false;
+    for (const [, b] of map.entries()) {
       if (b.attackerUserId === userId || b.defenderUserId === userId) {
-        map.delete(id);
-        removed = true;
+        // Khi người chơi out giữa chừng: KHÔNG hủy trận như chưa từng xảy ra — chuyển sang Bot đánh tiếp cho đến hết trận!
+        b.kind = 'AI_VS_AI';
+        b.attackerUserId = null;
+        b.defenderUserId = null;
+        b.isOfflineHumanDefense = true;
+        b.durationMs = Math.max(45000, Math.min(95000, (Date.now() - b.startedAt) + 55000));
+        b.statusText = '🤖 Chủ tướng rời trận — Bot đang đánh tiếp!';
+        changed = true;
       }
     }
-    if (removed) broadcastLiveBattles(worldId);
+    if (changed) broadcastLiveBattles(worldId);
   }
 }
 

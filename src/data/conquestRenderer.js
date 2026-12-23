@@ -2868,10 +2868,9 @@ export function drawWorldSpaceCrispGround(ctx, biomeCode, W = 5400, H = 3040, te
   const scale = worldTileSize / tile.width;
 
   ctx.save();
-  // Nếu là bản đồ có biển, vẫn giữ sắc xanh nước biển rõ ràng bằng alpha hài hòa hơn
-  const hasSea = Boolean(terrainFeatures?.sea);
+  // Phủ kín 100% (opaque) vì staticSceneCanvas dùng alpha:false (nền khởi tạo đen) — tránh bị loang nền đen tối thui!
   ctx.scale(scale, scale);
-  ctx.globalAlpha = hasSea ? 0.46 : 0.64;
+  ctx.globalAlpha = 1;
   ctx.fillStyle = pat;
   ctx.fillRect(0, 0, W / scale, H / scale);
   ctx.restore();

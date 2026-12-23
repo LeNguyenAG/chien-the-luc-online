@@ -284,6 +284,93 @@ const showFactionsDrawer = ref(false);
 const hideFloatingChrome = ref(false);
 const weatherBarHidden = ref(false);
 const autoSupplyEnabled = ref(true); // Tự động điều phối xe vận lương giữa các thành kề cận mỗi 4 giây
+const showDayClock = ref(true); // Đồng hồ Ngày / Đêm nhỏ gọn trên HUD (bấm để ẩn / hiện)
+
+/**
+ * Chu kỳ Ngày / Đêm dịu mắt (4 phút thật = 1 ngày đêm 24h trong game, bắt đầu 08:00 Sáng):
+ * - 06:30–17:00: Ban Ngày (sáng rõ 100%)
+ * - 17:00–19:30: Hoàng Hôn (ánh cam ấm rất nhẹ)
+ * - 19:30–04:30: Đêm Trăng (tối xanh lam nhẹ alpha ~0.24) hoặc Đêm Không Trăng (~30% đêm / đêm Mưa-Sương: tối sâu ~0.46 & ẨN quân địch ngoài tầm sáng!)
+ * - 04:30–06:30: Bình Minh (sáng dần êm dịu)
+ */
+function computeBattleDayNight(elapsedSec = 0, weatherCode = 'QUANG_DANG') {
+  const totalHours = 8 + Math.max(0, Number(elapsedSec || 0)) / 10; // 10s = 1 giờ game -> 240s = 1 ngày đêm
+  const dayNum = 1 + Math.floor(totalHours / 24);
+  const hourFloat = totalHours % 24;
+  const hh = Math.floor(hourFloat);
+  const mm = Math.floor((hourFloat - hh) * 60);
+  const clockStr = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+
+  // Xác định đêm hiện tại có phải Đêm Không Trăng hay không (ổn định suốt cả đêm đó, không chớp tắt!)
+  const nightIndex = Math.floor((totalHours + 4.5) / 24);
+  const stormyWeather = weatherCode === 'MUA_BAO' || weatherCode === 'SUONG_MU';
+  const moonlessRoll = ((nightIndex * 2654435761) >>> 0) % 10;
+  const isNightWindow = hourFloat >= 19.5 || hourFloat < 4.5;
+  const isMoonlessNight = isNightWindow && (stormyWeather || moonlessRoll < 3);
+
+  let phase = 'DAY';
+  let icon = '☀️';
+  let label = 'Ban Ngày';
+  let tintColor = 'rgba(0,0,0,0)';
+  let tintAlpha = 0;
+  let torchAlpha = 0;
+
+  if (hourFloat >= 6.5 && hourFloat < 17.0) {
+    phase = 'DAY';
+    icon = '☀️';
+    label = 'Ban Ngày';
+    tintAlpha = 0;
+  } else if (hourFloat >= 17.0 && hourFloat < 19.5) {
+    const p = (hourFloat - 17.0) / 2.5;
+    phase = 'DUSK';
+    icon = '🌇';
+    label = 'Hoàng Hôn';
+    if (p < 0.55) {
+      tintColor = 'rgb(205, 102, 40)';
+      tintAlpha = Math.sin((p / 0.55) * Math.PI * 0.5) * 0.13;
+    } else {
+      const nP = (p - 0.55) / 0.45;
+      tintColor = 'rgb(14, 24, 52)';
+      tintAlpha = 0.08 + nP * (isMoonlessNight ? 0.34 : 0.16);
+    }
+    torchAlpha = p * 0.65;
+  } else if (isNightWindow) {
+    phase = isMoonlessNight ? 'MOONLESS' : 'NIGHT';
+    icon = isMoonlessNight ? '🌑' : '🌙';
+    label = isMoonlessNight ? 'Đêm Không Trăng' : 'Đêm Trăng';
+    tintColor = isMoonlessNight ? 'rgb(5, 8, 18)' : 'rgb(12, 22, 48)';
+    tintAlpha = isMoonlessNight ? 0.46 : 0.24;
+    torchAlpha = isMoonlessNight ? 0.95 : 0.62;
+  } else {
+    // 04:30 - 06:30: Bình Minh sáng dần êm dịu
+    const p = (hourFloat - 4.5) / 2.0;
+    phase = 'DAWN';
+    icon = '🌅';
+    label = 'Bình Minh';
+    if (p < 0.5) {
+      tintColor = 'rgb(18, 28, 56)';
+      tintAlpha = (1 - p / 0.5) * 0.22;
+    } else {
+      tintColor = 'rgb(235, 165, 92)';
+      tintAlpha = (1 - (p - 0.5) / 0.5) * 0.09;
+    }
+    torchAlpha = (1 - p) * 0.5;
+  }
+
+  return {
+    dayNum,
+    hourFloat,
+    clockStr,
+    phase,
+    icon,
+    label,
+    tintColor,
+    tintAlpha,
+    torchAlpha,
+    isMoonless: isMoonlessNight,
+    isNight: isNightWindow,
+  };
+}
 const autoRearGuardEnabled = ref(true); // Tự động khóa tuyển quân ở thành Hậu phương sâu (cách tiền tuyến >= 3 thành)
 const inspectedCityCode = ref(null);
 const inspectedCannonId = ref(null); // Chạm vào ụ Pháo Mai Phục dọc đường để soi tốc độ bắn (phát/s), tầm & sát thương!
@@ -377,6 +464,7 @@ const hud = ref({
   biome: null,
   weather: null,
   weatherRemaining: 0,
+  dayNight: computeBattleDayNight(0, 'QUANG_DANG'),
   isMaritimeMap: false,
   factions: [],
   feed: [],
@@ -3928,6 +4016,7 @@ function buildOnlineSnapshotPayload(includeFullNodeMeta = false) {
   if (!state) return null;
   const fx = (state.netFxQueue || []).splice(0, 20);
   return {
+    savedAt: Date.now(),
     elapsed: Number(state.elapsed.toFixed(2)),
     nodes: state.nodes.map((n) => {
       const base = {
@@ -5830,6 +5919,7 @@ function syncHud() {
     biome: state.biome ? { icon: state.biome.icon, name: state.biome.name, summary: state.biome.summary } : null,
     weather: state.weather ? { code: state.weather.code, icon: state.weather.icon, name: state.weather.name, summary: state.weather.summary, color: state.weather.color } : null,
     weatherRemaining: Math.ceil(state.weatherTimer || 0),
+    dayNight: computeBattleDayNight(state.elapsed || 0, state.weather?.code || 'QUANG_DANG'),
     factions: state.factions.map((f) => {
       const owned = state.nodes.filter((n) => n.ownerId === f.id);
       const isViewerAlly = !viewerFid || f.id === viewerFid || isAllyOwner(f.id, viewerFid);
@@ -7857,10 +7947,32 @@ function render() {
   }
 
   // 9. Đoàn quân hành quân (Lính có chân tay chạy thật + Tướng cưỡi ngựa / 6 animation riêng!)
-  // FOG OF INTEL: đạo quân địch chỉ lộ quân số khi áp sát phe mình / lọt tầm bắn (làm mới ~3–4.5Hz, không O(N²) mỗi frame)
+  // FOG OF INTEL + ĐÊM KHÔNG TRĂNG: trong đêm không trăng siêu tối, quân địch ngoài tầm sáng (260px quanh thành/quân ta) bị ẩn hoàn toàn!
+  const dayNightNow = computeBattleDayNight(state.elapsed || 0, state.weather?.code || 'QUANG_DANG');
   const convoyTotal = state.convoys.length;
   for (let i = 0; i < convoyTotal; i += 1) {
     const c = state.convoys[i];
+    if (dayNightNow.isMoonless && viewerFid && !isObserver.value && !c.isBandit && !isAllyOwner(c.ownerId, viewerFid)) {
+      let spottedInDark = false;
+      const visionSq = 265 * 265;
+      for (let ni = 0; ni < state.nodes.length; ni += 1) {
+        const nd = state.nodes[ni];
+        if (!nd || !isAllyOwner(nd.ownerId, viewerFid)) continue;
+        const dx = nd.x - c.x;
+        const dy = nd.y - c.y;
+        if (dx * dx + dy * dy <= visionSq) { spottedInDark = true; break; }
+      }
+      if (!spottedInDark) {
+        for (let ci = 0; ci < convoyTotal; ci += 1) {
+          const ac = state.convoys[ci];
+          if (!ac || ac === c || !isAllyOwner(ac.ownerId, viewerFid)) continue;
+          const dx = ac.x - c.x;
+          const dy = ac.y - c.y;
+          if (dx * dx + dy * dy <= visionSq) { spottedInDark = true; break; }
+        }
+      }
+      if (!spottedInDark) continue;
+    }
     const boosted = !c.isBandit && (state.factionById[c.ownerId]?.speedBoostTimer || 0) > 0;
     if (needVisRefresh || c._intelShow === undefined) {
       if (isConvoyCountRevealed(c, viewerFid)) {
@@ -8029,6 +8141,34 @@ function render() {
   }
   if (!isMobileDevice.value || avgFrameMs <= 26) {
     drawDynamicWeatherOverlay(ctx, W, H, state.weather, state.elapsed, isMobileDevice.value || avgFrameMs > 23);
+  }
+
+  // 11c. Chu kỳ Ngày / Đêm dịu mắt + ánh đuốc ấm quanh thành trì vào ban đêm (siêu nhẹ < 0.1ms/frame!)
+  if (dayNightNow.tintAlpha > 0.005) {
+    ctx.save();
+    ctx.fillStyle = dayNightNow.tintColor;
+    ctx.globalAlpha = dayNightNow.tintAlpha;
+    ctx.fillRect(0, 0, W, H);
+    if (dayNightNow.torchAlpha > 0.08) {
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < state.nodes.length; i += 1) {
+        const nd = state.nodes[i];
+        if (!nd) continue;
+        // Đêm không trăng: ánh đuốc thành địch yếu mờ, chỉ thành ta & đồng minh tỏa sáng rõ tầm nhìn!
+        const isFriendlyNode = !viewerFid || isObserver.value || isAllyOwner(nd.ownerId, viewerFid);
+        if (dayNightNow.isMoonless && !isFriendlyNode) continue;
+        const rGlow = isFriendlyNode ? 240 : 140;
+        const g = ctx.createRadialGradient(nd.x, nd.y, 12, nd.x, nd.y, rGlow);
+        g.addColorStop(0, `rgba(255, 196, 102, ${(dayNightNow.torchAlpha * (isFriendlyNode ? 0.24 : 0.12)).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(255, 180, 80, 0)');
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(nd.x, nd.y, rGlow, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
   // 12. Thông báo nổi trên bản đồ (chữ lớn rõ ràng trên 5400×3040!)
@@ -9390,6 +9530,38 @@ onMounted(() => {
       : (isOnline.value ? mp.getCachedSnapshot(props.onlineCtx.roomId) : null);
   if (initialSnap?.kind === 'CONQUEST' && initialSnap.data) {
     applyOnlineSnapshot(initialSnap.data);
+    // TUA DIỄN BIẾN THỜI GIAN THỰC KHI RỜI TRẬN QUAY LẠI:
+    // Nếu người chơi rời trận Local/Chiến Khu một khoảng thời gian (VD: 5 phút) rồi quay lại,
+    // trận đấu KHÔNG bị đứng yên chờ — Bot Thủ Thành yếu tạm đánh hộ và tua mượt phần thời gian đã trôi qua!
+    const savedAtMs = Number(initialSnap.data?.savedAt || props.sessionMeta?.savedAt || 0);
+    const offlineSec = savedAtMs > 0 ? Math.floor((Date.now() - savedAtMs) / 1000) : 0;
+    if (!isOnline.value && !isObserver.value && offlineSec >= 8 && state && !matchEnded.value) {
+      const simSec = Math.min(360, offlineSec);
+      const savedAiFlags = [];
+      for (const f of state.factions || []) {
+        savedAiFlags.push({ f, isAi: f.isAi, botConfig: f.botConfig, mods: f.campaignMods });
+        if (!f.isAi && !f.eliminated) {
+          f.isAi = true;
+          f.botConfig = { decisionIntervalMs: 3900, itemChance: 0.14, buildChance: 0.03 };
+          f.campaignMods = { ...(f.campaignMods || {}), attackBonus: -0.08, defenseBonus: -0.08, regenPct: -0.14 };
+        }
+      }
+      const stepDt = 0.25;
+      const steps = Math.floor(simSec / stepDt);
+      for (let s = 0; s < steps && !matchEnded.value; s += 1) {
+        updateSimulation(stepDt);
+      }
+      for (const rec of savedAiFlags) {
+        rec.f.isAi = rec.isAi;
+        rec.f.botConfig = rec.botConfig;
+        rec.f.campaignMods = rec.mods;
+      }
+      syncHud();
+      const m = Math.floor(simSec / 60);
+      const sc = simSec % 60;
+      const labelTime = m > 0 ? `${m}p${sc > 0 ? `${sc}s` : ''}` : `${sc}s`;
+      showCmdToast(`⏱️ Bạn rời trận ${labelTime} — Chiến trường đã tự diễn tiến với Bot Thủ Thành hỗ trợ!`);
+    }
   } else if (isOnline.value && props.onlineCtx?.isHost && !isSpectator.value) {
     // Chặn Host ghi đè snapshot rỗng trong 1.2s đầu để kịp nhận MP_RESUME_SNAPSHOT từ server nếu là vào lại trận!
     hostSyncHoldTimer = 1.2;
@@ -9549,6 +9721,22 @@ onBeforeUnmount(() => {
     <!-- DẢI HUD MẢNH GỌN TRÊN CÙNG (3 CỤM CHÍNH + POPOVER CHI TIẾT) -->
     <header v-if="!isFullMap && !hudCollapsed" class="floating-hud slim-hud">
       <div class="slim-clusters">
+        <!-- ĐỒNG HỒ NGÀY / ĐÊM NHỎ GỌN (BẤM ĐỂ ẨN / HIỆN) -->
+        <button
+          type="button"
+          class="hud-cluster day-clock-pill"
+          :class="{ moonless: hud.dayNight?.isMoonless, collapsed: !showDayClock }"
+          tabindex="-1"
+          :title="showDayClock ? `${hud.dayNight?.label || 'Ban Ngày'} · Bấm để thu gọn đồng hồ` : 'Bấm để hiện đồng hồ Ngày/Đêm'"
+          @click="showDayClock = !showDayClock"
+        >
+          <span>{{ hud.dayNight?.icon || '☀️' }}</span>
+          <template v-if="showDayClock">
+            <b>{{ hud.dayNight?.clockStr || '08:00' }}</b>
+            <small>{{ hud.dayNight?.isMoonless ? 'Không Trăng' : `N${hud.dayNight?.dayNum || 1}` }}</small>
+          </template>
+        </button>
+
         <!-- CỤM 1: THỜI TIẾT -->
         <div class="hud-cluster-wrap">
           <button
@@ -10465,6 +10653,10 @@ onBeforeUnmount(() => {
 .hud-cluster-wrap{position:relative}
 .hud-cluster{display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 10px;border-radius:8px;border:1px solid rgba(216,174,98,.32);background:rgba(20,16,11,.9);color:#f4ead6;font-size:.76rem;cursor:pointer;white-space:nowrap;transition:border-color .15s ease,background .15s ease}
 .hud-cluster:hover,.hud-cluster.active{border-color:#f0cf7b;background:rgba(46,35,20,.95)}
+.day-clock-pill{gap:4px}
+.day-clock-pill.collapsed{padding:0 8px}
+.day-clock-pill.moonless{border-color:#a855f7;background:rgba(88,28,135,.52);color:#f3e8ff}
+.day-clock-pill.moonless small{color:#e9d5ff;font-weight:800}
 .hud-cluster.subtle{border-color:rgba(216,174,98,.18);color:#c7b89e}
 .hud-cluster small{color:#ad9f88;font-size:.69rem}
 .hud-cluster .c-info{color:#d8ae62;opacity:.8}
