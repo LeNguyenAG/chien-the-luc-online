@@ -179,6 +179,11 @@ function serializeTrophyRow(r) {
 function buildSeatOverlayOnSeason(season, seats = []) {
   const seatByRegion = {};
   const worldFlags = { ...(season?.worldFlags || {}) };
+  // Ghi nhận các mẫu cờ người chơi đã tự chọn để các AI còn lại tuyệt đối không trùng cờ!
+  const usedPresetIds = new Set();
+  for (const fl of Object.values(worldFlags)) {
+    if (fl?.presetId) usedPresetIds.add(fl.presetId);
+  }
   for (const s of seats) {
     seatByRegion[s.regionCode] = {
       userId: s.userId,
@@ -190,13 +195,13 @@ function buildSeatOverlayOnSeason(season, seats = []) {
       shieldRemainingSec: s.shieldRemainingSec,
     };
     if (!worldFlags[s.regionCode]) {
-      worldFlags[s.regionCode] = getDeterministicFlagForEmpire(s.regionCode, s.userId || s.displayName || s.regionCode);
+      worldFlags[s.regionCode] = getDeterministicFlagForEmpire(s.regionCode, s.userId || s.displayName || s.regionCode, usedPresetIds);
     }
   }
-  // Đảm bảo 100% 22 vùng (kể cả vùng Bot chưa có ghế) đều có cờ hiệu riêng!
+  // Đảm bảo 100% 22 vùng (kể cả vùng Bot chưa có ghế) đều có cờ hiệu riêng, 0 trùng lặp!
   for (const code of ALL_REGION_CODES) {
     if (!worldFlags[code]) {
-      worldFlags[code] = getDeterministicFlagForEmpire(code, `nat-${code}`);
+      worldFlags[code] = getDeterministicFlagForEmpire(code, `nat-${code}`, usedPresetIds);
     }
   }
   return {
