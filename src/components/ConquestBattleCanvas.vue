@@ -8146,25 +8146,50 @@ function render() {
     drawDynamicWeatherOverlay(ctx, W, H, state.weather, state.elapsed, isMobileDevice.value || avgFrameMs > 23);
   }
 
-  // 11c. Chu kỳ Ngày / Đêm dịu mắt + ánh đuốc ấm quanh thành trì vào ban đêm (siêu nhẹ < 0.1ms/frame!)
+  // 11c. Chu kỳ Ngày / Đêm SẮC NÉT bằng 'multiply' (chỉ giảm ánh sáng môi trường -> TỐI CHÂN THỰC, TUYỆT ĐỐI KHÔNG PHỦ MÀN MỜ ĐỤC!)
   if (dayNightNow.tintAlpha > 0.005) {
     ctx.save();
-    ctx.fillStyle = dayNightNow.tintColor;
-    ctx.globalAlpha = dayNightNow.tintAlpha;
+    const a = Math.max(0, Math.min(1, dayNightNow.tintAlpha));
+    let mr = 255;
+    let mg = 255;
+    let mb = 255;
+    if (dayNightNow.phase === 'DUSK' || dayNightNow.phase === 'DAWN') {
+      // Hoàng hôn / Bình minh: ánh sáng ấm nhẹ, giữ nguyên 100% độ nét & tương phản
+      mr = Math.round(255 - a * 45);
+      mg = Math.round(255 - a * 105);
+      mb = Math.round(255 - a * 155);
+    } else if (dayNightNow.isMoonless) {
+      // Đêm không trăng: tối sâu sắc nét (không mờ xám!)
+      mr = Math.round(255 - a * 265);
+      mg = Math.round(255 - a * 255);
+      mb = Math.round(255 - a * 215);
+    } else {
+      // Đêm trăng: tối xanh đêm dịu mắt, giữ nguyên độ nét từng chi tiết thành trì & binh lính
+      mr = Math.round(255 - a * 225);
+      mg = Math.round(255 - a * 205);
+      mb = Math.round(255 - a * 145);
+    }
+    mr = Math.max(58, Math.min(255, mr));
+    mg = Math.max(66, Math.min(255, mg));
+    mb = Math.max(96, Math.min(255, mb));
+
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = `rgb(${mr}, ${mg}, ${mb})`;
     ctx.fillRect(0, 0, W, H);
+
     if (dayNightNow.torchAlpha > 0.08) {
-      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalCompositeOperation = 'screen';
       for (let i = 0; i < state.nodes.length; i += 1) {
         const nd = state.nodes[i];
         if (!nd) continue;
-        // Đêm không trăng: ánh đuốc thành địch yếu mờ, chỉ thành ta & đồng minh tỏa sáng rõ tầm nhìn!
+        // Đêm không trăng: chỉ thành ta & đồng minh tỏa ánh đuốc rõ tầm nhìn!
         const isFriendlyNode = !viewerFid || isObserver.value || isAllyOwner(nd.ownerId, viewerFid);
         if (dayNightNow.isMoonless && !isFriendlyNode) continue;
-        const rGlow = isFriendlyNode ? 240 : 140;
-        const g = ctx.createRadialGradient(nd.x, nd.y, 12, nd.x, nd.y, rGlow);
-        g.addColorStop(0, `rgba(255, 196, 102, ${(dayNightNow.torchAlpha * (isFriendlyNode ? 0.24 : 0.12)).toFixed(3)})`);
+        const rGlow = isFriendlyNode ? 220 : 120;
+        const g = ctx.createRadialGradient(nd.x, nd.y, 10, nd.x, nd.y, rGlow);
+        g.addColorStop(0, `rgba(255, 198, 108, ${(dayNightNow.torchAlpha * (isFriendlyNode ? 0.22 : 0.10)).toFixed(3)})`);
         g.addColorStop(1, 'rgba(255, 180, 80, 0)');
-        ctx.globalAlpha = 1;
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.arc(nd.x, nd.y, rGlow, 0, Math.PI * 2);
