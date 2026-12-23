@@ -394,6 +394,11 @@ export async function initDatabase() {
       await conn.query('DELETE FROM season_worlds').catch(() => {});
       await conn.query("INSERT IGNORE INTO app_migrations (id) VALUES ('worlds_v3_clean_halfsplit_reset')").catch(() => {});
     }
+    const [migV4Rows] = await conn.query("SELECT 1 FROM app_migrations WHERE id = 'worlds_v4_fix_map_adjacency_reset' LIMIT 1");
+    if (!migV4Rows.length) {
+      await conn.query('DELETE FROM season_worlds').catch(() => {});
+      await conn.query("INSERT IGNORE INTO app_migrations (id) VALUES ('worlds_v4_fix_map_adjacency_reset')").catch(() => {});
+    }
   } finally {
     conn.release();
   }

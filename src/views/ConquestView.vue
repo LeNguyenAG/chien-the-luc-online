@@ -811,6 +811,14 @@ const battleConfig = computed(() => {
     : (effectiveRoom?.players || []);
 
   const diffMeta = activeBotDiffMeta.value;
+  // Khi đối thủ trong Tranh Bá / Bạn Bè không Online hoặc bỏ qua Chiến Thư 25s -> Bot Thủ Thành hộ (yếu hơn ~mức Dễ để khuyến khích online tự thủ!)
+  const isOfflineGarrisonDefense = Boolean(
+    !effectiveRoom
+    && activeWorld.value?.id
+    && activeWorld.value.mode !== 'SOLO_BOT'
+    && activeWorldBattleMeta.value?.isAiDefense,
+  );
+  const effectiveAiMeta = isOfflineGarrisonDefense ? BOT_DIFFICULTY_LEVELS[0] : diffMeta;
   const worldSeatsMap = mp.season?.worldSeats || {};
   const isDisguisedWorld = activeWorld.value?.mode === 'PUBLIC_MATCH';
 
@@ -826,10 +834,10 @@ const battleConfig = computed(() => {
       : isDisguisedWorld && seatLord?.displayName && isSlotAi
         ? `${seatLord.displayName} (${p.short})`
         : controlMode.value === 'PVP_2P' && !effectiveRoom
-          ? (idx === 0 ? `${labelBase} (P1)` : idx === 1 ? `${labelBase} (P2)` : `${labelBase} (${diffMeta.label})`)
+          ? (idx === 0 ? `${labelBase} (P1)` : idx === 1 ? `${labelBase} (P2)` : `${labelBase} (${effectiveAiMeta.label})`)
           : controlMode.value === 'PVE_1P' && !effectiveRoom
-            ? (idx === 0 ? `${auth.user?.displayName || labelBase} (${p.short})` : `${labelBase} (${diffMeta.label})`)
-            : `${labelBase} (${diffMeta.label})`;
+            ? (idx === 0 ? `${auth.user?.displayName || labelBase} (${p.short})` : `${labelBase} (${isOfflineGarrisonDefense ? 'AI Thủ Thành' : effectiveAiMeta.label})`)
+            : `${labelBase} (${effectiveAiMeta.label})`;
     return {
       id: p.id,
       teamId: slotTeams.value[idx] || rp?.teamId || 'FFA',
@@ -844,9 +852,9 @@ const battleConfig = computed(() => {
       militaryScore: Number(p.record?.militaryScore || 0),
       carryoverReserve: Number(p.record?.carryoverReserve || 0),
       ...(isSlotAi ? {
-        botConfig: { ...diffMeta.botConfig },
-        campaignMods: { ...diffMeta.mods },
-        aiExp: Math.max(Number(p.record?.aiExp || 0), diffMeta.aiExp),
+        botConfig: { ...effectiveAiMeta.botConfig },
+        campaignMods: { ...effectiveAiMeta.mods },
+        aiExp: isOfflineGarrisonDefense ? 0 : Math.max(Number(p.record?.aiExp || 0), effectiveAiMeta.aiExp),
       } : {
         aiExp: Number(p.record?.aiExp || 0),
       }),
