@@ -285,7 +285,9 @@ const hideFloatingChrome = ref(false);
 const weatherBarHidden = ref(false);
 const autoSupplyEnabled = ref(true); // Tự động điều phối xe vận lương giữa các thành kề cận mỗi 4 giây
 const showDayClock = ref(true); // Đồng hồ Ngày / Đêm nhỏ gọn trên HUD (bấm để ẩn / hiện)
-const liveClockStr = ref('08:00'); // Cập nhật mượt từng phút game (~24Hz) thay vì nhảy cóc theo nhịp syncHud!
+const clockDesktopEl = ref(null);
+const clockMobileEl = ref(null);
+let lastRenderedClockStr = '08:00'; // Cập nhật thẳng vào DOM textContent (0 Vue VDOM diff — không gây lag 24Hz!)
 let worldLiveSnapAccum = 0;
 let unsubWorldSpectate = null;
 
@@ -596,16 +598,16 @@ function releaseCanvas(c) {
 
 function computeOptimalCanvasMetrics() {
   const mobile = isMobileDevice.value;
-  // Giới hạn DPR tối đa 1.5 trên Mobile để tránh tràn VRAM GPU trên màn hình Retina 3x gây đen màn hình!
-  const dpr = Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2.0);
+  // Tối ưu DPR & độ phân giải đệm GPU để giữ 60 FPS siêu mượt không tụt khung hình trên cả laptop lẫn điện thoại!
+  const dpr = Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.5);
   const cssW = canvasRef.value?.clientWidth || window.innerWidth || 1440;
   const cssH = canvasRef.value?.clientHeight || window.innerHeight || 900;
   // Đồng bộ tỉ lệ chuẩn 5400:3040 theo đúng khung hiển thị thực tế (object-fit: contain) trên cả màn dọc điện thoại lẫn màn rộng PC!
   const fittedCssW = Math.min(cssW, cssH * (W / H));
-  const maxW = mobile ? 1620 : 2880;
-  const minW = mobile ? 960 : 1600;
+  const maxW = mobile ? 1360 : 2160;
+  const minW = mobile ? 900 : 1440;
   const targetW = Math.min(maxW, Math.max(minW, Math.round(fittedCssW * dpr)));
-  const nextScale = Math.min(mobile ? 0.32 : 0.54, Math.max(mobile ? 0.2 : 0.3, Math.round((targetW / W) * 100) / 100));
+  const nextScale = Math.min(mobile ? 0.26 : 0.40, Math.max(mobile ? 0.18 : 0.28, Math.round((targetW / W) * 100) / 100));
   return {
     nextScale,
     nextW: Math.round(W * nextScale),
@@ -7777,8 +7779,10 @@ function render() {
   }
   const EMPTY_ARR = [];
   const dayNightNow = computeBattleDayNight(state.elapsed || 0, state.weather?.code || 'QUANG_DANG');
-  if (liveClockStr.value !== dayNightNow.clockStr) {
-    liveClockStr.value = dayNightNow.clockStr;
+  if (lastRenderedClockStr !== dayNightNow.clockStr) {
+    lastRenderedClockStr = dayNightNow.clockStr;
+    if (clockDesktopEl.value) clockDesktopEl.value.textContent = dayNightNow.clockStr;
+    if (clockMobileEl.value) clockMobileEl.value.textContent = dayNightNow.clockStr;
   }
   const isMoonlessDarkForViewer = Boolean(dayNightNow.isMoonless && viewerFid && !isObserver.value);
 
@@ -9026,15 +9030,15 @@ function drawRadialMenuOverlay(ctx) {
   ctx.translate(radialMenu.x, radialMenu.y);
   ctx.scale(s, s);
 
-  // Đổ bóng mềm & vòng nền Hoàng Triều Lam Đêm
-  ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
-  ctx.shadowBlur = 22;
+  // Vòng đổ bóng nhẹ (không dùng shadowBlur phần mềm để giữ 60 FPS tuyệt đối!)
+  ctx.beginPath();
+  ctx.arc(0, 0, outerR + 14, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+  ctx.fill();
   ctx.beginPath();
   ctx.arc(0, 0, outerR + 8, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(9, 13, 22, 0.84)';
+  ctx.fillStyle = 'rgba(9, 13, 22, 0.86)';
   ctx.fill();
-  ctx.restore();
 
   // Viền kim đồng bao ngoài
   ctx.beginPath();
@@ -9949,7 +9953,7 @@ onBeforeUnmount(() => {
         >
           <span>{{ hud.dayNight?.icon || '☀️' }}</span>
           <template v-if="showDayClock">
-            <b class="clock-digits">{{ liveClockStr }}</b>
+            <b ref="clockDesktopEl" class="clock-digits">{{ hud.dayNight?.clockStr || '08:00' }}</b>
             <small>{{ hud.dayNight?.isMoonless ? 'Không Trăng' : `N${hud.dayNight?.dayNum || 1}` }}</small>
           </template>
         </button>
@@ -10141,7 +10145,7 @@ onBeforeUnmount(() => {
               :title="showDayClock ? `${hud.dayNight.label} · ${hud.dayNight.solarTerm} (Ngày ${hud.dayNight.daylightHours}h / Đêm ${hud.dayNight.nightHours}h) · Bấm để thu gọn` : 'Bấm để hiện giờ Ngày/Đêm'"
               @click.stop="showDayClock = !showDayClock"
             >
-              · {{ hud.dayNight.icon }}<template v-if="showDayClock"> <b class="clock-digits">{{ liveClockStr }}</b><small v-if="hud.dayNight.isMoonless"> (Không Trăng)</small></template>
+              · {{ hud.dayNight.icon }}<template v-if="showDayClock"> <b ref="clockMobileEl" class="clock-digits">{{ hud.dayNight.clockStr || '08:00' }}</b><small v-if="hud.dayNight.isMoonless"> (Không Trăng)</small></template>
             </span>
             <span v-if="hud.weather" class="w-sep">·</span>
             <span v-if="hud.weather">{{ hud.weather.icon }} <b>{{ hud.weather.name }}</b></span>

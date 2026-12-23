@@ -717,14 +717,13 @@ const empireFrontierSuggestion = computed(() => {
       return {
         ...tg,
         defenderRegionCount: empireCounts[defEmp] || 1,
-        fairness: evaluateTargetFairness(mp.season, firstCode, tg.regionCode, regionsByCode.value, regionRecords.value),
       };
     }),
   };
 });
 const attackableRegionSet = computed(() => new Set(empireFrontierSuggestion.value.targets.map((t) => t.regionCode)));
 
-// Liên Minh Thảo Phạt Bá Chủ: khi một Đế Chế lân cận quá mạnh (>= 4 vùng đất), đề xuất các chư hầu giáp biên giới hợp sức đánh hội đồng!
+// Liên Minh Thảo Phạt Bá Chủ: chỉ tính nhẹ khi thực sự có Bá Chủ (>= 4 vùng) giáp biên giới!
 const hegemonAllianceSuggestion = computed(() => {
   const targets = empireFrontierSuggestion.value.targets || [];
   if (!targets.length) return null;
@@ -735,7 +734,8 @@ const hegemonAllianceSuggestion = computed(() => {
     .sort((a, b) => (b.defenderRegionCount || 1) - (a.defenderRegionCount || 1));
   if (!candidates.length) return null;
   const top = candidates[0];
-  const helpers = (top.fairness?.helpers || [])
+  const fairness = evaluateTargetFairness(mp.season, selfCode, top.regionCode, regionsByCode.value, regionRecords.value);
+  const helpers = (fairness?.helpers || [])
     .filter((h) => h.regionCode && h.regionCode !== selfCode && h.regionCode !== top.regionCode)
     .slice(0, 2);
   return {
@@ -1924,14 +1924,21 @@ watch(
 );
 
 onMounted(async () => {
-  preloadBattleAssets();
   await loadBootstrap(false);
   mp.connect();
   if (!props.campaignStage && !props.activeRoom && !props.navalPreset) {
     battleTheaterMode.value = 'LAND';
     refreshWorldsHub(true);
+  } else {
+    mp.fetchSeason().catch(() => {});
   }
-  mp.fetchSeason().catch(() => {});
+  // Trì hoãn tải sẵn ảnh chiến trường sang lúc trình duyệt rảnh để Sảnh Đấu Tự Do mở mượt tức thì (0 giật lag!)
+  const deferPreload = () => { preloadBattleAssets(); };
+  if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(deferPreload, { timeout: 3500 });
+  } else {
+    setTimeout(deferPreload, 2600);
+  }
   api.get('/matches/leaderboard?limit=1').then(({ data }) => {
     prevPersonalRecords.value = data?.mySummary || null;
   }).catch(() => {});
@@ -3178,9 +3185,8 @@ onBeforeUnmount(() => {
 .bal-btn.gold{border-color:#facc15;background:rgba(250,204,21,.16);color:#fef08a}
 .bal-summary{display:inline-flex;gap:8px;font-size:.73rem;color:#86efac}
 
-.start-btn-aurora{width:100%;display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:13px 16px;border-radius:12px;border:1.5px solid #fef08a;background:linear-gradient(120deg,#f59e0b 0%,#fb7185 48%,#06b6d4 100%);background-size:200% 200%;color:#0f172a;font:900 .96rem "Segoe UI",Inter,system-ui,sans-serif;letter-spacing:.02em;cursor:pointer;box-shadow:0 10px 28px rgba(245,158,11,.34),0 0 18px rgba(6,182,212,.22);animation:auroraShift 5s ease infinite;transition:transform .16s ease,box-shadow .16s ease}
-.start-btn-aurora:hover{transform:translateY(-2px) scale(1.01);box-shadow:0 14px 34px rgba(251,113,133,.45),0 0 24px rgba(250,204,21,.4)}
-@keyframes auroraShift{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+.start-btn-aurora{width:100%;display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:13px 16px;border-radius:12px;border:1.5px solid #fef08a;background:linear-gradient(120deg,#f59e0b 0%,#fb7185 48%,#06b6d4 100%);color:#0f172a;font:900 .96rem "Segoe UI",Inter,system-ui,sans-serif;letter-spacing:.02em;cursor:pointer;box-shadow:0 8px 22px rgba(245,158,11,.28);transition:transform .14s ease}
+.start-btn-aurora:hover{transform:translateY(-1px)}
 
 .participants-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px}
 .faction-box{display:grid;gap:9px;padding:14px 16px;border:1px solid color-mix(in srgb,var(--fc) 50%,#453a2a);border-left:4px solid var(--fc);background:#17130e}
@@ -3293,7 +3299,7 @@ onBeforeUnmount(() => {
 @media(max-width:960px){.wh-modes-trio{grid-template-columns:1fr}}
 .wh-action-btn{display:inline-flex;align-items:center;gap:7px;padding:9px 14px;border-radius:11px;font-size:.8rem;font-weight:800;cursor:pointer;border:1px solid transparent;transition:all .18s ease}
 .wh-action-btn:disabled{opacity:.55;cursor:not-allowed}
-.wh-action-btn.primary-aurora{color:#0f172a;border-color:#fef08a;background:linear-gradient(125deg,#fde047,#f59e0b 55%,#fb7185);background-size:180% 180%;animation:auroraShift 5s ease infinite;box-shadow:0 6px 20px rgba(245,158,11,.35)}
+.wh-action-btn.primary-aurora{color:#0f172a;border-color:#fef08a;background:linear-gradient(125deg,#fde047,#f59e0b 55%,#fb7185);box-shadow:0 6px 16px rgba(245,158,11,.28)}
 .wh-action-btn.teal-aurora{color:#ecfeff;border-color:rgba(34,211,238,.55);background:linear-gradient(135deg,rgba(8,145,178,.52),rgba(14,116,144,.38))}
 .wh-action-btn.violet-aurora{color:#f5f3ff;border-color:rgba(167,139,250,.55);background:linear-gradient(135deg,rgba(124,58,237,.48),rgba(79,70,229,.35))}
 .wh-action-btn:hover:not(:disabled){transform:translateY(-2px);filter:brightness(1.08)}
@@ -3359,7 +3365,7 @@ onBeforeUnmount(() => {
 .wib-empty{font-size:.71rem;color:#94a3b8;font-style:italic}
 @media (max-width:980px){.wh-intel-grid{grid-template-columns:1fr}}
 
-.challenge-wait-backdrop{position:fixed;inset:0;z-index:10010;background:rgba(6,8,14,.82);backdrop-filter:blur(5px);display:grid;place-items:center;padding:16px}
+.challenge-wait-backdrop{position:fixed;inset:0;z-index:10010;background:rgba(6,8,14,.88);display:grid;place-items:center;padding:16px}
 .challenge-wait-modal{width:min(440px,100%);padding:24px 22px;text-align:center;display:grid;justify-items:center;gap:10px;border:2px solid #f59e0b;background:linear-gradient(155deg,#1e1b2e,#111827)}
 .challenge-wait-modal h3{margin:0;color:#fef08a}
 .challenge-wait-modal p{margin:0;font-size:.82rem;color:#cbd5e1;line-height:1.45}
@@ -3411,9 +3417,9 @@ onBeforeUnmount(() => {
     display:flex;align-items:center;justify-content:space-between;gap:10px;
     position:fixed;left:0;right:0;bottom:0;z-index:85;
     padding:9px 14px calc(9px + env(safe-area-inset-bottom));
-    background:rgba(10,15,26,.96);backdrop-filter:blur(10px);
+    background:rgba(10,15,26,.97);
     border-top:1.5px solid rgba(250,204,21,.45);
-    box-shadow:0 -10px 26px rgba(0,0,0,.62);
+    box-shadow:0 -8px 20px rgba(0,0,0,.55);
   }
   .msl-pair{display:grid;gap:1px;min-width:0}
   .msl-pair small{font-size:.66rem;color:#94a3b8}
@@ -3421,8 +3427,7 @@ onBeforeUnmount(() => {
   .msl-btn{width:auto;padding:10px 16px;font-size:.84rem;white-space:nowrap;flex:none}
 }
 
-.wh-live-mini{padding:2px 8px;border-radius:99px;background:rgba(244,63,94,.22);border:1px solid rgba(251,113,133,.55);color:#fecdd3;font-size:.71rem;font-weight:800;cursor:pointer;animation:pulseLive 1.8s ease infinite}
-@keyframes pulseLive{0%,100%{box-shadow:0 0 0 0 rgba(244,63,94,.35)}50%{box-shadow:0 0 12px 2px rgba(244,63,94,.45)}}
+.wh-live-mini{padding:2px 8px;border-radius:99px;background:rgba(244,63,94,.24);border:1px solid rgba(251,113,133,.6);color:#fecdd3;font-size:.71rem;font-weight:800;cursor:pointer}
 .live-tab-badge{color:#fda4af !important;font-weight:900 !important}
 
 .live-battles-panel{padding:11px 13px;border-radius:12px;background:linear-gradient(145deg,rgba(42,14,22,.42),rgba(10,16,28,.9));border:1px solid rgba(251,113,133,.34);display:grid;gap:9px}

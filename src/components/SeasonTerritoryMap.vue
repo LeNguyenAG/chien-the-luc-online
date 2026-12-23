@@ -386,6 +386,78 @@ const formattedSeasonBattles = computed(() => {
   });
 });
 
+const renderedRegions = computed(() => {
+  const terrs = territories.value || {};
+  const seats = props.season?.worldSeats || {};
+  const flags = props.season?.worldFlags || {};
+  const slots = activeSlotByRegion.value;
+  const mine = myOwnedRegionSet.value;
+  const atk = attackableCodeSet.value;
+  const hasFocus = Boolean(props.myEmpireCode);
+  const inspCode = inspectedCodeEff.value;
+  const inspEmpSet = inspectedEmpireRegionSet.value;
+
+  return allPolys.map((poly) => {
+    const code = poly.code;
+    const terr = terrs[code];
+    const isMine = mine.has(code);
+    const slot = slots[code] || null;
+    const isAtk = atk.has(code);
+    const isInsp = inspCode === code;
+
+    let fill = poly.color;
+    if (terr?.shares?.length) {
+      fill = (terr.isSplit && terr.shares.length > 1) ? `url(#tts-split-${code})` : (terr.shares[0].color || poly.color);
+    }
+
+    let fillOpacity = 0.72;
+    if (!hasFocus) {
+      fillOpacity = isInsp ? 0.88 : inspEmpSet.has(code) ? 0.80 : 0.72;
+    } else if (isMine) fillOpacity = 0.92;
+    else if (slot) fillOpacity = 0.86;
+    else if (isAtk) fillOpacity = 0.80;
+    else if (isInsp) fillOpacity = 0.78;
+
+    const labelOpacity = !hasFocus ? 1 : (isMine || slot) ? 1 : (isAtk || isInsp) ? 0.96 : 0.90;
+
+    let subLabel = '';
+    if (terr?.shares?.length) {
+      if (terr.isSplit) {
+        subLabel = terr.shares.slice(0, 2).map((s) => `${s.share}% ${localizeEmpireLabel(s.empireShort || s.empireName, s.empireCode)}`).join(' / ');
+      } else if (terr.shares[0].empireCode !== code) {
+        subLabel = t('stm.belongsTo', { name: localizeEmpireLabel(terr.shares[0].empireShort || terr.shares[0].empireName, terr.shares[0].empireCode) });
+      }
+    }
+
+    const ownerEmp = terr?.dominantEmpireCode || terr?.shares?.[0]?.empireCode || code;
+    const seat = seats[ownerEmp] || null;
+    const flag = resolveEmpireFlag(flags, ownerEmp, seat?.userId || seat?.displayName || ownerEmp);
+
+    const stroke = isMine ? '#fde047' : slot ? '#fb923c' : isAtk ? '#38bdf8' : isInsp ? '#fff5cc' : '#1e293b';
+    const strokeWidth = isMine ? 1.25 : slot ? 1.1 : isAtk ? 0.95 : isInsp ? 0.85 : 0.4;
+    const strokeDasharray = (isAtk && !isMine && !slot) ? '2.2 1.2' : null;
+    const lx = poly.label[0];
+    const ly = 100 - poly.label[1];
+
+    return {
+      poly,
+      code,
+      fill,
+      fillOpacity,
+      labelOpacity,
+      stroke,
+      strokeWidth,
+      strokeDasharray,
+      subLabel,
+      flag,
+      slot,
+      lx,
+      ly,
+      displayTitle: (isAtk && !slot) ? `🎯${poly.short || poly.name}` : (poly.short || poly.name),
+    };
+  });
+});
+
 function regionFlag(code) {
   const terr = territories.value[code];
   const ownerEmp = terr?.dominantEmpireCode || terr?.shares?.[0]?.empireCode || code;
@@ -673,25 +745,24 @@ async function handleDeleteHof(idx) {
             </linearGradient>
           </defs>
 
-          <!-- Nền bản đồ gốc Đại Hán khớp 100% vị trí địa lý thật -->
+          <!-- Nền bản đồ gốc Đại Hán siêu nhẹ (JPG 1024px ~237KB thay vì PNG 3.15MB!) -->
           <rect x="-10" y="-15" width="120" height="130" fill="#14181e" rx="3" />
-          <image href="/assets/han-imperial-atlas-v1.5.1.png" x="-10" y="-15" width="120" height="130" preserveAspectRatio="xMidYMid slice" opacity="0.58" pointer-events="none" />
+          <image href="/assets/han-imperial-atlas-v1.5.1.jpg" x="-10" y="-15" width="120" height="130" preserveAspectRatio="xMidYMid slice" opacity="0.58" pointer-events="none" />
 
-          <!-- 22 đa giác lãnh thổ (chỉ hiển thị rõ thế lực mình sở hữu/đã chiếm & vùng biên giới có thể đánh; các thế lực khác làm mờ nhẹ!) -->
+          <!-- 22 đa giác lãnh thổ (memoized trong renderedRegions — 0 hàm gọi lại trong template!) -->
           <g
-            v-for="poly in allPolys"
-            :key="poly.code"
+            v-for="item in renderedRegions"
+            :key="item.code"
             class="poly-group"
-            :class="{ 'is-dimmed': Boolean(myEmpireCode) && !myOwnedRegionSet.has(poly.code) && !attackableCodeSet.has(poly.code) && !activeSlotByRegion[poly.code] }"
-            @click="handlePolyClick(poly)"
+            @click="handlePolyClick(item.poly)"
           >
             <polygon
-              :points="poly.pointsAttr"
-              :fill="regionFill(poly)"
-              :fill-opacity="regionOpacity(poly.code)"
-              :stroke="myOwnedRegionSet.has(poly.code) ? '#fde047' : activeSlotByRegion[poly.code] ? '#fb923c' : attackableCodeSet.has(poly.code) ? '#38bdf8' : inspectedCodeEff === poly.code ? '#fff5cc' : '#1e293b'"
-              :stroke-width="myOwnedRegionSet.has(poly.code) ? 1.25 : activeSlotByRegion[poly.code] ? 1.1 : attackableCodeSet.has(poly.code) ? 0.95 : inspectedCodeEff === poly.code ? 0.85 : 0.4"
-              :stroke-dasharray="attackableCodeSet.has(poly.code) && !myOwnedRegionSet.has(poly.code) && !activeSlotByRegion[poly.code] ? '2.2 1.2' : null"
+              :points="item.poly.pointsAttr"
+              :fill="item.fill"
+              :fill-opacity="item.fillOpacity"
+              :stroke="item.stroke"
+              :stroke-width="item.strokeWidth"
+              :stroke-dasharray="item.strokeDasharray"
             />
           </g>
 
@@ -724,57 +795,56 @@ async function handleDeleteHof(idx) {
           </g>
 
           <!-- Nhãn tên vùng, cờ hiệu cắm trên lãnh thổ, chủ sở hữu & huy hiệu chia màu -->
-          <g v-for="poly in allPolys" :key="`lbl-${poly.code}`" :opacity="regionLabelOpacity(poly.code)" pointer-events="none">
-            <!-- Cờ hiệu cắm ngay trên vùng đất (cả Người chơi tự thiết kế/upload ảnh lẫn Bot AI tự sinh cờ riêng!) -->
-            <g :transform="`translate(${poly.label[0] - 2.3}, ${100 - poly.label[1] - 7.6})`">
+          <g v-for="item in renderedRegions" :key="`lbl-${item.code}`" :opacity="item.labelOpacity" pointer-events="none">
+            <g :transform="`translate(${item.lx - 2.3}, ${item.ly - 7.6})`">
               <line x1="0" y1="0" x2="0" y2="5.4" stroke="#fef08a" stroke-width="0.42" stroke-linecap="round" />
               <circle cx="0" cy="0" r="0.45" fill="#fde047" />
-              <template v-if="regionFlag(poly.code).type === 'image'">
+              <template v-if="item.flag.type === 'image'">
                 <rect x="0.3" y="0.2" width="4.4" height="3.2" rx="0.4" fill="#0f172a" stroke="#fde047" stroke-width="0.32" />
-                <image :href="regionFlag(poly.code).imageUrl" x="0.45" y="0.35" width="4.1" height="2.9" preserveAspectRatio="xMidYMid slice" />
+                <image :href="item.flag.imageUrl" x="0.45" y="0.35" width="4.1" height="2.9" preserveAspectRatio="xMidYMid slice" />
               </template>
               <template v-else>
-                <rect x="0.3" y="0.2" width="4.4" height="3.2" rx="0.4" :fill="regionFlag(poly.code).bg" stroke="#fde047" stroke-width="0.32" />
-                <rect v-if="regionFlag(poly.code).pattern === 'VERTICAL'" x="2.5" y="0.2" width="2.2" height="3.2" :fill="regionFlag(poly.code).bg2" opacity="0.85" />
-                <polygon v-else-if="regionFlag(poly.code).pattern === 'DIAGONAL'" points="0.3,3.4 4.7,0.2 4.7,3.4" :fill="regionFlag(poly.code).bg2" opacity="0.85" />
-                <path v-else-if="regionFlag(poly.code).pattern === 'CROSS'" d="M2.5 0.2 V3.4 M0.3 1.8 H4.7" :stroke="regionFlag(poly.code).accent" stroke-width="0.42" opacity="0.55" />
-                <text x="2.5" y="2.45" text-anchor="middle" font-size="2.05">{{ regionFlag(poly.code).symbol }}</text>
+                <rect x="0.3" y="0.2" width="4.4" height="3.2" rx="0.4" :fill="item.flag.bg" stroke="#fde047" stroke-width="0.32" />
+                <rect v-if="item.flag.pattern === 'VERTICAL'" x="2.5" y="0.2" width="2.2" height="3.2" :fill="item.flag.bg2" opacity="0.85" />
+                <polygon v-else-if="item.flag.pattern === 'DIAGONAL'" points="0.3,3.4 4.7,0.2 4.7,3.4" :fill="item.flag.bg2" opacity="0.85" />
+                <path v-else-if="item.flag.pattern === 'CROSS'" d="M2.5 0.2 V3.4 M0.3 1.8 H4.7" :stroke="item.flag.accent" stroke-width="0.42" opacity="0.55" />
+                <text x="2.5" y="2.45" text-anchor="middle" font-size="2.05">{{ item.flag.symbol }}</text>
               </template>
             </g>
             <circle
-              v-if="activeSlotByRegion[poly.code]"
-              :cx="poly.label[0]"
-              :cy="100 - poly.label[1]"
+              v-if="item.slot"
+              :cx="item.lx"
+              :cy="item.ly"
               r="3.4"
-              :fill="activeSlotByRegion[poly.code].color || '#ffcf5c'"
+              :fill="item.slot.color || '#ffcf5c'"
               stroke="#fff4c4"
               stroke-width="0.65"
             />
             <text
-              :x="poly.label[0]"
-              :y="100 - poly.label[1] - (regionSubLabel(poly) ? 0.6 : -0.8)"
+              :x="item.lx"
+              :y="item.ly - (item.subLabel ? 0.6 : -0.8)"
               text-anchor="middle"
               class="map-region-name"
             >
-              {{ attackableCodeSet.has(poly.code) && !activeSlotByRegion[poly.code] ? `🎯${poly.short || poly.name}` : (poly.short || poly.name) }}
+              {{ item.displayTitle }}
             </text>
             <text
-              v-if="regionSubLabel(poly)"
-              :x="poly.label[0]"
-              :y="100 - poly.label[1] + 2.6"
+              v-if="item.subLabel"
+              :x="item.lx"
+              :y="item.ly + 2.6"
               text-anchor="middle"
               class="map-region-sub"
             >
-              {{ regionSubLabel(poly) }}
+              {{ item.subLabel }}
             </text>
             <text
-              v-if="activeSlotByRegion[poly.code]"
-              :x="poly.label[0]"
-              :y="100 - poly.label[1] - 3.6"
+              v-if="item.slot"
+              :x="item.lx"
+              :y="item.ly - 3.6"
               text-anchor="middle"
               class="map-slot-badge"
             >
-              ⚔ {{ activeSlotByRegion[poly.code].factionId }}
+              ⚔ {{ item.slot.factionId }}
             </text>
           </g>
         </svg>
@@ -974,7 +1044,7 @@ async function handleDeleteHof(idx) {
 .compact .side-tabs button.active{border-color:#38bdf8;background:linear-gradient(135deg,rgba(14,165,233,.28),rgba(99,102,241,.22));color:#f0f9ff}
 .compact .emp-row,.compact .battle-row,.compact .hof-row,.compact .city-rank-row{background:rgba(15,23,42,.8);border-color:rgba(148,163,184,.22)}
 .map-stage{display:grid;gap:8px}
-.svg-zoom-wrap{position:relative}
+.svg-zoom-wrap{position:relative;contain:layout style paint}
 .svg-zoom-controls{position:absolute;top:8px;right:8px;z-index:6;display:inline-flex;gap:3px;padding:3px;border-radius:8px;background:rgba(14,11,8,.88);border:1px solid #6b5838}
 .svg-zoom-controls button{min-width:28px;height:26px;padding:0 6px;border-radius:6px;border:1px solid #594a33;background:#221b13;color:#f6e4bc;font-size:.74rem;font-weight:800;cursor:pointer}
 .svg-zoom-controls button:hover:not(:disabled){border-color:#f0c250;color:#fff6cc}
@@ -983,9 +1053,8 @@ async function handleDeleteHof(idx) {
 .season-svg.zoomed{cursor:grab}
 .season-svg.zoomed:active{cursor:grabbing}
 .compact .season-svg{max-height:360px}
-.poly-group{cursor:pointer;transition:opacity .15s}
-.poly-group.is-dimmed polygon{filter:none}
-.poly-group:hover polygon{fill-opacity:1;stroke:#fff6c8;stroke-width:1.05;filter:none}
+.poly-group{cursor:pointer}
+.poly-group:hover polygon{fill-opacity:1;stroke:#fff6c8;stroke-width:1.05}
 .emp-row.is-my-empire{border-color:#fde047 !important;background:linear-gradient(135deg,rgba(250,204,21,.22),rgba(15,23,42,.92)) !important;box-shadow:0 0 12px rgba(250,204,21,.22)}
 .emp-row.is-dim-empire{opacity:.68}
 .emp-row.is-dim-empire:hover{opacity:1}
