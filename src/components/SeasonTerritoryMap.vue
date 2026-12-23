@@ -4,6 +4,7 @@ import { localizeEmpireLabel, localizeRegion } from '../i18n/geo.js';
 import { computed, ref } from 'vue';
 import { Castle, Crown, Flag, History, Map as MapIcon, Pencil, RotateCcw, Search, Shield, Sparkles, Swords, Trash2, Trophy } from '@lucide/vue';
 import { outerTerritories, provinceMap, rivers } from '../data/threeKingdomsMap.js';
+import { resolveEmpireFlag } from '../data/flagPresets.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
 
 const mp = useMultiplayerStore();
@@ -317,23 +318,31 @@ const myOwnedRegionSet = computed(() => {
   return out;
 });
 
+function regionFlag(code) {
+  const terr = territories.value[code];
+  const ownerEmp = terr?.dominantEmpireCode || terr?.shares?.[0]?.empireCode || code;
+  const seat = props.season?.worldSeats?.[ownerEmp] || null;
+  return resolveEmpireFlag(props.season?.worldFlags, ownerEmp, seat?.userId || seat?.displayName || ownerEmp);
+}
+
 function regionOpacity(code) {
   const hasFocus = Boolean(props.myEmpireCode);
   if (!hasFocus) {
-    return inspectedCodeEff.value === code ? 0.78 : inspectedEmpireRegionSet.value.has(code) ? 0.68 : 0.52;
+    return inspectedCodeEff.value === code ? 0.84 : inspectedEmpireRegionSet.value.has(code) ? 0.74 : 0.58;
   }
   if (myOwnedRegionSet.value.has(code)) return 0.88;
-  if (activeSlotByRegion.value[code]) return 0.76;
-  if (attackableCodeSet.value.has(code)) return 0.54;
-  if (inspectedCodeEff.value === code) return 0.48;
-  return 0.20;
+  if (activeSlotByRegion.value[code]) return 0.78;
+  if (attackableCodeSet.value.has(code)) return 0.64;
+  if (inspectedCodeEff.value === code) return 0.60;
+  // Giữ rõ màu chủ sở hữu cho toàn bộ 22 vùng (không còn vùng xám nhạt như bỏ trống!)
+  return 0.48;
 }
 
 function regionLabelOpacity(code) {
   if (!props.myEmpireCode) return 1;
   if (myOwnedRegionSet.value.has(code) || activeSlotByRegion.value[code]) return 1;
-  if (attackableCodeSet.value.has(code) || inspectedCodeEff.value === code) return 0.9;
-  return 0.44;
+  if (attackableCodeSet.value.has(code) || inspectedCodeEff.value === code) return 0.94;
+  return 0.82;
 }
 
 const inspectedNeighbors = computed(() => {
@@ -646,8 +655,24 @@ async function handleDeleteHof(idx) {
             />
           </g>
 
-          <!-- Nhãn tên vùng, chủ sở hữu & huy hiệu chia màu -->
+          <!-- Nhãn tên vùng, cờ hiệu cắm trên lãnh thổ, chủ sở hữu & huy hiệu chia màu -->
           <g v-for="poly in allPolys" :key="`lbl-${poly.code}`" :opacity="regionLabelOpacity(poly.code)" pointer-events="none">
+            <!-- Cờ hiệu cắm ngay trên vùng đất (cả Người chơi tự thiết kế/upload ảnh lẫn Bot AI tự sinh cờ riêng!) -->
+            <g :transform="`translate(${poly.label[0] - 2.3}, ${100 - poly.label[1] - 7.6})`">
+              <line x1="0" y1="0" x2="0" y2="5.4" stroke="#fef08a" stroke-width="0.42" stroke-linecap="round" />
+              <circle cx="0" cy="0" r="0.45" fill="#fde047" />
+              <template v-if="regionFlag(poly.code).type === 'image'">
+                <rect x="0.3" y="0.2" width="4.4" height="3.2" rx="0.4" fill="#0f172a" stroke="#fde047" stroke-width="0.32" />
+                <image :href="regionFlag(poly.code).imageUrl" x="0.45" y="0.35" width="4.1" height="2.9" preserveAspectRatio="xMidYMid slice" />
+              </template>
+              <template v-else>
+                <rect x="0.3" y="0.2" width="4.4" height="3.2" rx="0.4" :fill="regionFlag(poly.code).bg" stroke="#fde047" stroke-width="0.32" />
+                <rect v-if="regionFlag(poly.code).pattern === 'VERTICAL'" x="2.5" y="0.2" width="2.2" height="3.2" :fill="regionFlag(poly.code).bg2" opacity="0.85" />
+                <polygon v-else-if="regionFlag(poly.code).pattern === 'DIAGONAL'" points="0.3,3.4 4.7,0.2 4.7,3.4" :fill="regionFlag(poly.code).bg2" opacity="0.85" />
+                <path v-else-if="regionFlag(poly.code).pattern === 'CROSS'" d="M2.5 0.2 V3.4 M0.3 1.8 H4.7" :stroke="regionFlag(poly.code).accent" stroke-width="0.42" opacity="0.55" />
+                <text x="2.5" y="2.45" text-anchor="middle" font-size="2.05">{{ regionFlag(poly.code).symbol }}</text>
+              </template>
+            </g>
             <circle
               v-if="activeSlotByRegion[poly.code]"
               :cx="poly.label[0]"

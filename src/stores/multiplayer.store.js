@@ -595,6 +595,12 @@ const state = reactive({
     return state.applyWorldDetail(data);
   },
 
+  async saveWorldFlag(flag, worldId = state.activeWorld?.id) {
+    if (!worldId || !flag) return null;
+    const { data } = await api.post(`/worlds/${worldId}/flag`, { flag });
+    return state.applyWorldDetail(data);
+  },
+
   async leaveWorld(worldId = state.activeWorld?.id) {
     if (!worldId) return;
     await api.post(`/worlds/${worldId}/leave`);

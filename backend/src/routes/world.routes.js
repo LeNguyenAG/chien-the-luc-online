@@ -10,6 +10,7 @@ import {
   leaveWorldSeat,
   listWorldsOverview,
   recordWorldBattle,
+  updateWorldSeatFlag,
 } from '../services/seasonWorld.service.js';
 import {
   clearLiveBattleForEmpires,
@@ -174,6 +175,27 @@ router.post('/:worldId/fill-opponents', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[WORLDS FILL OPPONENTS]', err);
     return res.status(400).json({ message: err?.message || 'Không thể ghép bù đối thủ.' });
+  }
+});
+
+// POST /api/worlds/:worldId/flag — Cắm cờ hiệu / tải ảnh cờ riêng cho lãnh địa của người chơi trong Chiến Khu #N
+router.post('/:worldId/flag', requireAuth, async (req, res) => {
+  try {
+    const detail = await updateWorldSeatFlag(req.params.worldId, req.user.id, req.body?.flag || req.body);
+    const io = req.app.get('io');
+    if (io && detail?.world?.id) {
+      io.to(`world:${detail.world.id}`).emit('world:updated', {
+        worldId: detail.world.id,
+        world: detail.world,
+        season: detail.season,
+        empires: detail.empires,
+        seats: detail.seats,
+      });
+    }
+    return res.json(detail);
+  } catch (err) {
+    console.error('[WORLDS FLAG]', err);
+    return res.status(400).json({ message: err?.message || 'Không thể cập nhật cờ hiệu.' });
   }
 });
 

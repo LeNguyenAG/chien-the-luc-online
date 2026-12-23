@@ -54,6 +54,13 @@ import {
   saveControlProfiles,
 } from '../data/conquestControls.js';
 import { outerTerritories, provinceMap } from '../data/threeKingdomsMap.js';
+import {
+  FLAG_PRESETS,
+  compressUploadedFlagImage,
+  loadSavedPersonalFlag,
+  resolveEmpireFlag,
+  savePersonalFlagLocally,
+} from '../data/flagPresets.js';
 import { evaluateAiExperience, recoverGeneralsAfterBattle } from '../data/arenaEngine.js';
 import { deepClone } from '../utils/activityManager.js';
 import { clearActiveMatchState } from '../utils/activeMatchStorage.js';
@@ -102,6 +109,8 @@ const notice = ref('');
 const showGuide = ref(false);
 const showControlSetup = ref(false);
 const showPersonalArchive = ref(false);
+const showFlagStudio = ref(false);
+const flagBusy = ref(false);
 const lobbyInfoTab = ref('INTEL'); // INTEL | FORCES | HISTORY
 const showFriendsCodeJoin = ref(false);
 const spectatingLiveBattle = ref(null); // LiveBattle đang vào xem ở chế độ Khán Giả
@@ -306,37 +315,92 @@ watch(() => mp.incomingWorldChallenge, (ch) => {
   }
 });
 
-// Lịch sử RIÊNG CỦA MAP HIỆN TẠI (chỉ lấy trận diễn ra trong Map #NN này, hoàn toàn sạch 0 trận khi mở Map mới!)
+const myCurrentFlag = computed(() => {
+  const code = myWorldSeat.value?.regionCode || myLockedEmpireCode.value;
+  return resolveEmpireFlag(mp.season?.worldFlags, code, auth.user?.id || code);
+});
+
+async function applyFlagChoice(flagObj) {
+  if (!flagObj) return;
+  savePersonalFlagLocally(flagObj);
+  if (!activeWorld.value?.id || !myWorldSeat.value) {
+    notice.value = `🚩 Đã lưu mẫu cờ "${flagObj.name || 'Cờ Riêng'}" — sẽ tự cắm khi bạn vào Chiến Khu!`;
+    showFlagStudio.value = false;
+    return;
+  }
+  flagBusy.value = true;
+  try {
+    await mp.saveWorldFlag(flagObj, activeWorld.value.id);
+    notice.value = `🚩 Đã cắm cờ "${flagObj.name || 'Cờ Riêng'}" lên toàn bộ lãnh thổ của bạn!`;
+    showFlagStudio.value = false;
+  } catch (err) {
+    notice.value = err?.response?.data?.message || err?.message || 'Không thể cập nhật cờ hiệu.';
+  } finally {
+    flagBusy.value = false;
+  }
+}
+
+async function handleFlagFileUpload(e) {
+  const file = e?.target?.files?.[0];
+  if (!file) return;
+  flagBusy.value = true;
+  try {
+    const compressed = await compressUploadedFlagImage(file);
+    await applyFlagChoice(compressed);
+  } catch (err) {
+    notice.value = err?.message || 'Không thể xử lý ảnh cờ.';
+  } finally {
+    flagBusy.value = false;
+    if (e?.target) e.target.value = '';
+  }
+}
+
+// Lịch sử RIÊNG CỦA MAP HIỆN TẠI: ghi rõ AI THẮNG AI / AI THUA AI và ĐẤT ĐÓ NAY THUỘC VỀ AI!
 const activeWorldBattles = computed(() => {
   const list = Array.isArray(mp.season?.battles) ? mp.season.battles : [];
+  const seatsMap = mp.season?.worldSeats || {};
+  const labelOfSide = (empCode, displayName, fallbackRegion) => {
+    const reg = localizeRegion(empCode || fallbackRegion, fallbackRegion || empCode);
+    const lord = seatsMap[empCode]?.displayName || (displayName && displayName !== reg ? displayName : null);
+    return lord ? `${lord} (${reg})` : reg;
+  };
   return list.slice(0, 30).map((b, idx) => {
     const parts = Array.isArray(b.participants) ? b.participants : [];
-    const fighters = parts
-      .map((p) => {
-        const reg = localizeRegion(p.regionCode || p.empireCode, p.empireName || p.regionCode);
-        return p.displayName && p.displayName !== p.empireName ? `${p.displayName} (${reg})` : reg;
-      })
-      .join(' ⚔ ');
     const isDraw = b.outcome === 'DRAW';
     const winCode = b.winnerEmpireCode || parts.find((p) => p.won)?.empireCode;
-    const winPart = parts.find((p) => p.won || (winCode && p.empireCode === winCode));
-    const winLabel = isDraw
-      ? '🤝 Hòa hoãn · Chia đất vùng tranh chấp'
-      : winPart
-        ? `👑 ${winPart.displayName || localizeRegion(winCode, b.winnerName)} (${localizeRegion(winCode, winCode)})`
-        : `👑 ${localizeRegion(winCode, b.winnerName || 'Chiến thắng')}`;
-    const changedText = (b.changes || [])
-      .map((ch) => {
-        const rName = localizeRegion(ch.regionCode, ch.regionName);
-        return ch.isSplit ? `${rName} (chia đất)` : `${rName} (chiếm trọn)`;
-      })
-      .join(', ');
+    const winners = parts.filter((p) => p.won || (winCode && p.empireCode === winCode));
+    const losers = parts.filter((p) => !winners.includes(p));
+
+    let matchLine = '';
+    if (isDraw) {
+      const sides = parts.map((p) => labelOfSide(p.empireCode, p.displayName, p.regionCode));
+      matchLine = `🤝 ${sides.join(' hòa hoãn với ')}`;
+    } else if (winners.length && losers.length) {
+      const wStr = winners.map((p) => labelOfSide(p.empireCode, p.displayName, p.regionCode)).join(' + ');
+      const lStr = losers.map((p) => labelOfSide(p.empireCode, p.displayName, p.regionCode)).join(', ');
+      matchLine = `🏆 ${wStr} đánh bại 💀 ${lStr}`;
+    } else {
+      const sides = parts.map((p) => labelOfSide(p.empireCode, p.displayName, p.regionCode));
+      matchLine = `⚔️ ${sides.join(' vs ')} → 👑 ${localizeRegion(winCode, b.winnerName || 'Chiến thắng')}`;
+    }
+
+    const landOwnershipLines = (b.changes || []).map((ch) => {
+      const rName = localizeRegion(ch.regionCode, ch.regionName);
+      if (ch.isSplit && Array.isArray(ch.shares) && ch.shares.length > 1) {
+        const splitDesc = ch.shares
+          .map((s) => `${s.share}% ${labelOfSide(s.empireCode, null, s.empireName)}`)
+          .join(' / ');
+        return `Đất ${rName} chia quyền kiểm soát: ${splitDesc}`;
+      }
+      const ownerCode = ch.dominantEmpireCode || ch.shares?.[0]?.empireCode || winCode;
+      return `Đất ${rName} nay thuộc về: ${labelOfSide(ownerCode, null, ownerCode)}`;
+    });
+
     return {
       id: b.id || `wb-${idx}`,
       at: formatEventClock(b.at),
-      fighters: fighters || 'Giao tranh biên giới',
-      winLabel,
-      changedText,
+      matchLine,
+      landOwnershipText: landOwnershipLines.join(' · '),
       modeTag: b.mode === 'WORLD_SIM' ? '🌍 Diễn biến phòng' : b.mode === 'WORLD_PVP' ? '🔥 PvP Trực Tiếp' : '⚔️ Công Thành',
     };
   });
@@ -459,6 +523,8 @@ async function handleAutoJoinPublicWorld() {
   notice.value = '';
   try {
     const detail = await mp.autoJoinWorld();
+    const savedFlag = loadSavedPersonalFlag();
+    if (savedFlag && detail?.world?.id) mp.saveWorldFlag(savedFlag, detail.world.id).catch(() => {});
     await mp.fetchWorldsOverview().catch(() => {});
     anchorSlotsToMyWorldSeat();
     const wNum = String(detail?.world?.worldNumber || 1).padStart(2, '0');
@@ -493,6 +559,8 @@ async function handleCreateCustomWorld(mode) {
   try {
     const pref = mode === 'SOLO_BOT' ? (selectedCodes.value[0] || null) : null;
     const detail = await mp.createWorld({ mode, preferredRegion: pref });
+    const savedFlag = loadSavedPersonalFlag();
+    if (savedFlag && detail?.world?.id) mp.saveWorldFlag(savedFlag, detail.world.id).catch(() => {});
     await mp.fetchWorldsOverview().catch(() => {});
     anchorSlotsToMyWorldSeat();
     const wNum = String(detail?.world?.worldNumber || 1).padStart(2, '0');
@@ -2054,6 +2122,7 @@ onBeforeUnmount(() => {
             <span v-if="myWorldSeat.shieldRemainingSec > 0" class="wh-shield-pill">🛡️ {{ Math.ceil(myWorldSeat.shieldRemainingSec / 60) }}p</span>
           </div>
           <div class="wh-lord-tools">
+            <button type="button" class="tiny-cfg-btn flag-btn" @click="showFlagStudio = true">🚩 Cờ Hiệu</button>
             <template v-if="activeWorld.mode === 'FRIENDS_PRIVATE'">
               <button type="button" class="tiny-cfg-btn" @click="copyWorldInviteCode(activeWorld.inviteCode)">📋 {{ activeWorld.inviteCode }}</button>
               <button type="button" class="tiny-cfg-btn" @click="openWorldInviteFriends">👥 Mời</button>
@@ -2142,6 +2211,51 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
+    </div>
+
+    <!-- MODAL CẮM CỜ HIỆU / TẢI ẢNH CỜ RIÊNG (MẪU CÓ SẴN + UPLOAD ẢNH) -->
+    <div v-if="showFlagStudio" class="guide-backdrop" @click.self="showFlagStudio = false">
+      <section class="guide-modal flag-studio-modal panel">
+        <header>
+          <div>
+            <span class="eyebrow">🚩 QUỐC KỲ &amp; CỜ HIỆU LÃNH ĐỊA (ĐỒNG BỘ TOÀN PHÒNG)</span>
+            <h2>Chọn Mẫu Cờ Hoặc Tải Ảnh Cờ Riêng</h2>
+          </div>
+          <button class="icon-close" @click="showFlagStudio = false"><X :size="20" /></button>
+        </header>
+
+        <div class="flag-preview-bar">
+          <div class="flag-preview-box" :style="myCurrentFlag.type !== 'image' ? { background: `linear-gradient(135deg, ${myCurrentFlag.bg}, ${myCurrentFlag.bg2})` } : {}">
+            <img v-if="myCurrentFlag.type === 'image'" :src="myCurrentFlag.imageUrl" alt="Cờ hiện tại" />
+            <span v-else>{{ myCurrentFlag.symbol }}</span>
+          </div>
+          <div class="flag-preview-meta">
+            <b>{{ myCurrentFlag.name || 'Cờ Hiệu Hiện Tại' }}</b>
+            <small>Cờ của bạn sẽ cắm trực tiếp lên tất cả vùng đất bạn kiểm soát trên bản đồ 22 vùng (AI cũng tự mang cờ hiệu riêng).</small>
+            <label class="flag-upload-btn" :class="{ disabled: flagBusy }">
+              📤 Tải Ảnh Cờ Từ Máy (PNG/JPG)
+              <input type="file" accept="image/*" hidden :disabled="flagBusy" @change="handleFlagFileUpload" />
+            </label>
+          </div>
+        </div>
+
+        <div class="flag-presets-grid">
+          <button
+            v-for="p in FLAG_PRESETS"
+            :key="p.id"
+            type="button"
+            class="flag-preset-card"
+            :class="{ active: myCurrentFlag.presetId === p.id && myCurrentFlag.type !== 'image' }"
+            :disabled="flagBusy"
+            @click="applyFlagChoice({ type: 'preset', presetId: p.id, ...p })"
+          >
+            <span class="fpc-banner" :style="{ background: `linear-gradient(135deg, ${p.bg}, ${p.bg2})`, borderColor: p.accent }">
+              {{ p.symbol }}
+            </span>
+            <small>{{ p.name }}</small>
+          </button>
+        </div>
+      </section>
     </div>
 
     <!-- MODAL KỶ LỤC & TỔNG HỢP LỊCH SỬ CÁ NHÂN (TÁCH RIÊNG KHỎI LỊCH SỬ CỦA TỪNG MAP!) -->
@@ -2682,8 +2796,8 @@ onBeforeUnmount(() => {
                 <small>{{ b.at }}</small>
                 <span class="mhi-tag">{{ b.modeTag }}</span>
               </div>
-              <div><b>{{ b.fighters }}</b> → <span class="win-txt">{{ b.winLabel }}</span></div>
-              <p v-if="b.changedText" class="score-line">🚩 Biến động lãnh thổ: {{ b.changedText }}</p>
+              <div class="mhi-result"><b>{{ b.matchLine }}</b></div>
+              <p v-if="b.landOwnershipText" class="score-line">🚩 {{ b.landOwnershipText }}</p>
             </article>
           </div>
           <p v-else class="empty-hist">Map này vừa khởi tạo — chưa có trận giao tranh nào kết thúc!</p>
@@ -3282,5 +3396,21 @@ onBeforeUnmount(() => {
 .map-hist-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:.76rem;color:#cbd5e1}
 .mhi-top{display:flex;justify-content:space-between;align-items:center;gap:6px}
 .mhi-tag{font-size:.67rem;font-weight:800;color:#7dd3fc}
-@media(max-width:640px){.archive-kpis{grid-template-columns:repeat(2,1fr)}}
+.mhi-result{color:#fef08a;font-size:.8rem;line-height:1.35}
+.flag-btn{border-color:rgba(250,204,21,.55) !important;background:rgba(250,204,21,.16) !important;color:#fef08a !important}
+.flag-studio-modal{width:min(680px,100%)}
+.flag-preview-bar{display:flex;align-items:center;gap:14px;padding:12px;border-radius:12px;background:rgba(15,23,42,.85);border:1px solid rgba(250,204,21,.34)}
+.flag-preview-box{width:68px;height:52px;border-radius:8px;border:2px solid #fde047;display:grid;place-items:center;font-size:1.8rem;overflow:hidden;flex:none;box-shadow:0 6px 16px rgba(0,0,0,.45)}
+.flag-preview-box img{width:100%;height:100%;object-fit:cover}
+.flag-preview-meta{display:grid;gap:5px;min-width:0}
+.flag-preview-meta b{color:#fef08a;font-size:.92rem}
+.flag-preview-meta small{color:#cbd5e1;font-size:.74rem;line-height:1.35}
+.flag-upload-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;border:1px solid #38bdf8;background:rgba(14,165,233,.22);color:#e0f2fe;font-size:.76rem;font-weight:800;cursor:pointer;justify-self:start}
+.flag-upload-btn:hover{background:rgba(14,165,233,.36)}
+.flag-presets-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.flag-preset-card{padding:8px 6px;border-radius:10px;border:1px solid rgba(148,163,184,.25);background:rgba(15,23,42,.82);color:#e2e8f0;cursor:pointer;display:grid;justify-items:center;gap:5px;transition:all .15s ease}
+.flag-preset-card:hover,.flag-preset-card.active{border-color:#facc15;background:rgba(250,204,21,.16);transform:translateY(-1px)}
+.fpc-banner{width:52px;height:36px;border-radius:6px;border:1.5px solid #fde047;display:grid;place-items:center;font-size:1.25rem}
+.flag-preset-card small{font-size:.71rem;font-weight:700}
+@media(max-width:640px){.archive-kpis,.flag-presets-grid{grid-template-columns:repeat(2,1fr)}}
 </style>

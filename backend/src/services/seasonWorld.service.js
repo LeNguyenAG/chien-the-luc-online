@@ -11,6 +11,7 @@ import {
   validateSeasonMatchup,
 } from '../../../src/offline/season.rules.js';
 import { getRankTier } from '../../../src/data/rank.data.js';
+import { FLAG_PRESET_BY_ID, getDeterministicFlagForEmpire } from '../../../src/data/flagPresets.js';
 
 export const SKILL_BRACKETS = Object.freeze([
   { code: 'TAN_THU', name: 'Tân Thủ', icon: '🌱', color: '#7ee0a0', min: 0, max: 139, desc: 'Tài khoản mới & rank Sắt–Đồng' },
@@ -177,6 +178,7 @@ function serializeTrophyRow(r) {
 
 function buildSeatOverlayOnSeason(season, seats = []) {
   const seatByRegion = {};
+  const worldFlags = { ...(season?.worldFlags || {}) };
   for (const s of seats) {
     seatByRegion[s.regionCode] = {
       userId: s.userId,
@@ -187,10 +189,20 @@ function buildSeatOverlayOnSeason(season, seats = []) {
       status: s.status,
       shieldRemainingSec: s.shieldRemainingSec,
     };
+    if (!worldFlags[s.regionCode]) {
+      worldFlags[s.regionCode] = getDeterministicFlagForEmpire(s.regionCode, s.userId || s.displayName || s.regionCode);
+    }
+  }
+  // Đảm bảo 100% 22 vùng (kể cả vùng Bot chưa có ghế) đều có cờ hiệu riêng!
+  for (const code of ALL_REGION_CODES) {
+    if (!worldFlags[code]) {
+      worldFlags[code] = getDeterministicFlagForEmpire(code, `nat-${code}`);
+    }
   }
   return {
     ...season,
     worldSeats: seatByRegion,
+    worldFlags,
   };
 }
 
@@ -1066,6 +1078,57 @@ export async function leaveWorldSeat(worldId, userId) {
     );
   }
   return { ok: true };
+}
+
+/**
+ * Lưu & đồng bộ cờ hiệu (mẫu có sẵn hoặc ảnh tự tải lên <= 28KB) cho lãnh chúa của người chơi trong Chiến Khu #N.
+ */
+export async function updateWorldSeatFlag(worldId, userId, rawFlag = {}) {
+  const [[w]] = await pool.query('SELECT * FROM season_worlds WHERE id = ? LIMIT 1', [worldId]);
+  if (!w) throw new Error('Không tìm thấy Chiến Khu.');
+
+  const [[seatRow]] = await pool.query(
+    'SELECT region_code FROM season_world_seats WHERE world_id = ? AND user_id = ? LIMIT 1',
+    [worldId, userId],
+  );
+  if (!seatRow?.region_code) throw new Error('Bạn chưa sở hữu lãnh thổ trong Chiến Khu này.');
+
+  let cleanFlag = null;
+  if (rawFlag?.type === 'image' && typeof rawFlag.imageUrl === 'string' && rawFlag.imageUrl.startsWith('data:image/')) {
+    if (rawFlag.imageUrl.length > 32000) {
+      throw new Error('Ảnh cờ quá lớn. Hãy chọn ảnh nhỏ hơn!');
+    }
+    cleanFlag = {
+      type: 'image',
+      imageUrl: rawFlag.imageUrl,
+      name: String(rawFlag.name || 'Cờ Riêng').slice(0, 40),
+    };
+  } else if (rawFlag?.presetId && FLAG_PRESET_BY_ID[rawFlag.presetId]) {
+    const p = FLAG_PRESET_BY_ID[rawFlag.presetId];
+    cleanFlag = {
+      type: 'preset',
+      presetId: p.id,
+      bg: p.bg,
+      bg2: p.bg2,
+      pattern: p.pattern,
+      symbol: p.symbol,
+      accent: p.accent,
+      name: p.name,
+    };
+  } else {
+    throw new Error('Mẫu cờ không hợp lệ.');
+  }
+
+  const curSeason = parseJsonSafe(w.state_json, createFreshSeason(w.season_number || 1));
+  curSeason.worldFlags = {
+    ...(curSeason.worldFlags || {}),
+    [seatRow.region_code]: cleanFlag,
+  };
+  await pool.query('UPDATE season_worlds SET state_json = ? WHERE id = ?', [
+    JSON.stringify(curSeason),
+    worldId,
+  ]);
+  return getWorldDetail(worldId, userId);
 }
 
 /**
