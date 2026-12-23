@@ -1929,9 +1929,9 @@ onMounted(async () => {
   if (!props.campaignStage && !props.activeRoom && !props.navalPreset) {
     battleTheaterMode.value = 'LAND';
     refreshWorldsHub(true);
-  } else {
-    mp.fetchSeason().catch(() => {});
   }
+  // Luôn tải bản đồ mùa mặc định để SeasonTerritoryMap hiển thị ngay tức thì (kể cả khi chưa vào Chiến Khu nào!)
+  mp.fetchSeason().catch(() => {});
   // Trì hoãn tải sẵn ảnh chiến trường sang lúc trình duyệt rảnh để Sảnh Đấu Tự Do mở mượt tức thì (0 giật lag!)
   const deferPreload = () => { preloadBattleAssets(); };
   if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
