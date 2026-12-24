@@ -13,7 +13,9 @@ import {
   Reply,
   Search,
   Send,
+  Smile,
   Swords,
+  Undo2,
   UserPlus,
   Users,
   X,
@@ -40,6 +42,9 @@ const inputEl = ref(null);
 const listEl = ref(null);
 const joiningInviteId = ref('');
 const replyingTo = ref(null); // { id, userId, displayName, text }
+const reactPickerMsgId = ref('');
+const REACTION_EMOJIS = ['👍', '😂', '🔥', '❤️', '😮'];
+const RECALL_LIMIT_MS = 120000; // 2 phút
 
 // ====== DỊCH TIN NHẮN (INLINE PER-MESSAGE) ======
 const translations = ref({}); // msgId -> { text, loading, hidden, targetLang, detectedLang }
@@ -165,27 +170,8 @@ const activeGroupMessages = computed(() => {
   return mp.groupMessagesById[activeGroupId.value] || [];
 });
 
-const inviteCandidateList = computed(() => {
-  const seen = new Set();
-  const list = [];
-  for (const f of allFriends.value) {
-    if (seen.has(f.userId)) continue;
-    seen.add(f.userId);
-    list.push(f);
-  }
-  for (const b of mp.worldChatBots || []) {
-    if (seen.has(b.userId)) continue;
-    seen.add(b.userId);
-    list.push({
-      userId: b.userId,
-      displayName: b.displayName,
-      rankIcon: b.rankIcon || '⚔️',
-      isOnline: true,
-      isBot: true,
-    });
-  }
-  return list.slice(0, 32);
-});
+// CHỈ hiển thị người ĐÃ KẾT BẠN khi chọn thành viên tạo nhóm (đúng logic xã hội!)
+const inviteCandidateList = computed(() => allFriends.value.slice(0, 40));
 
 function showToast(msg) {
   toastMsg.value = msg;
@@ -392,13 +378,17 @@ function toggleInvitePick(uid) {
 }
 
 async function handleCreateGroup() {
-  const name = newGroupName.value.trim();
+  const members = inviteCandidateList.value.filter((c) => selectedInviteIds.value.includes(c.userId));
+  let name = newGroupName.value.trim();
+  // Nếu người dùng quên nhập tên nhóm -> tự đặt tên gọn đẹp theo thành viên đã chọn để lập nhóm luôn không bị chặn!
   if (name.length < 2) {
-    errMsg.value = 'Tên nhóm cần ít nhất 2 ký tự.';
-    return;
+    if (members.length) {
+      name = `Hội ${members.slice(0, 2).map((m) => m.displayName).join(' & ')}`.slice(0, 44);
+    } else {
+      name = `Nhóm của ${auth.user?.displayName || auth.user?.username || 'Lãnh Chúa'}`.slice(0, 44);
+    }
   }
   errMsg.value = '';
-  const members = inviteCandidateList.value.filter((c) => selectedInviteIds.value.includes(c.userId));
   const res = await mp.createChatGroup({ name, initialMembers: members });
   if (!res?.ok) {
     errMsg.value = res?.error || 'Không tạo được nhóm.';
@@ -467,7 +457,7 @@ async function handleLeaveGroup() {
 }
 
 function startReply(msg) {
-  if (!msg?.id || !msg?.text || msg.userId === 'system') return;
+  if (!msg?.id || !msg?.text || msg.recalled || msg.userId === 'system') return;
   replyingTo.value = {
     id: msg.id,
     userId: msg.userId || msg.fromUserId || null,
@@ -475,6 +465,50 @@ function startReply(msg) {
     text: String(msg.text).slice(0, 120),
   };
   nextTick(() => inputEl.value?.focus());
+}
+
+function canRecall(msg) {
+  if (!msg?.id || msg.recalled || msg.userId === 'system') return false;
+  const ownerId = msg.userId || msg.fromUserId;
+  if (ownerId !== auth.user?.id) return false;
+  const age = Date.now() - new Date(msg.createdAt || 0).getTime();
+  return age >= 0 && age <= RECALL_LIMIT_MS;
+}
+
+function reactionEntries(msg) {
+  if (!msg?.reactions || typeof msg.reactions !== 'object') return [];
+  return Object.entries(msg.reactions)
+    .filter(([, users]) => Array.isArray(users) && users.length > 0)
+    .map(([emoji, users]) => ({
+      emoji,
+      count: users.length,
+      mine: users.includes(auth.user?.id),
+    }));
+}
+
+async function handleReact(scope, msg, emoji) {
+  reactPickerMsgId.value = '';
+  await mp.reactToChatMessage({
+    scope,
+    messageId: msg.id,
+    emoji,
+    peerId: scope === 'DM' ? activeDmPeer.value?.id : null,
+    groupId: scope === 'GROUP' ? activeGroupId.value : null,
+  });
+}
+
+async function handleRecall(scope, msg) {
+  const res = await mp.recallChatMessage({
+    scope,
+    messageId: msg.id,
+    peerId: scope === 'DM' ? activeDmPeer.value?.id : null,
+    groupId: scope === 'GROUP' ? activeGroupId.value : null,
+  });
+  if (!res?.ok) {
+    errMsg.value = res?.error || 'Không thể thu hồi tin nhắn.';
+  } else {
+    showToast('Đã thu hồi tin nhắn.');
+  }
 }
 
 // ====== GỬI TIN NHẮN (WORLD / DM / GROUP) ======
@@ -727,50 +761,90 @@ onMounted(() => {
                   </span>
                 </button>
                 <div class="wchat-meta-right">
-                  <button
-                    type="button"
-                    class="wchat-tr-btn wchat-reply-btn"
-                    title="Trả lời tin nhắn này (hoặc nhấp đúp)"
-                    @click="startReply(m)"
-                  >
-                    <Reply :size="11" />
-                    <span>Trả lời</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="wchat-tr-btn"
-                    :class="{ foreign: m.lang && m.lang !== targetLang }"
-                    title="Dịch tin nhắn này"
-                    @click="handleTranslate(m)"
-                  >
-                    <Languages :size="11" />
-                    <span>{{ translations[m.id]?.loading ? '...' : (translations[m.id] && !translations[m.id].hidden ? 'Ẩn dịch' : 'Dịch') }}</span>
-                  </button>
+                  <template v-if="!m.recalled">
+                    <button
+                      type="button"
+                      class="wchat-tr-btn"
+                      title="Thả cảm xúc"
+                      @click="reactPickerMsgId = reactPickerMsgId === m.id ? '' : m.id"
+                    >
+                      <Smile :size="11" />
+                    </button>
+                    <button
+                      type="button"
+                      class="wchat-tr-btn wchat-reply-btn"
+                      title="Trả lời tin nhắn này (hoặc nhấp đúp)"
+                      @click="startReply(m)"
+                    >
+                      <Reply :size="11" />
+                      <span>Trả lời</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="wchat-tr-btn"
+                      :class="{ foreign: m.lang && m.lang !== targetLang }"
+                      title="Dịch tin nhắn này"
+                      @click="handleTranslate(m)"
+                    >
+                      <Languages :size="11" />
+                      <span>{{ translations[m.id]?.loading ? '...' : (translations[m.id] && !translations[m.id].hidden ? 'Ẩn dịch' : 'Dịch') }}</span>
+                    </button>
+                    <button
+                      v-if="canRecall(m)"
+                      type="button"
+                      class="wchat-tr-btn wchat-recall-btn"
+                      title="Thu hồi tin nhắn (trong 2 phút)"
+                      @click="handleRecall('WORLD', m)"
+                    >
+                      <Undo2 :size="11" />
+                      <span>Thu hồi</span>
+                    </button>
+                  </template>
                   <small>{{ formatClock(m.createdAt) }}</small>
                 </div>
               </div>
-              <div v-if="m.replyTo" class="wchat-quote">
-                <b>↩ {{ m.replyTo.displayName }}</b>
-                <span>{{ m.replyTo.text }}</span>
+              <div v-if="reactPickerMsgId === m.id && !m.recalled" class="wchat-react-picker">
+                <button v-for="em in REACTION_EMOJIS" :key="em" type="button" @click="handleReact('WORLD', m, em)">
+                  {{ em }}
+                </button>
               </div>
-              <p>{{ m.text }}</p>
-              <div v-if="translations[m.id] && !translations[m.id].hidden && !translations[m.id].loading" class="wchat-tr-box">
-                <span v-if="translations[m.id].error" class="wchat-tr-err">{{ translations[m.id].error }}</span>
-                <template v-else>
-                  <small>🌐 Dịch ({{ targetLang.toUpperCase() }}):</small>
-                  <span>{{ translations[m.id].text }}</span>
-                </template>
-              </div>
-              <button
-                v-if="m.invite?.kind === 'WORLD_JOIN' && m.invite?.worldId"
-                type="button"
-                class="wchat-join-card"
-                :disabled="joiningInviteId === m.invite.worldId"
-                @click="handleAcceptInvite(m.invite)"
-              >
-                <Swords :size="13" />
-                <span>{{ joiningInviteId === m.invite.worldId ? 'Đang vào...' : (m.invite.label || 'Vào Map Chung') }}</span>
-              </button>
+              <p v-if="m.recalled" class="wchat-recalled">Tin nhắn đã được thu hồi</p>
+              <template v-else>
+                <div v-if="m.replyTo" class="wchat-quote">
+                  <b>↩ {{ m.replyTo.displayName }}</b>
+                  <span>{{ m.replyTo.text }}</span>
+                </div>
+                <p>{{ m.text }}</p>
+                <div v-if="translations[m.id] && !translations[m.id].hidden && !translations[m.id].loading" class="wchat-tr-box">
+                  <span v-if="translations[m.id].error" class="wchat-tr-err">{{ translations[m.id].error }}</span>
+                  <template v-else>
+                    <small>🌐 Dịch ({{ targetLang.toUpperCase() }}):</small>
+                    <span>{{ translations[m.id].text }}</span>
+                  </template>
+                </div>
+                <button
+                  v-if="m.invite?.kind === 'WORLD_JOIN' && m.invite?.worldId"
+                  type="button"
+                  class="wchat-join-card"
+                  :disabled="joiningInviteId === m.invite.worldId"
+                  @click="handleAcceptInvite(m.invite)"
+                >
+                  <Swords :size="13" />
+                  <span>{{ joiningInviteId === m.invite.worldId ? 'Đang vào...' : (m.invite.label || 'Vào Map Chung') }}</span>
+                </button>
+                <div v-if="reactionEntries(m).length" class="wchat-reactions">
+                  <button
+                    v-for="r in reactionEntries(m)"
+                    :key="r.emoji"
+                    type="button"
+                    class="wchat-react-pill"
+                    :class="{ mine: r.mine }"
+                    @click="handleReact('WORLD', m, r.emoji)"
+                  >
+                    {{ r.emoji }} <b>{{ r.count }}</b>
+                  </button>
+                </div>
+              </template>
             </article>
           </div>
 
@@ -840,48 +914,87 @@ onMounted(() => {
                     <div class="wchat-meta">
                       <b>{{ m.fromIcon || '⚔️' }} {{ m.fromName }}</b>
                       <div class="wchat-meta-right">
-                        <button
-                          type="button"
-                          class="wchat-tr-btn wchat-reply-btn"
-                          title="Trả lời tin nhắn này"
-                          @click="startReply(m)"
-                        >
-                          <Reply :size="11" />
-                          <span>Trả lời</span>
-                        </button>
-                        <button
-                          type="button"
-                          class="wchat-tr-btn"
-                          :class="{ foreign: m.lang && m.lang !== targetLang }"
-                          @click="handleTranslate(m)"
-                        >
-                          <Languages :size="11" />
-                          <span>{{ translations[m.id]?.loading ? '...' : (translations[m.id] && !translations[m.id].hidden ? 'Ẩn' : 'Dịch') }}</span>
-                        </button>
+                        <template v-if="!m.recalled">
+                          <button
+                            type="button"
+                            class="wchat-tr-btn"
+                            title="Thả cảm xúc"
+                            @click="reactPickerMsgId = reactPickerMsgId === m.id ? '' : m.id"
+                          >
+                            <Smile :size="11" />
+                          </button>
+                          <button
+                            type="button"
+                            class="wchat-tr-btn wchat-reply-btn"
+                            title="Trả lời tin nhắn này"
+                            @click="startReply(m)"
+                          >
+                            <Reply :size="11" />
+                            <span>Trả lời</span>
+                          </button>
+                          <button
+                            type="button"
+                            class="wchat-tr-btn"
+                            :class="{ foreign: m.lang && m.lang !== targetLang }"
+                            @click="handleTranslate(m)"
+                          >
+                            <Languages :size="11" />
+                            <span>{{ translations[m.id]?.loading ? '...' : (translations[m.id] && !translations[m.id].hidden ? 'Ẩn' : 'Dịch') }}</span>
+                          </button>
+                          <button
+                            v-if="canRecall(m)"
+                            type="button"
+                            class="wchat-tr-btn wchat-recall-btn"
+                            title="Thu hồi tin nhắn (trong 2 phút)"
+                            @click="handleRecall('DM', m)"
+                          >
+                            <Undo2 :size="11" />
+                          </button>
+                        </template>
                         <small>{{ formatClock(m.createdAt) }}</small>
                       </div>
                     </div>
-                    <div v-if="m.replyTo" class="wchat-quote">
-                      <b>↩ {{ m.replyTo.displayName }}</b>
-                      <span>{{ m.replyTo.text }}</span>
+                    <div v-if="reactPickerMsgId === m.id && !m.recalled" class="wchat-react-picker">
+                      <button v-for="em in REACTION_EMOJIS" :key="em" type="button" @click="handleReact('DM', m, em)">
+                        {{ em }}
+                      </button>
                     </div>
-                    <p>{{ m.text }}</p>
-                    <div v-if="translations[m.id] && !translations[m.id].hidden && !translations[m.id].loading" class="wchat-tr-box">
-                      <span v-if="translations[m.id].error" class="wchat-tr-err">{{ translations[m.id].error }}</span>
-                      <template v-else>
-                        <small>🌐 Dịch:</small>
-                        <span>{{ translations[m.id].text }}</span>
-                      </template>
-                    </div>
-                    <button
-                      v-if="m.invite?.kind === 'WORLD_JOIN' && m.invite?.worldId"
-                      type="button"
-                      class="wchat-join-card"
-                      @click="handleAcceptInvite(m.invite)"
-                    >
-                      <Swords :size="13" />
-                      <span>{{ m.invite.label || 'Vào Map Chung' }}</span>
-                    </button>
+                    <p v-if="m.recalled" class="wchat-recalled">Tin nhắn đã được thu hồi</p>
+                    <template v-else>
+                      <div v-if="m.replyTo" class="wchat-quote">
+                        <b>↩ {{ m.replyTo.displayName }}</b>
+                        <span>{{ m.replyTo.text }}</span>
+                      </div>
+                      <p>{{ m.text }}</p>
+                      <div v-if="translations[m.id] && !translations[m.id].hidden && !translations[m.id].loading" class="wchat-tr-box">
+                        <span v-if="translations[m.id].error" class="wchat-tr-err">{{ translations[m.id].error }}</span>
+                        <template v-else>
+                          <small>🌐 Dịch:</small>
+                          <span>{{ translations[m.id].text }}</span>
+                        </template>
+                      </div>
+                      <button
+                        v-if="m.invite?.kind === 'WORLD_JOIN' && m.invite?.worldId"
+                        type="button"
+                        class="wchat-join-card"
+                        @click="handleAcceptInvite(m.invite)"
+                      >
+                        <Swords :size="13" />
+                        <span>{{ m.invite.label || 'Vào Map Chung' }}</span>
+                      </button>
+                      <div v-if="reactionEntries(m).length" class="wchat-reactions">
+                        <button
+                          v-for="r in reactionEntries(m)"
+                          :key="r.emoji"
+                          type="button"
+                          class="wchat-react-pill"
+                          :class="{ mine: r.mine }"
+                          @click="handleReact('DM', m, r.emoji)"
+                        >
+                          {{ r.emoji }} <b>{{ r.count }}</b>
+                        </button>
+                      </div>
+                    </template>
                   </article>
                 </div>
               </template>
@@ -928,8 +1041,11 @@ onMounted(() => {
                   placeholder="Đặt tên nhóm (VD: Hội Đánh Kinh Châu)..."
                   class="wgrp-input"
                 />
-                <div class="wgrp-pick-label">Chọn thành viên mời vào nhóm ({{ selectedInviteIds.length }}):</div>
-                <div class="wgrp-pick-grid">
+                <div class="wgrp-pick-label">Chọn bạn bè đã kết bạn để mời ({{ selectedInviteIds.length }}/{{ inviteCandidateList.length }}):</div>
+                <div v-if="!inviteCandidateList.length" class="wsb-empty">
+                  Bạn chưa kết bạn với ai. Vẫn có thể bấm <b>Lập Nhóm Ngay</b> rồi gửi Mã nhóm, hoặc bấm vào tên người chơi ở <b>Thế Giới</b> để kết bạn trước!
+                </div>
+                <div v-else class="wgrp-pick-grid">
                   <button
                     v-for="c in inviteCandidateList"
                     :key="c.userId"
@@ -979,50 +1095,87 @@ onMounted(() => {
                         {{ m.rankIcon || '⚔️' }} {{ m.displayName }}
                       </button>
                       <div class="wchat-meta-right">
-                        <button
-                          v-if="m.userId !== 'system'"
-                          type="button"
-                          class="wchat-tr-btn wchat-reply-btn"
-                          title="Trả lời tin nhắn này"
-                          @click="startReply(m)"
-                        >
-                          <Reply :size="11" />
-                          <span>Trả lời</span>
-                        </button>
-                        <button
-                          v-if="m.userId !== 'system'"
-                          type="button"
-                          class="wchat-tr-btn"
-                          :class="{ foreign: m.lang && m.lang !== targetLang }"
-                          @click="handleTranslate(m)"
-                        >
-                          <Languages :size="11" />
-                          <span>{{ translations[m.id]?.loading ? '...' : (translations[m.id] && !translations[m.id].hidden ? 'Ẩn' : 'Dịch') }}</span>
-                        </button>
+                        <template v-if="m.userId !== 'system' && !m.recalled">
+                          <button
+                            type="button"
+                            class="wchat-tr-btn"
+                            title="Thả cảm xúc"
+                            @click="reactPickerMsgId = reactPickerMsgId === m.id ? '' : m.id"
+                          >
+                            <Smile :size="11" />
+                          </button>
+                          <button
+                            type="button"
+                            class="wchat-tr-btn wchat-reply-btn"
+                            title="Trả lời tin nhắn này"
+                            @click="startReply(m)"
+                          >
+                            <Reply :size="11" />
+                            <span>Trả lời</span>
+                          </button>
+                          <button
+                            type="button"
+                            class="wchat-tr-btn"
+                            :class="{ foreign: m.lang && m.lang !== targetLang }"
+                            @click="handleTranslate(m)"
+                          >
+                            <Languages :size="11" />
+                            <span>{{ translations[m.id]?.loading ? '...' : (translations[m.id] && !translations[m.id].hidden ? 'Ẩn' : 'Dịch') }}</span>
+                          </button>
+                          <button
+                            v-if="canRecall(m)"
+                            type="button"
+                            class="wchat-tr-btn wchat-recall-btn"
+                            title="Thu hồi tin nhắn (trong 2 phút)"
+                            @click="handleRecall('GROUP', m)"
+                          >
+                            <Undo2 :size="11" />
+                          </button>
+                        </template>
                         <small>{{ formatClock(m.createdAt) }}</small>
                       </div>
                     </div>
-                    <div v-if="m.replyTo" class="wchat-quote">
-                      <b>↩ {{ m.replyTo.displayName }}</b>
-                      <span>{{ m.replyTo.text }}</span>
+                    <div v-if="reactPickerMsgId === m.id && !m.recalled" class="wchat-react-picker">
+                      <button v-for="em in REACTION_EMOJIS" :key="em" type="button" @click="handleReact('GROUP', m, em)">
+                        {{ em }}
+                      </button>
                     </div>
-                    <p>{{ m.text }}</p>
-                    <div v-if="translations[m.id] && !translations[m.id].hidden && !translations[m.id].loading" class="wchat-tr-box">
-                      <span v-if="translations[m.id].error" class="wchat-tr-err">{{ translations[m.id].error }}</span>
-                      <template v-else>
-                        <small>🌐 Dịch:</small>
-                        <span>{{ translations[m.id].text }}</span>
-                      </template>
-                    </div>
-                    <button
-                      v-if="m.invite?.kind === 'WORLD_JOIN' && m.invite?.worldId"
-                      type="button"
-                      class="wchat-join-card"
-                      @click="handleAcceptInvite(m.invite)"
-                    >
-                      <Swords :size="13" />
-                      <span>{{ m.invite.label || 'Vào Map Chung' }}</span>
-                    </button>
+                    <p v-if="m.recalled" class="wchat-recalled">Tin nhắn đã được thu hồi</p>
+                    <template v-else>
+                      <div v-if="m.replyTo" class="wchat-quote">
+                        <b>↩ {{ m.replyTo.displayName }}</b>
+                        <span>{{ m.replyTo.text }}</span>
+                      </div>
+                      <p>{{ m.text }}</p>
+                      <div v-if="translations[m.id] && !translations[m.id].hidden && !translations[m.id].loading" class="wchat-tr-box">
+                        <span v-if="translations[m.id].error" class="wchat-tr-err">{{ translations[m.id].error }}</span>
+                        <template v-else>
+                          <small>🌐 Dịch:</small>
+                          <span>{{ translations[m.id].text }}</span>
+                        </template>
+                      </div>
+                      <button
+                        v-if="m.invite?.kind === 'WORLD_JOIN' && m.invite?.worldId"
+                        type="button"
+                        class="wchat-join-card"
+                        @click="handleAcceptInvite(m.invite)"
+                      >
+                        <Swords :size="13" />
+                        <span>{{ m.invite.label || 'Vào Map Chung' }}</span>
+                      </button>
+                      <div v-if="reactionEntries(m).length" class="wchat-reactions">
+                        <button
+                          v-for="r in reactionEntries(m)"
+                          :key="r.emoji"
+                          type="button"
+                          class="wchat-react-pill"
+                          :class="{ mine: r.mine }"
+                          @click="handleReact('GROUP', m, r.emoji)"
+                        >
+                          {{ r.emoji }} <b>{{ r.count }}</b>
+                        </button>
+                      </div>
+                    </template>
                   </article>
                 </div>
               </template>
@@ -1531,6 +1684,65 @@ onMounted(() => {
   border-color: rgba(230, 184, 92, 0.42);
   background: rgba(230, 184, 92, 0.14);
   color: #f6dc9b;
+}
+.wchat-recall-btn {
+  border-color: rgba(248, 113, 113, 0.42);
+  background: rgba(185, 28, 28, 0.18);
+  color: #fecaca;
+}
+.wchat-recalled {
+  font-style: italic;
+  color: var(--muted) !important;
+  font-size: 12px !important;
+}
+.wchat-react-picker {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 99px;
+  background: rgba(12, 16, 26, 0.92);
+  border: 1px solid rgba(230, 184, 92, 0.45);
+  justify-self: end;
+}
+.wchat-react-picker button {
+  width: 26px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 14px;
+  cursor: pointer;
+  transition: transform 140ms ease;
+}
+.wchat-react-picker button:hover {
+  transform: scale(1.22);
+  background: rgba(255, 255, 255, 0.08);
+}
+.wchat-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+.wchat-react-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e6d8bd;
+  font-size: 11px;
+  cursor: pointer;
+}
+.wchat-react-pill.mine {
+  border-color: rgba(230, 184, 92, 0.7);
+  background: rgba(230, 184, 92, 0.18);
+  color: #fff6de;
+}
+.wchat-react-pill b {
+  font-size: 10.5px;
 }
 .wchat-tr-btn:hover {
   border-color: var(--gold);

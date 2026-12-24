@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
 import pool from '../config/db.js';
 
-const MAX_WORLD_MESSAGES = 90;
-const MAX_THREAD_MESSAGES = 80;
+const MAX_WORLD_MESSAGES = 100;
+const MAX_THREAD_MESSAGES = 100;
+const RECALL_WINDOW_MS = 120000; // Thu hồi tin nhắn trong vòng 2 phút (120 giây)
+const ALLOWED_REACTIONS = new Set(['👍', '😂', '🔥', '❤️', '😮']);
 const MAX_TRANSLATE_CACHE = 600;
 const USER_RATE_LIMIT_MS = 1000;
 
@@ -1968,4 +1970,170 @@ export function sendGroupMessage(sender, { groupId, text = '', invite = null, re
   }
 
   return { ok: true, message: msg };
+}
+
+// ============================================================================
+// 7. THẢ CẢM XÚC (REACTIONS) & THU HỒI TIN NHẮN TRONG 2 PHÚT (RECALL)
+// ============================================================================
+function findMessageContainer(userId, { scope = 'WORLD', messageId, peerId, groupId } = {}) {
+  const cleanScope = String(scope || 'WORLD').toUpperCase();
+  if (cleanScope === 'WORLD') {
+    const msg = worldMessages.find((m) => m.id === messageId);
+    return msg ? { scope: 'WORLD', msg, group: null, thread: null } : null;
+  }
+  if (cleanScope === 'DM' && peerId) {
+    const thread = dmThreads.get(getDmKey(userId, peerId));
+    if (!thread) return null;
+    const msg = thread.messages.find((m) => m.id === messageId);
+    return msg ? { scope: 'DM', msg, group: null, thread } : null;
+  }
+  if (cleanScope === 'GROUP' && groupId) {
+    const group = chatGroups.get(groupId);
+    if (!group || !group.members.has(userId)) return null;
+    const msg = group.messages.find((m) => m.id === messageId);
+    return msg ? { scope: 'GROUP', msg, group, thread: null } : null;
+  }
+  return null;
+}
+
+function broadcastToScope(found, eventName, payload) {
+  if (!ioRef) return;
+  if (found.scope === 'WORLD') {
+    ioRef.emit(eventName, payload);
+  } else if (found.scope === 'DM' && found.thread) {
+    for (const [uid, info] of found.thread.participants.entries()) {
+      if (!info.isBot) ioRef.to(`user:${uid}`).emit(eventName, payload);
+    }
+  } else if (found.scope === 'GROUP' && found.group) {
+    for (const m of found.group.members.values()) {
+      if (!m.isBot) ioRef.to(`user:${m.id}`).emit(eventName, payload);
+    }
+  }
+}
+
+export function toggleMessageReaction(user, { scope = 'WORLD', messageId, emoji, peerId, groupId } = {}) {
+  if (!user?.id) return { ok: false, error: 'Chưa đăng nhập.' };
+  if (!ALLOWED_REACTIONS.has(emoji)) return { ok: false, error: 'Biểu cảm không hợp lệ.' };
+  const found = findMessageContainer(user.id, { scope, messageId, peerId, groupId });
+  if (!found || found.msg.recalled || found.msg.userId === 'system') {
+    return { ok: false, error: 'Không thể thả cảm xúc tin nhắn này.' };
+  }
+  if (!found.msg.reactions || typeof found.msg.reactions !== 'object') {
+    found.msg.reactions = {};
+  }
+  const current = Array.isArray(found.msg.reactions[emoji]) ? [...found.msg.reactions[emoji]] : [];
+  const idx = current.indexOf(user.id);
+  if (idx >= 0) current.splice(idx, 1);
+  else current.push(user.id);
+
+  if (current.length) found.msg.reactions[emoji] = current;
+  else delete found.msg.reactions[emoji];
+
+  const payload = {
+    scope: found.scope,
+    messageId: found.msg.id,
+    peerId: peerId || null,
+    groupId: groupId || null,
+    reactions: { ...found.msg.reactions },
+  };
+  broadcastToScope(found, 'chat:msg:reacted', payload);
+  return { ok: true, ...payload };
+}
+
+export function recallMessage(user, { scope = 'WORLD', messageId, peerId, groupId } = {}) {
+  if (!user?.id) return { ok: false, error: 'Chưa đăng nhập.' };
+  const found = findMessageContainer(user.id, { scope, messageId, peerId, groupId });
+  if (!found) return { ok: false, error: 'Không tìm thấy tin nhắn.' };
+  const ownerId = found.msg.userId || found.msg.fromUserId;
+  if (ownerId !== user.id) return { ok: false, error: 'Bạn chỉ có thể thu hồi tin nhắn của mình.' };
+  if (found.msg.recalled) return { ok: true, alreadyRecalled: true };
+
+  const ageMs = Date.now() - new Date(found.msg.createdAt).getTime();
+  if (ageMs > RECALL_WINDOW_MS) {
+    return { ok: false, error: 'Đã quá thời hạn 2 phút để thu hồi tin nhắn này.' };
+  }
+
+  found.msg.recalled = true;
+  found.msg.text = '';
+  found.msg.invite = null;
+  found.msg.replyTo = null;
+  found.msg.reactions = {};
+
+  const payload = {
+    scope: found.scope,
+    messageId: found.msg.id,
+    peerId: peerId || null,
+    groupId: groupId || null,
+  };
+  broadcastToScope(found, 'chat:msg:recalled', payload);
+  return { ok: true, ...payload };
+}
+
+// ============================================================================
+// 8. ĐỒNG BỘ 34 TÀI KHOẢN TOÀN CẦU VÀO BẢNG XẾP HẠNG THẾ GIỚI (LEADERBOARD)
+// ============================================================================
+const RANK_TIERS_POOL = [
+  { code: 'CAO_THU', index: 6 },
+  { code: 'TINH_ANH', index: 5 },
+  { code: 'KIM_CUONG', index: 4 },
+  { code: 'BACH_KIM', index: 3 },
+  { code: 'VANG', index: 2 },
+];
+
+function deterministicHash(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h >>> 0);
+}
+
+export function getGlobalChatLeaderboardEntries() {
+  return BOT_PERSONAS.map((p, idx) => {
+    const h = deterministicHash(p.id);
+    // Phân bổ tự nhiên từ Cao Thủ -> Tinh Anh -> Kim Cương -> Bạch Kim -> Vàng
+    const tierSlot = idx < 4 ? 0 : idx < 11 ? 1 : idx < 20 ? 2 : idx < 28 ? 3 : 4;
+    const tier = RANK_TIERS_POOL[tierSlot];
+    const stars = 1 + (h % 5);
+    const points = 180 + (h % 790);
+    const totalMatches = 14 + (h % 48);
+    const totalKills = 28000 + (h % 145000);
+    const maxKillsInMatch = 4200 + (h % 16500);
+    const totalSiegeKilled = 80 + (h % 460);
+    const citiesPerMin = Number((1.15 + ((h % 260) / 100)).toFixed(2));
+    const bestDurationSec = 135 + (h % 290);
+    const maxCities = 12 + (h % 34);
+    const sssCount = tierSlot <= 1 ? 2 + (h % 7) : (h % 3);
+    const ssCount = 3 + (h % 9);
+    const sCount = 5 + (h % 12);
+    const highGradeCount = sssCount + ssCount + sCount;
+    const avgScore = Math.min(98, 68 + (4 - tierSlot) * 5 + (h % 11));
+
+    return {
+      user_id: p.id,
+      username: p.id.replace(/^u_/, ''),
+      display_name: p.name,
+      avatar_url: null,
+      is_bot: 0, // Ẩn tag BOT để đồng bộ như người chơi thật trên server
+      is_online: 1,
+      rank_tier: tier.code,
+      rank_tier_index: tier.index,
+      rank_stars: stars,
+      rank_points: points,
+      peak_rank: tier.code,
+      total_kills: totalKills,
+      max_kills_in_match: maxKillsInMatch,
+      total_siege_killed: totalSiegeKilled,
+      total_matches: totalMatches,
+      cities_per_min: citiesPerMin,
+      best_duration_sec: bestDurationSec,
+      max_cities: maxCities,
+      high_grade_count: highGradeCount,
+      sss_count: sssCount,
+      ss_count: ssCount,
+      s_count: sCount,
+      avg_score: avgScore,
+    };
+  });
 }

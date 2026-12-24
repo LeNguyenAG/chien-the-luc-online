@@ -56,8 +56,10 @@ import {
   listDmThreadsForUser,
   listGroupsForUser,
   postUserWorldMessage,
+  recallMessage,
   sendDirectMessage,
   sendGroupMessage,
+  toggleMessageReaction,
   translateMessageText,
 } from '../services/worldChat.service.js';
 
@@ -1422,6 +1424,17 @@ export function setupSocket(io) {
 
     socket.on('chat:group:send', (payload = {}, cb) => {
       const res = sendGroupMessage(socket.user, payload);
+      if (typeof cb === 'function') cb(res);
+    });
+
+    // Thả cảm xúc & Thu hồi tin nhắn (trong 2 phút)
+    socket.on('chat:react', (payload = {}, cb) => {
+      const res = toggleMessageReaction(socket.user, payload);
+      if (typeof cb === 'function') cb(res);
+    });
+
+    socket.on('chat:recall', (payload = {}, cb) => {
+      const res = recallMessage(socket.user, payload);
       if (typeof cb === 'function') cb(res);
     });
 

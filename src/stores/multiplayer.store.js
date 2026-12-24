@@ -152,12 +152,51 @@ const state = reactive({
       if (!msg?.id) return;
       if (state.worldChatMessages.some((m) => m.id === msg.id)) return;
       state.worldChatMessages.push(msg);
-      if (state.worldChatMessages.length > 90) {
-        state.worldChatMessages.splice(0, state.worldChatMessages.length - 90);
+      if (state.worldChatMessages.length > 100) {
+        state.worldChatMessages.splice(0, state.worldChatMessages.length - 100);
       }
       if (!state.worldChatOpen) {
         state.worldChatUnread = Math.min(99, state.worldChatUnread + 1);
       }
+    });
+
+    const patchChatMessage = ({ scope, messageId, peerId, groupId }, updater) => {
+      if (scope === 'WORLD') {
+        const m = state.worldChatMessages.find((item) => item.id === messageId);
+        if (m) updater(m);
+      } else if (scope === 'DM') {
+        const keys = peerId ? [peerId] : Object.keys(state.dmMessagesByPeer);
+        for (const k of keys) {
+          const m = (state.dmMessagesByPeer[k] || []).find((item) => item.id === messageId);
+          if (m) updater(m);
+        }
+        // Fallback: tìm trong tất cả DM threads (vì peerId từ người gửi có thể khác phía người nhận)
+        for (const list of Object.values(state.dmMessagesByPeer)) {
+          const m = (list || []).find((item) => item.id === messageId);
+          if (m) updater(m);
+        }
+      } else if (scope === 'GROUP' && groupId) {
+        const m = (state.groupMessagesById[groupId] || []).find((item) => item.id === messageId);
+        if (m) updater(m);
+      }
+    };
+
+    socket.on('chat:msg:reacted', (payload = {}) => {
+      if (!payload.messageId) return;
+      patchChatMessage(payload, (m) => {
+        m.reactions = payload.reactions || {};
+      });
+    });
+
+    socket.on('chat:msg:recalled', (payload = {}) => {
+      if (!payload.messageId) return;
+      patchChatMessage(payload, (m) => {
+        m.recalled = true;
+        m.text = '';
+        m.invite = null;
+        m.replyTo = null;
+        m.reactions = {};
+      });
     });
 
     socket.on('chat:dm:msg', ({ msg, peer } = {}) => {
@@ -529,7 +568,7 @@ const state = reactive({
     if (!socket) return;
     socket.emit('chat:world:join', (res) => {
       if (res?.ok) {
-        if (Array.isArray(res.messages)) state.worldChatMessages = res.messages.slice(-90);
+        if (Array.isArray(res.messages)) state.worldChatMessages = res.messages.slice(-100);
         if (Array.isArray(res.bots)) state.worldChatBots = res.bots;
         if (Array.isArray(res.dmThreads)) state.dmThreads = res.dmThreads;
         if (Array.isArray(res.groups)) state.chatGroups = res.groups;
@@ -674,6 +713,30 @@ const state = reactive({
       }
       socket.emit('chat:group:send', { groupId, text, invite, replyTo }, (res) => {
         resolve(res || { ok: false, error: 'Gửi tin thất bại.' });
+      });
+    });
+  },
+
+  reactToChatMessage({ scope = 'WORLD', messageId, emoji, peerId = null, groupId = null } = {}) {
+    return new Promise((resolve) => {
+      if (!socket || !socket.connected) {
+        resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
+        return;
+      }
+      socket.emit('chat:react', { scope, messageId, emoji, peerId, groupId }, (res) => {
+        resolve(res || { ok: false });
+      });
+    });
+  },
+
+  recallChatMessage({ scope = 'WORLD', messageId, peerId = null, groupId = null } = {}) {
+    return new Promise((resolve) => {
+      if (!socket || !socket.connected) {
+        resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
+        return;
+      }
+      socket.emit('chat:recall', { scope, messageId, peerId, groupId }, (res) => {
+        resolve(res || { ok: false });
       });
     });
   },

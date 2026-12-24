@@ -9,6 +9,7 @@ import {
   getRankTier,
 } from '../../../src/data/rank.data.js';
 import { getUserSeasonTrophies } from '../services/seasonWorld.service.js';
+import { getGlobalChatLeaderboardEntries } from '../services/worldChat.service.js';
 
 const router = Router();
 
@@ -201,7 +202,7 @@ router.get('/me', requireAuth, async (req, res) => {
 // GET /api/rank/leaderboard — Bảng xếp hạng Thế giới đa hạng mục
 router.get('/leaderboard', requireAuth, async (req, res) => {
   try {
-    const limit = Math.max(5, Math.min(50, Math.floor(Number(req.query.limit) || 20)));
+    const limit = Math.max(5, Math.min(60, Math.floor(Number(req.query.limit) || 35)));
     await ensureUserRank(req.user.id);
 
     // 1. Top Rank (Thiên Đế / Top Server)
@@ -270,9 +271,47 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
     );
 
     const myRankRow = await ensureUserRank(req.user.id);
+    const globalEntries = getGlobalChatLeaderboardEntries();
+
+    const mergeUnique = (dbRows, extraRows, sortFn) => {
+      const seen = new Set();
+      const merged = [];
+      for (const r of dbRows || []) {
+        const key = String(r.user_id || r.display_name);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(r);
+      }
+      for (const r of extraRows || []) {
+        const key = String(r.user_id || r.display_name);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(r);
+      }
+      merged.sort(sortFn);
+      return merged.slice(0, limit);
+    };
+
+    const mergedTopRank = mergeUnique(topRankRows, globalEntries, (a, b) =>
+      (Number(b.rank_tier_index || 0) - Number(a.rank_tier_index || 0))
+      || (Number(b.rank_stars || 0) - Number(a.rank_stars || 0))
+      || (Number(b.rank_points || 0) - Number(a.rank_points || 0)));
+
+    const mergedTopKills = mergeUnique(topKillsRows, globalEntries, (a, b) =>
+      (Number(b.total_kills || 0) - Number(a.total_kills || 0))
+      || (Number(b.max_kills_in_match || 0) - Number(a.max_kills_in_match || 0)));
+
+    const mergedFastest = mergeUnique(fastestRows, globalEntries, (a, b) =>
+      (Number(b.cities_per_min || 0) - Number(a.cities_per_min || 0))
+      || (Number(a.best_duration_sec || 9999) - Number(b.best_duration_sec || 9999)));
+
+    const mergedStrategist = mergeUnique(strategistRows, globalEntries, (a, b) =>
+      (Number(b.high_grade_count || 0) - Number(a.high_grade_count || 0))
+      || (Number(b.sss_count || 0) - Number(a.sss_count || 0))
+      || (Number(b.avg_score || 0) - Number(a.avg_score || 0)));
 
     return res.json({
-      topRank: topRankRows.map((r, idx) => ({
+      topRank: mergedTopRank.map((r, idx) => ({
         position: idx + 1,
         userId: r.user_id,
         username: r.username,
@@ -282,7 +321,7 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
         isOnline: Boolean(r.is_online),
         ...serializeRank(r),
       })),
-      topKills: topKillsRows.map((r, idx) => {
+      topKills: mergedTopKills.map((r, idx) => {
         const t = getRankTier(r.rank_tier);
         return {
           position: idx + 1,
@@ -301,7 +340,7 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
           totalMatches: Number(r.total_matches || 0),
         };
       }),
-      fastestCapture: fastestRows.map((r, idx) => {
+      fastestCapture: mergedFastest.map((r, idx) => {
         const t = getRankTier(r.rank_tier);
         return {
           position: idx + 1,
@@ -319,7 +358,7 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
           maxCities: Number(r.max_cities || 0),
         };
       }),
-      topStrategist: strategistRows.map((r, idx) => {
+      topStrategist: mergedStrategist.map((r, idx) => {
         const t = getRankTier(r.rank_tier);
         return {
           position: idx + 1,
