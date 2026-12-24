@@ -19,6 +19,15 @@ import {
   UPGRADE_COST_TABLE,
   useCampaignStore,
 } from '../stores/campaign.store.js';
+import SpritePortrait from './SpritePortrait.vue';
+import { GeneralBannerIcon } from './icons/index.js';
+import { resolveGeneralSpriteKey } from '../data/battleAssetManager.js';
+
+const TROOP_UPG_VISUAL = Object.freeze({
+  attack: { art: '/assets/nodes/node_ore_mine.webp', color: '#d9534f' },
+  defense: { art: '/assets/nodes/node_citadel_large.webp', color: '#4a90d9' },
+  regen: { art: '/assets/nodes/node_granary.webp', color: '#38ad82' },
+});
 
 defineProps({
   inline: { type: Boolean, default: false },
@@ -106,11 +115,11 @@ function pct(val) {
 
       <!-- Thanh tổng quan chỉ số đang hiệu lực -->
       <div class="upg-summary">
-        <span><Swords :size="13" /> {{ t('upgrade.atk') }} <b>{{ pct(campaign.bonuses.attackPct) }}</b></span>
-        <span><Shield :size="13" /> {{ t('upgrade.def') }} <b>{{ pct(campaign.bonuses.defensePct) }}</b></span>
-        <span><Flame :size="13" /> {{ t('upgrade.regen') }} <b>{{ pct(campaign.bonuses.regenPct) }}</b></span>
-        <span><Users :size="13" /> {{ t('upgrade.reserve') }} <b>+{{ campaign.bonuses.bonusReserve }}</b></span>
-        <span><Crown :size="13" /> {{ t('upgrade.genBuff') }} <b>{{ pct(campaign.bonuses.generalBuffPct) }}</b></span>
+        <span class="sum-chip st-atk"><Swords :size="13" /> {{ t('upgrade.atk') }} <b>{{ pct(campaign.bonuses.attackPct) }}</b></span>
+        <span class="sum-chip st-def"><Shield :size="13" /> {{ t('upgrade.def') }} <b>{{ pct(campaign.bonuses.defensePct) }}</b></span>
+        <span class="sum-chip st-reg"><Flame :size="13" /> {{ t('upgrade.regen') }} <b>{{ pct(campaign.bonuses.regenPct) }}</b></span>
+        <span class="sum-chip st-res"><Users :size="13" /> {{ t('upgrade.reserve') }} <b>+{{ campaign.bonuses.bonusReserve }}</b></span>
+        <span class="sum-chip st-gen"><Crown :size="13" /> {{ t('upgrade.genBuff') }} <b>{{ pct(campaign.bonuses.generalBuffPct) }}</b></span>
       </div>
 
       <nav class="upg-tabs">
@@ -131,9 +140,24 @@ function pct(val) {
       <div class="upg-body">
         <!-- TAB QUÂN ĐỘI -->
         <div v-if="activeTab === 'TROOPS'" class="troop-list">
-          <article v-for="item in troopItems" :key="item.key" class="upg-card troop-card">
-            <div class="card-icon">
-              <component :is="item.icon" :size="20" />
+          <article
+            v-for="item in troopItems"
+            :key="item.key"
+            class="upg-card troop-card"
+            :style="{ '--tc': TROOP_UPG_VISUAL[item.key]?.color || '#e6b85c' }"
+          >
+            <div class="troop-art-frame">
+              <img
+                v-if="TROOP_UPG_VISUAL[item.key]?.art"
+                :src="TROOP_UPG_VISUAL[item.key].art"
+                :alt="item.name"
+                class="troop-art-img"
+                loading="lazy"
+                decoding="async"
+              />
+              <span class="troop-art-crest">
+                <component :is="item.icon" :size="15" />
+              </span>
             </div>
 
             <div class="card-info">
@@ -143,7 +167,7 @@ function pct(val) {
               </div>
               <p>{{ item.description }}</p>
               <div class="lv-bar">
-                <div class="lv-bar-fill" :style="{ width: `${(item.level / maxLv) * 100}%` }" />
+                <div class="lv-bar-fill troop-fill" :style="{ width: `${(item.level / maxLv) * 100}%` }" />
               </div>
               <div class="stat-delta">
                 <span>{{ t('upgrade.current') }} <b>{{ item.curText }}</b></span>
@@ -179,17 +203,27 @@ function pct(val) {
             :style="{ '--gc': g.color }"
           >
             <header class="gen-head">
-              <span class="gen-badge">{{ g.badge }}</span>
-              <div class="gen-title">
-                <h3>{{ g.title }}</h3>
-                <small>{{ g.focus }}</small>
+              <div class="gen-portrait-box">
+                <SpritePortrait
+                  :sprite-key="resolveGeneralSpriteKey(g.role)"
+                  :width="72"
+                  :height="78"
+                />
+                <span class="gen-crest">
+                  <GeneralBannerIcon :role="g.role" :size="18" />
+                </span>
               </div>
-              <span class="lv-badge">Lv.{{ g.level }}/{{ maxLv }}</span>
+              <div class="gen-title">
+                <div class="card-title-row">
+                  <h3>{{ g.title }}</h3>
+                  <span class="lv-badge">Lv.{{ g.level }}/{{ maxLv }}</span>
+                </div>
+                <small>{{ g.focus }}</small>
+                <div class="lv-bar gen-bar">
+                  <div class="lv-bar-fill gen-fill" :style="{ width: `${(g.level / maxLv) * 100}%` }" />
+                </div>
+              </div>
             </header>
-
-            <div class="lv-bar">
-              <div class="lv-bar-fill gen-fill" :style="{ width: `${(g.level / maxLv) * 100}%` }" />
-            </div>
 
             <footer class="gen-foot">
               <div class="stat-delta compact">
@@ -251,23 +285,24 @@ function pct(val) {
   position: fixed;
   inset: 0;
   z-index: 120;
-  background: rgba(8, 6, 4, 0.78);
-  backdrop-filter: blur(6px);
+  background: var(--modal-backdrop);
   display: grid;
   place-items: center;
   padding: 18px;
 }
 
 .upg-modal {
-  width: min(760px, 100%);
+  width: min(820px, 100%);
   max-height: 88vh;
   display: grid;
   grid-template-rows: auto auto auto auto 1fr auto;
-  padding: 22px;
-  gap: 12px;
-  background: linear-gradient(160deg, #1d1811, #13100c);
+  padding: 22px 24px;
+  gap: 14px;
+  background:
+    radial-gradient(ellipse 52% 28% at 88% 0%, rgba(230, 184, 92, 0.13), transparent 60%),
+    linear-gradient(164deg, var(--surface-elevated), rgba(11, 15, 24, 0.98));
   border-color: var(--line-strong);
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62);
 }
 
 .upg-inline-wrap {
@@ -283,15 +318,17 @@ function pct(val) {
 .upg-head {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: 14px;
 }
 
 .upg-head h2 {
-  margin: 4px 0 0;
-  font-size: 24px;
-  font-family: Georgia, "Times New Roman", serif;
+  margin: 3px 0 0;
+  font-size: clamp(21px, 2.3vw, 26px);
+  font-family: var(--font-display);
+  letter-spacing: 0.02em;
   color: var(--gold-light);
+  text-shadow: 0 2px 10px rgba(230, 184, 92, 0.24);
 }
 
 .upg-head-right {
@@ -304,12 +341,19 @@ function pct(val) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 13px;
-  border-radius: 10px;
-  border: 1px solid var(--line-strong);
-  background: rgba(216, 174, 98, 0.14);
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: var(--radius-chamfer);
+  border: 1px solid var(--gold);
+  background: linear-gradient(180deg, rgba(176, 126, 44, 0.28), rgba(78, 52, 18, 0.42));
   color: var(--gold-light);
   font-size: 14px;
+  box-shadow: inset 0 1px 0 rgba(252, 230, 168, 0.24);
+}
+
+.upg-gold b {
+  font-family: var(--font-display);
+  font-size: 15.5px;
 }
 
 .upg-gold span {
@@ -320,55 +364,81 @@ function pct(val) {
 .upg-summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: 8px;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.025);
+  border-radius: var(--radius-chamfer);
+  background: rgba(9, 13, 21, 0.72);
   font-size: 12px;
-  color: var(--muted);
 }
 
-.upg-summary span {
+.sum-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid rgba(224, 188, 114, 0.16);
+  background: rgba(20, 26, 38, 0.72);
+  color: var(--muted);
 }
 
-.upg-summary b {
+.sum-chip b {
   color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 13px;
 }
+
+.sum-chip.st-atk svg { color: #f8a599; }
+.sum-chip.st-def svg { color: #93c5fd; }
+.sum-chip.st-reg svg { color: #7ee8be; }
+.sum-chip.st-res svg { color: #fde08a; }
+.sum-chip.st-gen svg { color: var(--gold); }
 
 .upg-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 5px;
+  gap: 7px;
+  padding: 6px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: rgba(0, 0, 0, 0.25);
+  border-radius: var(--radius-chamfer);
+  background: rgba(9, 13, 21, 0.72);
 }
 
 .upg-tabs button {
-  flex: 1 1 120px;
-  min-height: 36px;
+  flex: 1 1 130px;
+  min-height: 40px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted);
+  gap: 7px;
+  border: 1px solid rgba(224, 188, 114, 0.14);
+  border-radius: var(--radius-chamfer);
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  background: rgba(20, 26, 38, 0.65);
+  color: #cbbda2;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 750;
   cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.upg-tabs button:hover {
+  color: var(--gold-light);
+  border-color: var(--line-strong);
+  background: var(--surface-hover);
+  transform: translateY(-1px);
+}
+
+.upg-tabs button:active {
+  transform: translateY(1px) scale(0.98);
 }
 
 .upg-tabs button.active {
   color: var(--gold-light);
-  border-color: var(--line-strong);
-  background: rgba(216, 174, 98, 0.14);
+  border-color: var(--gold);
+  background: linear-gradient(180deg, rgba(168, 120, 42, 0.42), rgba(76, 52, 18, 0.64));
+  box-shadow: inset 0 1px 0 rgba(255, 240, 196, 0.32), 0 4px 12px rgba(176, 124, 36, 0.22);
 }
 
 .upg-alert {
@@ -384,31 +454,73 @@ function pct(val) {
 
 .troop-list {
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 .upg-card {
   border: 1px solid var(--line);
-  border-radius: 11px;
-  background: rgba(255, 255, 255, 0.025);
-  padding: 14px;
+  border-radius: var(--radius-chamfer);
+  background:
+    linear-gradient(162deg, rgba(25, 32, 46, 0.95), rgba(13, 17, 26, 0.98));
+  padding: 15px 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.1), 0 8px 20px rgba(3, 6, 12, 0.36);
+  transition: transform var(--dur-base) var(--ease-out), border-color var(--dur-base) ease;
+}
+
+.upg-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--line-strong);
 }
 
 .troop-card {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-columns: 92px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
+  border-left: 3px solid var(--tc, var(--gold));
+  background:
+    radial-gradient(circle at 92% 10%, color-mix(in srgb, var(--tc, var(--gold)) 12%, transparent), transparent 45%),
+    linear-gradient(162deg, rgba(25, 32, 46, 0.96), rgba(13, 17, 26, 0.98));
 }
 
-.card-icon {
-  width: 44px;
-  height: 44px;
+.troop-card:hover {
+  border-color: color-mix(in srgb, var(--tc, var(--gold)) 72%, var(--gold-light));
+}
+
+.troop-art-frame {
+  position: relative;
+  width: 92px;
+  height: 74px;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1.5px solid color-mix(in srgb, var(--tc, var(--gold)) 58%, var(--line-strong));
+  background: rgba(10, 14, 22, 0.94);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.2), 0 4px 12px rgba(0, 0, 0, 0.44);
+}
+
+.troop-art-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: contrast(1.08) saturate(1.12);
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.troop-card:hover .troop-art-img {
+  transform: scale(1.06);
+}
+
+.troop-art-crest {
+  position: absolute;
+  bottom: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
-  border-radius: 10px;
-  background: rgba(216, 174, 98, 0.12);
-  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: rgba(10, 14, 22, 0.88);
+  border: 1px solid color-mix(in srgb, var(--tc, var(--gold)) 68%, var(--gold-light));
   color: var(--gold-light);
 }
 
@@ -422,23 +534,27 @@ function pct(val) {
 .card-info h3,
 .gen-title h3 {
   margin: 0;
-  font-size: 15px;
+  font-family: var(--font-display);
+  font-size: 17.5px;
+  letter-spacing: 0.02em;
+  color: var(--gold-light);
 }
 
 .card-info p {
-  margin: 3px 0 8px;
-  font-size: 12px;
+  margin: 4px 0 9px;
+  font-size: 12.5px;
   color: var(--muted);
+  line-height: 1.45;
 }
 
 .lv-badge {
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 99px;
   font-size: 11px;
   font-weight: 800;
   color: var(--gold-light);
   border: 1px solid var(--line-strong);
-  background: rgba(216, 174, 98, 0.1);
+  background: rgba(230, 184, 92, 0.14);
   white-space: nowrap;
 }
 
@@ -447,18 +563,22 @@ function pct(val) {
   border-radius: 99px;
   background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
-  margin-bottom: 6px;
+  margin-bottom: 7px;
 }
 
 .lv-bar-fill {
   height: 100%;
   border-radius: 99px;
-  background: linear-gradient(90deg, #c99340, #f3d794);
-  transition: width 0.25s ease;
+  background: linear-gradient(90deg, #c99340, var(--gold-light));
+  transition: width 220ms ease;
+}
+
+.troop-fill {
+  background: linear-gradient(90deg, var(--tc, var(--gold)), var(--gold-light));
 }
 
 .gen-fill {
-  background: linear-gradient(90deg, var(--gc, #d8ae62), #f5e2b0);
+  background: linear-gradient(90deg, var(--gc, var(--gold)), var(--gold-light));
 }
 
 .stat-delta {
@@ -474,7 +594,7 @@ function pct(val) {
 }
 
 .next-val b {
-  color: #8ad6a7;
+  color: var(--jade-bright);
 }
 
 .max-val {
@@ -483,57 +603,94 @@ function pct(val) {
 }
 
 .upg-btn {
-  min-width: 130px;
+  min-width: 136px;
+  min-height: 44px;
   white-space: nowrap;
 }
 
 .upg-btn.sm {
-  min-width: 96px;
-  min-height: 34px;
-  padding: 0 11px;
-  font-size: 12px;
+  min-width: 104px;
+  min-height: 38px;
+  padding: 0 12px;
+  font-size: 12.5px;
 }
 
+/* ====== TAB VÕ TƯỚNG (SHARP SPRITE PORTRAITS) ====== */
 .general-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
+  gap: 12px;
 }
 
 .general-card {
   display: grid;
-  gap: 8px;
+  gap: 10px;
+  border-top: 2.5px solid color-mix(in srgb, var(--gc, var(--gold)) 78%, var(--gold-light));
+  background:
+    radial-gradient(circle at 92% 8%, color-mix(in srgb, var(--gc, var(--gold)) 13%, transparent), transparent 46%),
+    linear-gradient(162deg, rgba(25, 32, 46, 0.96), rgba(13, 17, 26, 0.98));
+}
+
+.general-card:hover {
+  border-color: color-mix(in srgb, var(--gc, var(--gold)) 76%, var(--gold-light));
+}
+
+.general-card:hover :deep(.sprite-portrait-canvas) {
+  transform: translateY(-2px) scale(1.04);
 }
 
 .gen-head {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  align-items: center;
+  gap: 12px;
 }
 
-.gen-badge {
-  width: 34px;
-  height: 34px;
+.gen-portrait-box {
+  position: relative;
+  width: 78px;
+  height: 84px;
   flex: 0 0 auto;
   display: grid;
   place-items: center;
-  border-radius: 8px;
-  font-size: 17px;
-  background: color-mix(in srgb, var(--gc, #d8ae62) 18%, transparent);
-  border: 1px solid color-mix(in srgb, var(--gc, #d8ae62) 45%, var(--line));
+  border-radius: var(--radius-chamfer);
+  border: 1.5px solid color-mix(in srgb, var(--gc, var(--gold)) 60%, rgba(252, 230, 168, 0.35));
+  background:
+    radial-gradient(circle at 50% 44%, color-mix(in srgb, var(--gc, var(--gold)) 24%, transparent), transparent 68%),
+    linear-gradient(180deg, rgba(24, 31, 46, 0.94) 0%, rgba(12, 16, 24, 0.98) 74%, rgba(32, 23, 13, 0.96) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 208, 0.2), 0 4px 12px rgba(0, 0, 0, 0.42);
+  overflow: hidden;
+}
+
+.gen-crest {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: rgba(11, 15, 24, 0.86);
+  border: 1px solid rgba(230, 184, 92, 0.45);
 }
 
 .gen-title {
   min-width: 0;
   flex: 1;
+  display: grid;
+  gap: 4px;
 }
 
 .gen-title small {
   display: block;
-  margin-top: 2px;
-  font-size: 11px;
-  line-height: 1.35;
+  font-size: 11.5px;
+  line-height: 1.38;
   color: var(--muted);
+}
+
+.gen-bar {
+  margin-top: 3px;
+  margin-bottom: 0;
 }
 
 .gen-foot {
@@ -541,8 +698,11 @@ function pct(val) {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(224, 188, 114, 0.14);
 }
 
+/* ====== TAB BẢNG CHI PHÍ ====== */
 .cost-table-wrap {
   display: grid;
   gap: 10px;
@@ -558,21 +718,29 @@ function pct(val) {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
 }
 
 .cost-table th,
 .cost-table td {
-  padding: 9px 12px;
+  padding: 9px 13px;
   text-align: left;
   border-bottom: 1px solid var(--line);
 }
 
 .cost-table th {
   color: var(--gold-light);
-  font-size: 11px;
+  font-family: var(--font-display);
+  font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(230, 184, 92, 0.1);
+}
+
+.cost-table tbody tr:nth-child(even) {
+  background: rgba(255, 255, 255, 0.02);
 }
 
 .upg-foot {
@@ -581,19 +749,24 @@ function pct(val) {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
 }
 
-@media (max-width: 640px) {
-  .troop-card {
-    grid-template-columns: 1fr;
+@media (max-width: 680px) {
+  .upg-modal {
+    padding: 15px;
   }
-  .upg-btn {
+  .troop-card {
+    grid-template-columns: 78px minmax(0, 1fr);
+  }
+  .troop-card .upg-btn {
+    grid-column: 1 / -1;
     width: 100%;
   }
-  .general-grid {
-    grid-template-columns: 1fr;
+  .troop-art-frame {
+    width: 78px;
+    height: 66px;
   }
 }
 </style>
