@@ -431,28 +431,34 @@ function pct(val) {
 }
 
 .upg-tabs button {
+  --t1: #c2412c;
+  --t2: #d4982a;
   flex: 1 1 130px;
   min-height: 40px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  border: 1px solid rgba(224, 188, 114, 0.14);
+  border: 1px solid color-mix(in srgb, var(--t1) 50%, var(--t2));
   border-radius: var(--radius-chamfer);
   clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
-  background: rgba(20, 26, 38, 0.65);
-  color: #cbbda2;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--t1) 24%, #131824), color-mix(in srgb, var(--t2) 24%, #101520));
+  color: #f4ebd8;
   font-size: 13px;
   font-weight: 750;
   cursor: pointer;
-  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, filter var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
+.upg-tabs button:nth-child(1) { --t1: #c2412c; --t2: #d4982a; }
+.upg-tabs button:nth-child(2) { --t1: #c49c28; --t2: #1f9b76; }
+.upg-tabs button:nth-child(3) { --t1: #1f9b76; --t2: #326cc4; }
+
 .upg-tabs button:hover {
-  color: var(--gold-light);
-  border-color: var(--line-strong);
-  background: var(--surface-hover);
-  transform: translateY(-1px);
+  color: #ffffff;
+  border-color: color-mix(in srgb, var(--t2) 72%, #fff3d1);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--t1) 44%, #141926), color-mix(in srgb, var(--t2) 44%, #121722));
+  transform: translateY(-1.5px);
 }
 
 .upg-tabs button:active {
@@ -460,10 +466,11 @@ function pct(val) {
 }
 
 .upg-tabs button.active {
-  color: var(--gold-light);
-  border-color: var(--gold);
-  background: linear-gradient(180deg, rgba(168, 120, 42, 0.42), rgba(76, 52, 18, 0.64));
-  box-shadow: inset 0 1px 0 rgba(255, 240, 196, 0.32), 0 4px 12px rgba(176, 124, 36, 0.22);
+  color: #ffffff;
+  border-color: color-mix(in srgb, var(--t2) 55%, #fff5d6);
+  background: linear-gradient(120deg, var(--t1), var(--t2));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 6px 16px color-mix(in srgb, var(--t1) 36%, transparent);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 
 .upg-alert {

@@ -35,6 +35,7 @@ import { useAuthStore } from '../stores/auth.store.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
 import { useCampaignStore } from '../stores/campaign.store.js';
 import { useArmyStore } from '../stores/army.store.js';
+import { useStrategyStore } from '../stores/strategy.store.js';
 import RankBadge from '../components/icons/RankBadge.vue';
 import {
   POINTS_PER_BONUS_STAR,
@@ -97,6 +98,7 @@ const campaign = useCampaignStore();
 const army = useArmyStore();
 const auth = useAuthStore();
 const mp = useMultiplayerStore();
+const strategy = useStrategyStore();
 const campaignOutcome = ref(null);
 const matchSummaryStats = ref(null);
 const prevPersonalRecords = ref(null);
@@ -925,7 +927,14 @@ const battleConfig = computed(() => {
     const enemyCode = theater.enemyCode;
     const playerRec = regionRecords.value[playerCode] || {};
     const enemyRec = regionRecords.value[enemyCode] || {};
-    const pBonus = computeCampaignPlayerBonuses(campaign.upgrades);
+    const baseBonus = computeCampaignPlayerBonuses(campaign.upgrades);
+    const docMods = strategy.getActiveDoctrine()?.mods || {};
+    const pBonus = {
+      ...baseBonus,
+      attackPct: (baseBonus.attackPct || 0) + (docMods.atkPct || 0),
+      defensePct: (baseBonus.defensePct || 0) + (docMods.defPct || 0),
+      regenPct: (baseBonus.regenPct || 0) + (docMods.regenPct || 0),
+    };
     const allowedBotRoles = new Set(bot.generals || []);
     const botGenerals = deepClone(enemyRec.generals || [])
       .filter((g) => !allowedBotRoles.size || allowedBotRoles.has(g.role))
@@ -1573,6 +1582,35 @@ function recordMatchHistoryOnce(result) {
       })
     : null;
 
+  const modeKey = isRanked
+    ? 'RANKED'
+    : props.campaignStage
+      ? 'CAMPAIGN'
+      : battleTheaterMode.value === 'NAVAL'
+        ? 'NAVAL'
+        : (props.activeRoom || activeWorld.value?.mode === 'PUBLIC_MATCH' || activeWorld.value?.mode === 'FRIENDS_PRIVATE')
+          ? 'WORLD_PK'
+          : 'CASUAL';
+  const meritReward = strategy.evaluateAndAwardMatchMerit({
+    result: finalResultStr,
+    mode: modeKey,
+    durationSec,
+    troopsKilled,
+    troopsLost,
+    siegeKilled,
+    citiesCaptured,
+    foodSent,
+    perfScore: localPerf.score,
+  });
+  if (meritReward?.goldGain > 0) {
+    campaign.gold += meritReward.goldGain;
+    campaign.persist();
+    army.gold = campaign.gold;
+    if (auth.isAuthenticated) {
+      army.syncCampaignFromLocal();
+    }
+  }
+
   matchSummaryStats.value = {
     troopsKilled,
     siegeKilled,
@@ -1584,6 +1622,7 @@ function recordMatchHistoryOnce(result) {
     performance: localPerf,
     isRanked,
     rankUpdate: localRankUpd,
+    meritReward,
     saved: false,
   };
 
@@ -3007,6 +3046,27 @@ onBeforeUnmount(() => {
             <div><span>{{ t('cv.mCities') }}</span><b>{{ matchSummaryStats.citiesCaptured }}</b></div>
             <div><span>{{ t('cv.mLost') }}</span><b class="loss-num">{{ matchSummaryStats.troopsLost.toLocaleString('vi-VN') }}</b></div>
           </div>
+
+          <div v-if="matchSummaryStats.meritReward" class="merit-reward-box">
+            <div class="mr-head">
+              <div class="mr-title">
+                <span class="mr-eyebrow">CHIẾN TÍCH THỰC CHIẾN</span>
+                <b>{{ matchSummaryStats.meritReward.featTitle }} · {{ matchSummaryStats.meritReward.featScore }}/100đ</b>
+              </div>
+              <span class="mr-time-tag" :class="matchSummaryStats.meritReward.timeTone">
+                {{ matchSummaryStats.meritReward.timeTag }}
+              </span>
+            </div>
+            <div class="mr-pills">
+              <span class="mr-pill gold">+{{ matchSummaryStats.meritReward.goldGain }} Vàng</span>
+              <span class="mr-pill merit">+{{ matchSummaryStats.meritReward.meritGain }} Công Huân</span>
+              <span class="mr-pill scroll">+{{ matchSummaryStats.meritReward.scrollGain }} Binh Pháp</span>
+            </div>
+            <small class="mr-cap-note">
+              Hạn mức Công Huân hôm nay: <b>{{ matchSummaryStats.meritReward.dailyMeritEarned }}/{{ matchSummaryStats.meritReward.dailyMeritCap }}</b>
+              <template v-if="matchSummaryStats.meritReward.meritCapHit"> · Đã qua mốc 100% (nhận 35% chống cày vô hạn)</template>
+            </small>
+          </div>
         </div>
 
         <div v-if="lastResult.newlyUnlocked?.length" class="unlocked-banner">
@@ -3434,6 +3494,22 @@ onBeforeUnmount(() => {
 .live-tab-badge{color:#fda4af !important;font-weight:900 !important}
 
 .live-battles-panel{padding:11px 13px;border-radius:12px;background:linear-gradient(145deg,rgba(42,14,22,.42),rgba(10,16,28,.9));border:1px solid rgba(251,113,133,.34);display:grid;gap:9px}
+
+.merit-reward-box{margin-top:12px;padding:12px 14px;border-radius:3px 12px 3px 12px;border:1px solid rgba(230,184,92,.44);background:radial-gradient(circle at 90% 10%,rgba(230,184,92,.14),transparent 46%),linear-gradient(160deg,rgba(22,30,46,.95),rgba(12,16,26,.98));display:grid;gap:9px}
+.mr-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.mr-title{display:grid;gap:2px}
+.mr-eyebrow{font-size:10px;font-weight:800;letter-spacing:.12em;color:var(--gold)}
+.mr-title b{font-family:var(--font-display);font-size:16px;color:var(--gold-light)}
+.mr-time-tag{padding:3px 9px;border-radius:99px;font-size:11px;font-weight:700;border:1px solid var(--line);color:var(--muted);background:rgba(255,255,255,.04)}
+.mr-time-tag.boost{color:#84f0ca;border-color:rgba(79,209,165,.52);background:rgba(56,173,130,.16)}
+.mr-time-tag.warn{color:#f4d08c;border-color:rgba(230,164,60,.48);background:rgba(230,164,60,.14)}
+.mr-pills{display:flex;flex-wrap:wrap;gap:8px}
+.mr-pill{padding:5px 11px;border-radius:99px;font-size:12.5px;font-weight:800;border:1px solid}
+.mr-pill.gold{color:#fce6a8;border-color:rgba(230,184,92,.62);background:rgba(212,146,38,.2)}
+.mr-pill.merit{color:#f3e8ff;border-color:rgba(216,180,254,.55);background:rgba(147,51,234,.22)}
+.mr-pill.scroll{color:#cbe8ff;border-color:rgba(98,172,224,.58);background:rgba(38,92,146,.28)}
+.mr-cap-note{font-size:11px;color:var(--muted)}
+.mr-cap-note b{color:var(--ink)}
 .lbp-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .lbp-head b{font-size:.82rem;color:#fecdd3}
 .lbp-head small{font-size:.7rem;color:#94a3b8}

@@ -841,28 +841,38 @@ onBeforeUnmount(() => {
 }
 
 .lobby-tabs button {
+  --t1: #b83227;
+  --t2: #d48224;
   position: relative;
   min-height: 42px;
   padding: 0 17px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid rgba(224, 185, 110, 0.18);
+  border: 1px solid color-mix(in srgb, var(--t1) 50%, var(--t2));
   border-radius: var(--radius-chamfer);
   clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
-  background: rgba(22, 17, 12, 0.62);
-  color: #d0c3a8;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--t1) 24%, #131824), color-mix(in srgb, var(--t2) 24%, #101520));
+  color: #f4ebd8;
   font-size: 13px;
   font-weight: 750;
   cursor: pointer;
-  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, filter var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
+.lobby-tabs button:nth-child(1) { --t1: #b83227; --t2: #d47c24; }
+.lobby-tabs button:nth-child(2) { --t1: #d47c24; --t2: #d8ac2e; }
+.lobby-tabs button:nth-child(3) { --t1: #c2a028; --t2: #1f9b76; }
+.lobby-tabs button:nth-child(4) { --t1: #1f9b76; --t2: #1c8cb0; }
+.lobby-tabs button:nth-child(5) { --t1: #1c8cb0; --t2: #3468c2; }
+.lobby-tabs button:nth-child(6) { --t1: #3468c2; --t2: #7248c4; }
+.lobby-tabs button:nth-child(7) { --t1: #7248c4; --t2: #be386e; }
+
 .lobby-tabs button:hover {
-  color: var(--gold-light);
-  border-color: var(--line-strong);
-  background: var(--surface-hover);
-  transform: translateY(-1px);
+  color: #ffffff;
+  border-color: color-mix(in srgb, var(--t2) 72%, #fff3d1);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--t1) 44%, #141926), color-mix(in srgb, var(--t2) 44%, #121722));
+  transform: translateY(-1.5px);
 }
 
 .lobby-tabs button:active {
@@ -870,10 +880,11 @@ onBeforeUnmount(() => {
 }
 
 .lobby-tabs button.active {
-  color: var(--gold-light);
-  border-color: var(--gold);
-  background: linear-gradient(180deg, rgba(164, 118, 42, 0.4), rgba(74, 52, 20, 0.6));
-  box-shadow: inset 0 1px 0 rgba(255, 240, 196, 0.32), 0 4px 12px rgba(176, 124, 36, 0.22);
+  color: #ffffff;
+  border-color: color-mix(in srgb, var(--t2) 55%, #fff5d6);
+  background: linear-gradient(120deg, var(--t1), var(--t2));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 6px 16px color-mix(in srgb, var(--t1) 36%, transparent);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 }
 .tab-badge {
   min-width: 18px;
@@ -891,37 +902,13 @@ onBeforeUnmount(() => {
 .ranked-cta-btn {
   color: #fff6de;
   border-color: var(--gold);
-  background: linear-gradient(180deg, var(--crimson) 0%, var(--crimson-deep) 70%, #631310 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 224, 178, 0.4), 0 6px 16px rgba(182, 42, 32, 0.34);
+  background: linear-gradient(120deg, #d13b2c 0%, #b8561e 55%, #d69828 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 228, 184, 0.42), 0 6px 16px rgba(196, 62, 32, 0.38);
 }
 
 .ranked-cta-btn:not(:disabled):hover {
   border-color: var(--gold-light);
-  box-shadow: inset 0 1px 0 rgba(255, 236, 198, 0.55), 0 8px 20px rgba(204, 52, 38, 0.42);
-}
-
-.lobby-tabs .ranked-nav-btn {
-  color: #ffd9a8;
-  border-color: rgba(204, 63, 50, 0.36);
-}
-
-.lobby-tabs .ranked-nav-btn.active {
-  color: #fff6df;
-  border-color: var(--gold);
-  background: linear-gradient(180deg, rgba(196, 52, 40, 0.78), rgba(124, 24, 18, 0.88));
-  box-shadow: inset 0 1px 0 rgba(255, 224, 182, 0.36), 0 4px 14px rgba(196, 48, 36, 0.3);
-}
-
-.lobby-tabs .tab-naval {
-  color: var(--naval-accent-light);
-  border-color: var(--naval-border);
-}
-
-.lobby-tabs .tab-naval.active {
-  color: #ecfeff;
-  border-color: var(--naval-accent);
-  background: linear-gradient(180deg, rgba(24, 118, 116, 0.78), rgba(14, 68, 74, 0.9));
-  box-shadow: inset 0 1px 0 rgba(153, 246, 228, 0.34), 0 4px 14px rgba(20, 128, 124, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 204, 0.58), 0 8px 20px rgba(212, 82, 36, 0.46);
 }
 
 .tab-new-tag {
