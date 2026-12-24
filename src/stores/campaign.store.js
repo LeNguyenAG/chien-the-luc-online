@@ -128,10 +128,6 @@ function hasAffordableUpgrade(gold, upgrades) {
     const cost = getTroopUpgradeCost(upgrades.troops[key]);
     if (cost !== null && gold >= cost) return true;
   }
-  for (const role of Object.keys(upgrades.generals)) {
-    const cost = getGeneralUpgradeCost(upgrades.generals[role]);
-    if (cost !== null && gold >= cost) return true;
-  }
   return false;
 }
 

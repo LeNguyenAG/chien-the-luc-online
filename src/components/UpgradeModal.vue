@@ -7,6 +7,7 @@ import {
   Crown,
   Flame,
   Info,
+  Lock,
   Shield,
   Swords,
   Users,
@@ -14,11 +15,13 @@ import {
 } from '@lucide/vue';
 import { t } from '../i18n/index.js';
 import { CAMPAIGN_ECONOMY } from '../data/campaign.data.js';
+import { GENERAL_UNLOCK_CHAPTER } from '../data/warfare.data.js';
 import {
   GENERAL_ROLE_META,
   UPGRADE_COST_TABLE,
   useCampaignStore,
 } from '../stores/campaign.store.js';
+import { useArmyStore } from '../stores/army.store.js';
 import SpritePortrait from './SpritePortrait.vue';
 import { GeneralBannerIcon } from './icons/index.js';
 import { resolveGeneralSpriteKey } from '../data/battleAssetManager.js';
@@ -29,11 +32,12 @@ const TROOP_UPG_VISUAL = Object.freeze({
   regen: { art: '/assets/nodes/node_granary.webp', color: '#38ad82' },
 });
 
-defineProps({
+const props = defineProps({
   inline: { type: Boolean, default: false },
 });
 const emit = defineEmits(['close']);
 const campaign = useCampaignStore();
+const army = useArmyStore();
 
 const activeTab = ref('TROOPS'); // 'TROOPS' | 'GENERALS' | 'TABLE'
 const maxLv = CAMPAIGN_ECONOMY.maxLevel;
@@ -64,22 +68,34 @@ const troopItems = computed(() => {
 const generalItems = computed(() =>
   CAMPAIGN_ECONOMY.generalUpgrade.roles.map((role) => {
     const meta = GENERAL_ROLE_META[role];
-    const level = campaign.upgrades.generals[role] || 1;
+    const armyGen = army.generals.find((g) => g.role === role);
+    const isUnlocked = armyGen ? Boolean(armyGen.isUnlocked) : false;
+    const unlockChapter = GENERAL_UNLOCK_CHAPTER[role]?.chapter || 1;
+    const level = armyGen ? Number(armyGen.level || 1) : (campaign.upgrades.generals[role] || 1);
     const cost = campaign.getGeneralCost(role);
     const isMax = cost === null || level >= maxLv;
     const curBuff = Math.round((level - 1) * CAMPAIGN_ECONOMY.generalUpgrade.buffPerLevel * 100);
     const nextBuff = Math.round(level * CAMPAIGN_ECONOMY.generalUpgrade.buffPerLevel * 100);
     return {
       ...meta,
+      isUnlocked,
+      unlockChapter,
       level,
       cost,
       isMax,
-      canAfford: !isMax && campaign.gold >= cost,
+      canAfford: isUnlocked && !isMax && army.gold >= cost,
       curBuff,
       nextBuff,
     };
   }),
 );
+
+function handleUpgradeTroop(key) {
+  const res = campaign.upgradeTroop(key);
+  if (res?.ok) {
+    army.gold = campaign.gold;
+  }
+}
 
 function pct(val) {
   return `+${Math.round((Number(val) || 0) * 100)}%`;
@@ -126,7 +142,7 @@ function pct(val) {
         <button type="button" :class="{ active: activeTab === 'TROOPS' }" @click="activeTab = 'TROOPS'">
           <Swords :size="15" /> {{ t('upgrade.tabArmy') }}
         </button>
-        <button type="button" :class="{ active: activeTab === 'GENERALS' }" @click="activeTab = 'GENERALS'">
+        <button v-if="!props.inline" type="button" :class="{ active: activeTab === 'GENERALS' }" @click="activeTab = 'GENERALS'">
           <Crown :size="15" /> {{ t('upgrade.tabGenerals') }}
         </button>
         <button type="button" :class="{ active: activeTab === 'TABLE' }" @click="activeTab = 'TABLE'">
@@ -181,7 +197,7 @@ function pct(val) {
               class="button upg-btn"
               :class="item.canAfford ? 'button-primary' : 'button-secondary'"
               :disabled="!item.canAfford"
-              @click="campaign.upgradeTroop(item.key)"
+              @click="handleUpgradeTroop(item.key)"
             >
               <template v-if="item.isMax">
                 <Check :size="15" /> {{ t('upgrade.max') }}
@@ -194,12 +210,13 @@ function pct(val) {
           </article>
         </div>
 
-        <!-- TAB VÕ TƯỚNG -->
-        <div v-else-if="activeTab === 'GENERALS'" class="general-grid">
+        <!-- TAB VÕ TƯỚNG (chỉ hiện khi mở modal độc lập; trong Quân Doanh đã có tab Võ Tướng riêng) -->
+        <div v-else-if="!props.inline && activeTab === 'GENERALS'" class="general-grid">
           <article
             v-for="g in generalItems"
             :key="g.role"
             class="upg-card general-card"
+            :class="{ locked: !g.isUnlocked }"
             :style="{ '--gc': g.color }"
           >
             <header class="gen-head">
@@ -208,6 +225,7 @@ function pct(val) {
                   :sprite-key="resolveGeneralSpriteKey(g.role)"
                   :width="72"
                   :height="78"
+                  :locked="!g.isUnlocked"
                 />
                 <span class="gen-crest">
                   <GeneralBannerIcon :role="g.role" :size="18" />
@@ -226,24 +244,29 @@ function pct(val) {
             </header>
 
             <footer class="gen-foot">
-              <div class="stat-delta compact">
-                <span>Buff: <b>+{{ g.curBuff }}%</b></span>
-                <span v-if="!g.isMax" class="next-val">→ <b>+{{ g.nextBuff }}%</b></span>
+              <div v-if="!g.isUnlocked" class="stat-delta compact">
+                <span><Lock :size="12" /> {{ t('army.unlockGeneral', { ch: g.unlockChapter }) }}</span>
               </div>
-              <button
-                type="button"
-                class="button upg-btn sm"
-                :class="g.canAfford ? 'button-primary' : 'button-secondary'"
-                :disabled="!g.canAfford"
-                @click="campaign.upgradeGeneral(g.role)"
-              >
-                <template v-if="g.isMax">
-                  <Check :size="14" /> {{ t('upgrade.max') }}
-                </template>
-                <template v-else>
-                  <Coins :size="13" /> {{ g.cost.toLocaleString('vi-VN') }}
-                </template>
-              </button>
+              <template v-else>
+                <div class="stat-delta compact">
+                  <span>Buff: <b>+{{ g.curBuff }}%</b></span>
+                  <span v-if="!g.isMax" class="next-val">→ <b>+{{ g.nextBuff }}%</b></span>
+                </div>
+                <button
+                  type="button"
+                  class="button upg-btn sm"
+                  :class="g.canAfford ? 'button-primary' : 'button-secondary'"
+                  :disabled="army.busy || !g.canAfford"
+                  @click="army.upgradeGeneral(g.role)"
+                >
+                  <template v-if="g.isMax">
+                    <Check :size="14" /> {{ t('upgrade.max') }}
+                  </template>
+                  <template v-else>
+                    <Coins :size="13" /> {{ g.cost.toLocaleString('vi-VN') }}
+                  </template>
+                </button>
+              </template>
             </footer>
           </article>
         </div>
@@ -274,7 +297,7 @@ function pct(val) {
 
       <footer class="upg-foot">
         <small class="muted">{{ t('upgrade.saveNote') }}</small>
-        <button type="button" class="button button-secondary" @click="emit('close')">{{ t('common.close') }}</button>
+        <button v-if="!props.inline" type="button" class="button button-secondary" @click="emit('close')">{{ t('common.close') }}</button>
       </footer>
     </section>
   </div>
