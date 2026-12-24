@@ -711,6 +711,7 @@ onMounted(() => {
               :key="m.id"
               class="wchat-msg"
               :class="{ mine: m.userId === auth.user?.id }"
+              @dblclick="startReply(m)"
             >
               <div class="wchat-meta">
                 <button
@@ -728,8 +729,8 @@ onMounted(() => {
                 <div class="wchat-meta-right">
                   <button
                     type="button"
-                    class="wchat-tr-btn"
-                    title="Trả lời tin nhắn này"
+                    class="wchat-tr-btn wchat-reply-btn"
+                    title="Trả lời tin nhắn này (hoặc nhấp đúp)"
                     @click="startReply(m)"
                   >
                     <Reply :size="11" />
@@ -834,17 +835,19 @@ onMounted(() => {
                     :key="m.id"
                     class="wchat-msg"
                     :class="{ mine: m.fromUserId === auth.user?.id }"
+                    @dblclick="startReply(m)"
                   >
                     <div class="wchat-meta">
                       <b>{{ m.fromIcon || '⚔️' }} {{ m.fromName }}</b>
                       <div class="wchat-meta-right">
                         <button
                           type="button"
-                          class="wchat-tr-btn"
+                          class="wchat-tr-btn wchat-reply-btn"
                           title="Trả lời tin nhắn này"
                           @click="startReply(m)"
                         >
                           <Reply :size="11" />
+                          <span>Trả lời</span>
                         </button>
                         <button
                           type="button"
@@ -964,6 +967,7 @@ onMounted(() => {
                     :key="m.id"
                     class="wchat-msg"
                     :class="{ mine: m.userId === auth.user?.id, sys: m.userId === 'system' }"
+                    @dblclick="startReply(m)"
                   >
                     <div class="wchat-meta">
                       <button
@@ -978,11 +982,12 @@ onMounted(() => {
                         <button
                           v-if="m.userId !== 'system'"
                           type="button"
-                          class="wchat-tr-btn"
+                          class="wchat-tr-btn wchat-reply-btn"
                           title="Trả lời tin nhắn này"
                           @click="startReply(m)"
                         >
                           <Reply :size="11" />
+                          <span>Trả lời</span>
                         </button>
                         <button
                           v-if="m.userId !== 'system'"
@@ -1468,6 +1473,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 6px;
   font-size: 11.5px;
 }
@@ -1520,6 +1526,11 @@ onMounted(() => {
   border-color: rgba(96, 165, 250, 0.55);
   background: rgba(37, 99, 235, 0.25);
   color: #dbeafe;
+}
+.wchat-reply-btn {
+  border-color: rgba(230, 184, 92, 0.42);
+  background: rgba(230, 184, 92, 0.14);
+  color: #f6dc9b;
 }
 .wchat-tr-btn:hover {
   border-color: var(--gold);

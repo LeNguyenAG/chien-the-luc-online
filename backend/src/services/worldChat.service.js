@@ -149,8 +149,9 @@ const BOT_PERSONAS = Object.freeze([
       'Deal này hơi căng nhưng nếu chia đôi thiên hạ thì em chốt đơn luôn!',
     ],
     dmReplies: [
-      'Chào khách quý! Bạn muốn đặt gói đồng minh 1 trận hay gói thân thiết cả mùa giải? 🏡',
-      'Uy tín 100%, không bóp team, bảo hành trọn đời luôn nha bạn ơi 💼',
+      'ê tui nghe nè, ông đang đánh map nào thế?',
+      'đang rảnh đây, có kèo nào thơm hú tui vô phụ cho',
+      'hồi nãy bên kênh thế giới chém gió cho vui thôi haha, ông cần đồng minh hả?',
     ],
     groupReplies: [
       'Chốt kèo tối nay làm 1 quả đầu tư lớn chiếm trọn Trung Nguyên nào! 🏡',
@@ -597,6 +598,254 @@ const lastSendAtByUser = new Map();
 const translateCache = new Map();
 const dmThreads = new Map();
 const chatGroups = new Map();
+const recentRepliesByThread = new Map(); // threadKey -> string[] (chống lặp câu tuyệt đối!)
+
+// ============================================================================
+// 3B. BỘ NÃO ĐỐI THOẠI TỰ NHIÊN (HIỂU NGỮ CẢNH + CHỐNG LẶP + TÙY CHỌN GEMINI)
+// ============================================================================
+const VI_INTENT_POOLS = Object.freeze({
+  callout_bot: [
+    'ủa nãy tui bấm nhầm nút tin nhắn nhanh trong game đó ba 😂 bình thường nói chuyện đàng hoàng mà',
+    'hahaha xin lỗi ông, nãy đang vừa điều quân vừa gõ nên hơi lú xíu 😅',
+    'người thật 100% nè cha nội, chẳng qua mới thua 1 ván nên đầu óc hơi lag haha',
+    'làm gì mà căng vậy ông bạn 😂 tui đang ngồi rảnh đây, nói gì nói đi',
+    'thề luôn nãy bấm lộn phím tắt gửi câu mẫu, ông đừng hiểu lầm tội tui 😭',
+    'cười xỉu, tui gõ chậm nên hay bị tưởng là máy á, ông đang đánh map nào thế?',
+  ],
+  skeptical: [
+    'thật 100% luôn, không tin lát vô map tui đánh chung cho coi',
+    'xạo làm gì ba, có được thêm vàng hay công huân đâu mà xạo 😂',
+    'tin hay không tùy ông thôi, nhưng vào trận tui không có bóp team đâu yên tâm',
+    'thiệt mà, nãy tui vừa thắng 2 trận liên tiếp bên Chiến Dịch Tự Do luôn á',
+    'ông đa nghi quá vậy haha, cứ kết bạn chơi thử 1 ván là biết liền',
+  ],
+  misunderstanding: [
+    'à tui đọc lộn tin nhắn bên kênh thế giới á, sorry ông nha 😅',
+    'ủa vậy hả, nãy mắt nhắm mắt mở tưởng ông đang rủ lập kèo haha',
+    'hì nhầm nhọt xíu, mà nãy giờ ông cày được nhiều trận chưa?',
+    'tại nhiều người nhắn quá tui nhìn nhầm á, thông cảm nha ông bạn 😅',
+  ],
+  greeting: [
+    'ê chào ông, tối nay cày map nào chưa?',
+    'hello ông bạn, đang rảnh nè có kèo gì vui không?',
+    'alo nghe nè, mới online hả ông?',
+    'chào nha, hôm nay leo rank hay đi chiếm 22 vùng thế?',
+    'yo chào bạn, nãy thấy ông trên kênh thế giới nè',
+  ],
+  play_invite: [
+    'ok luôn, ông mở map hoặc gửi thẻ map vô đây tui nhảy qua liền',
+    'đánh chế độ nào? Tranh Bá 22 vùng hay Đấu Rank đây ông?',
+    'đợi tui 30 giây chỉnh lại quân doanh rồi chiến nha ⚔️',
+    'chơi luôn, lát vô trận ông đánh cánh nào để tui biết tui bọc lót cho',
+    'ngon, đang ngứa tay đây, ông tạo phòng hay vào map chung luôn?',
+  ],
+  friend_group: [
+    'ok tui kết bạn rồi á, ông tạo nhóm kéo thêm vài người nữa cho vui đi',
+    'có nhóm nào đông đông chưa, gửi mã nhóm (NH...) qua tui vô liền',
+    'kết bạn xong rồi nha, sau này rảnh cứ hú 1 tiếng là tui có mặt',
+    'lập nhóm 3–4 người bàn chiến thuật đánh hội đồng bá chủ vui lắm á',
+  ],
+  personal_q: [
+    'tui mới chơi game này được hơn tuần à, tối rảnh hay vô cày vài ván cho đỡ chán',
+    'tui ở SG nè, hay online tầm tối với khuya, còn ông ở đâu?',
+    'gọi tui theo tên trong game là được rồi, mà ông hay cầm vùng nào nhất?',
+    'đang ngồi vừa uống nước vừa cày Chiến Dịch Tự Do nè ông',
+    'vẫn thức cày game đây, đánh nốt ván này rồi mới ngủ haha',
+  ],
+  game_loss_vent: [
+    'tui cũng mới bị úp sọt mất sạch thành hồi nãy, cay thật sự 😂',
+    'công nhận mấy map đông đánh căng thật, sơ hở chút là bị móc lốp liền',
+    'bình tĩnh làm lại ván mới ông ơi, rút kinh nghiệm thủ chắc thành chính trước',
+    'khó chịu nhất là lúc đang đẩy bên này thì bên kia có đứa đánh lén 😭',
+    'thôi kệ đi ông, thua keo này ta mở map mới làm lại, có gì tui vô phụ',
+  ],
+  game_strategy: [
+    'theo tui đầu trận cứ nâng Tháp Cung ở thành biên giới trước, đỡ mất lính oan',
+    'kỵ binh chạy nhanh nhưng máu mỏng, kẹp thêm cung thủ đi sau đánh sướng hơn nhiều',
+    'nhớ điểm danh mỗi ngày nhận Binh Pháp với đổi Trận Pháp hợp lối đánh của ông á',
+    'tuyến vận lương mà kéo dài quá dễ bị cắt lắm, chiếm xong nhớ xây kho lương gần tiền tuyến',
+    'đánh Thủy Chiến thì canh chiều gió thả hỏa thuyền là bên kia cháy sạch luôn 🔥',
+  ],
+  laugh_react: [
+    'haha vui phết, chơi game có người tám chuyện đỡ chán hẳn',
+    'cười đau bụng luôn á, server nay toàn mấy ông tấu hài 😂',
+    'haha công nhận, nhiều pha điều quân buồn cười không chịu nổi',
+    'vui là chính ông ơi, thắng thua tính sau haha',
+  ],
+  agree_ack: [
+    'ok chốt vậy nha, khi nào vào trận cứ nhắn tui',
+    'chuẩn bài luôn ông ơi, triển thôi',
+    'ngon lành, cứ thế mà làm nha bạn hiền',
+    'được đó, nghe hợp lý phết!',
+  ],
+  negative_decline: [
+    'à ok không sao đâu ông, khi nào rảnh thì chơi sau cũng được',
+    'ừ nghỉ ngơi chút đi ông, cày nhiều mỏi mắt lắm',
+    'thôi không ép haha, lúc nào hứng thì hú tui nha',
+  ],
+  thanks_bye: [
+    'không có gì đâu ông ơi, anh em chơi chung giúp nhau là chính',
+    'ok bye ông nha, ngủ ngon, mai rảnh chiến tiếp!',
+    'hẹn gặp lại trên bản đồ nhé ông bạn ⚔️',
+  ],
+  casual_chat: [
+    'à mà ông hay chơi Chiến Dịch Tự Do hay Đấu Rank hơn?',
+    'nãy bên kênh thế giới mấy bạn nước ngoài chat rôm rả ghê, bấm dịch đọc vui phết',
+    'ông nâng tướng tới cấp mấy rồi? tui cày mãi mới lên được chút xíu',
+    'lát có định mở map mới đánh từ đầu không ông?',
+    'hôm nay ông thắng được mấy ván rồi? tui mới ăn được 2 trận sát nút',
+    'công nhận giờ này vẫn còn đông người thức chơi game ghê á',
+    'ông thích cầm quân vùng nào nhất? tui hay chọn mấy vùng sát biển cho dễ thủ',
+    'nãy tui thử đổi sang đội hình toàn kỵ binh chạy nhanh mà công thành hơi đuối 😅',
+    'có khi lát tui lập 1 nhóm chat rủ mấy ông trên kênh thế giới vô tám chuyện chơi',
+    'chơi game chiến thuật kiểu này đánh 1 mình hơi buồn, có bạn đánh cùng cuốn hơn nhiều',
+  ],
+});
+
+const FOREIGN_INTENT_POOLS = Object.freeze({
+  en: {
+    greeting: ['Hey! How are your matches going today?', 'Yo! Ready to conquer a map together? ⚔️', 'Hi there! Nice to meet you on this server!'],
+    play: ['I am down! Send me a map invite or create a group and let us go 🔥', 'Sure, 2v2 or Free Conquest? I can cover your flank!', 'Give me 10 seconds to prep my army, let us roll!'],
+    callout: ['Haha sorry if my last line sounded weird, I am just multitasking while defending my base 😂', 'Bro I am real haha, just typing fast between battles!'],
+    casual: ['Haha I just used the translate button to read your message, so convenient!', 'This server is super active tonight, love it!', 'Which region do you usually main? I love cavalry flanks 🐎', 'Feel free to invite me to a group chat anytime!'],
+  },
+  ja: {
+    greeting: ['こんにちは！今日も楽しく戦おうね！⚔️', 'やっほー！一緒にマップ攻略しない？'],
+    play: ['いいね！マップに招待してくれたらすぐ行くよ🔥', '同盟組もうぜ！俺が前線を守るよ⚔️'],
+    casual: ['翻訳ボタンで読んだよ！すごく便利だね😂', '最近このゲームにハマりすぎて寝不足ｗｗ', 'またグループチャットにも誘ってね！'],
+  },
+  ko: {
+    greeting: ['안녕하세요! 오늘 게임 잘 풀리시나요? 😊', '반가워요! 같이 한 판 하실래요? ⚔️'],
+    play: ['좋아요! 맵 초대 보내주시면 바로 들어갈게요 🔥', '같이 동맹 맺고 밀어버립시다 ㅋㅋ'],
+    casual: ['번역 기능 써서 읽었어요! 진짜 편하네요 ㅋㅋ', '오늘 서버 사람 많아서 너무 재밌어요 🔥', '언제든 그룹 채팅 초대해 주세요!'],
+  },
+  zh: {
+    greeting: ['你好呀！今天战绩怎么样？🐉', '哈喽兄弟，一起开黑打一局吗？⚔️'],
+    play: ['没问题！发个地图邀请或者拉我进群，马上到🔥', '走起！你打正面我来绕后偷家哈哈'],
+    casual: ['我点翻译看懂你说的话了，这功能太方便了哈哈', '今晚服务器好热闹啊，各国玩家都在', '平时你最喜欢选哪个州开局？'],
+  },
+  th: {
+    greeting: ['สวัสดีครับ! วันนี้เล่นไปกี่ตาแล้วครับ 😊', 'หวัดดีครับ มาตีแผนที่ด้วยกันไหม ⚔️'],
+    play: ['ได้เลยครับ ส่งชวนเข้าแมพมาได้เลย พร้อมลุย 🔥', 'จัดไปครับ เดี๋ยวผมช่วยกันด้านข้างให้!'],
+    casual: ['กดแปลภาษาอ่านแล้วครับ สะดวกมากเลย 555 😂', 'คืนนี้คนเล่นเยอะมาก สนุกดีครับ!', 'ชวนเข้ากลุ่มแชทได้ตลอดเลยนะครับ'],
+  },
+  es: {
+    greeting: ['¡Hola amigo! ¿Cómo van tus batallas hoy? ⚔️', '¡Buenas! ¿Listo para conquistar el mapa?'],
+    play: ['¡Claro! Mándame invitación al mapa y entramos juntos 🔥', '¡Vamos! Yo cubro el flanco con caballería 🐎'],
+    casual: ['¡Jaja usé el botón de traducir para leerte, qué genial!', 'Qué buen ambiente hay hoy en el servidor 🌍', 'Invítame al grupo cuando quieras jugar!'],
+  },
+  fr: {
+    greeting: ['Salut ! Ça se passe bien tes parties aujourd hui ? ⚜️'],
+    play: ['Chaud ! Envoie l invitation de la carte et on fonce 🔥'],
+    casual: ['Haha j ai utilisé le bouton traduire, trop pratique !', 'Super ambiance sur ce serveur ce soir !'],
+  },
+  ru: {
+    greeting: ['Привет! Как успехи на карте сегодня? ⚔️'],
+    play: ['Погнали! Кидай приглашение на карту, я готов 🔥'],
+    casual: ['Хаха перевёл твоё сообщение кнопкой, очень удобно!', 'Сегодня на сервере очень весело!'],
+  },
+  id: {
+    greeting: ['Halo bang! Udah menang berapa kali hari ini? 🔥'],
+    play: ['Gas bang! Kirim undangan mapnya langsung aku masuk ⚔️'],
+    casual: ['Wkwk aku pencet tombol translate buat baca pesanmu, keren banget!', 'Rame banget servernya malam ini, seru!'],
+  },
+  pt: {
+    greeting: ['Salve! Como estão as batalhas hoje? ⚔️'],
+    play: ['Bora! Manda o convite do mapa que eu entro agora 🔥'],
+    casual: ['Kkkk usei o botão de traduzir pra ler, muito bom!', 'Servidor tá super animado hoje!'],
+  },
+});
+
+function pickNonRepeating(threadKey, candidates) {
+  const used = recentRepliesByThread.get(threadKey) || [];
+  const fresh = candidates.filter((c) => !used.includes(c));
+  const poolToPick = fresh.length ? fresh : candidates;
+  const chosen = pickRandom(poolToPick);
+  used.push(chosen);
+  if (used.length > 18) used.splice(0, used.length - 18);
+  recentRepliesByThread.set(threadKey, used);
+  return chosen;
+}
+
+function detectViIntent(lower) {
+  if (/con người|như người|nói gì vậy|máy móc|lặp lại|cha nội|khùng|điên|xàm|ngáo|\bbot\b|\bai\b/.test(lower)) return 'callout_bot';
+  if (/phải ko|phải không|thật không|thiệt không|thiệt hả|xạo|điêu|chém gió|tin được|bốc phét/.test(lower)) return 'skeptical';
+  if (/có nói gì đâu|đâu có nói|ủa|gì vậy|không hiểu|nói gì thế|hả\b/.test(lower)) return 'misunderstanding';
+  if (/kết bạn|\bkb\b|add|nhóm|group|bang/.test(lower)) return 'friend_group';
+  if (/chơi|map|solo|kèo|đánh|rank|vô|vào|rủ|ghép|team|đồng minh|2v2|phòng/.test(lower)) return 'play_invite';
+  if (/ở đâu|nhiêu tuổi|tên gì|nam hay nữ|làm gì|ngủ chưa|ăn chưa|rảnh không|ai vậy/.test(lower)) return 'personal_q';
+  if (/thua|cay|lag|bị loại|khó quá|mất thành|bị đánh|hành/.test(lower)) return 'game_loss_vent';
+  if (/cách|mẹo|nâng|tướng|lính|vàng|binh pháp|tháp cung|kỵ binh|thủy chiến/.test(lower)) return 'game_strategy';
+  if (/chào|hello|\bhi\b|alo|\bê\b|hé lô|\byo\b/.test(lower)) return 'greeting';
+  if (/haha|hihi|kkk|😂|🤣|cười|vui|hài|troll/.test(lower)) return 'laugh_react';
+  if (/cảm ơn|thanks|\bty\b|tạm biệt|bye|ngủ ngon|\bpp\b/.test(lower)) return 'thanks_bye';
+  if (/^ok|ừ|uh\b|được|ngon|chuẩn|đúng rồi|hay quá|đỉnh|giỏi/.test(lower)) return 'agree_ack';
+  if (/không thích|thôi|bận|chán|lười|nghỉ/.test(lower)) return 'negative_decline';
+  return 'casual_chat';
+}
+
+async function tryGeminiReply(persona, historyMessages, userText) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2800);
+  try {
+    const recent = (historyMessages || []).slice(-6)
+      .map((m) => `${m.fromName || m.displayName}: ${m.text}`)
+      .join('\n');
+    const langHint = persona.lang === 'vi'
+      ? 'Trả lời bằng tiếng Việt tự nhiên như game thủ thật (xưng tui/mình - ông/bạn), ngắn gọn 1 câu dưới 25 từ, hài hước, KHÔNG nói như robot hay CSKH, KHÔNG lặp lại câu trước.'
+      : `Reply naturally as a casual gamer in language "${persona.lang}" in 1 short sentence (under 22 words), witty and human-like.`;
+    const prompt = `Bạn là người chơi game chiến thuật Tam Quốc tên "${persona.name}" (vùng ${persona.region}). ${langHint}\nLịch sử chat gần đây:\n${recent}\nTin nhắn mới nhất của đối phương: "${userText}"\nTrả lời trực tiếp (chỉ nội dung tin nhắn, không ngoặc kép):`;
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { maxOutputTokens: 70, temperature: 0.9 },
+        }),
+        signal: controller.signal,
+      },
+    );
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const out = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim().replace(/^["']|["']$/g, '').slice(0, 220);
+    return out || null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function generateHumanReply({ persona, threadKey, userText, historyMessages = [] }) {
+  // 1. Nếu server có GEMINI_API_KEY -> dùng LLM thật trả lời siêu tự nhiên
+  const llmOut = await tryGeminiReply(persona, historyMessages, userText);
+  if (llmOut) return llmOut;
+
+  // 2. Bộ não đối thoại thông minh miễn phí (hiểu ngữ cảnh + chống lặp tuyệt đối)
+  const lower = String(userText || '').toLowerCase();
+  if (persona.lang === 'vi') {
+    const intent = detectViIntent(lower);
+    const poolLines = VI_INTENT_POOLS[intent] || VI_INTENT_POOLS.casual_chat;
+    // Nếu là lần đầu mở lời hoặc casual, trộn thêm câu riêng tự nhiên của nhân vật
+    const merged = intent === 'casual_chat'
+      ? [...poolLines, ...(persona.banter || [])]
+      : poolLines;
+    return pickNonRepeating(threadKey, merged);
+  }
+
+  // Người chơi nước ngoài
+  const fPool = FOREIGN_INTENT_POOLS[persona.lang] || FOREIGN_INTENT_POOLS.en;
+  let bucket = 'casual';
+  if (/chào|hello|\bhi\b|hey|hola|salut|안녕|こんに|你好|สวัสดี|привет/.test(lower)) bucket = 'greeting';
+  else if (/play|map|solo|2v2|team|chơi|kèo|đánh|rank|group|nhóm|alliance/.test(lower)) bucket = 'play';
+  else if (/bot|ai|real|người|con người/.test(lower) && fPool.callout) bucket = 'callout';
+  const candidates = [...(fPool[bucket] || []), ...(fPool.casual || []), ...(persona.dmReplies || [])];
+  return pickNonRepeating(threadKey, candidates);
+}
 
 let cachedPublicWorld = null;
 let cachedPublicWorldAt = 0;
@@ -974,11 +1223,31 @@ export function postUserWorldMessage(user, { text = '', invite = null, replyTo =
   if (strongTrigger || Math.random() < 0.6) {
     const replyDelay = 1800 + Math.floor(Math.random() * 2400);
     setTimeout(async () => {
-      const smart = repliedBot
-        ? { persona: repliedBot, text: pickRandom(repliedBot.dmReplies || repliedBot.banter || repliedBot.ambient), wantsInvite: false }
-        : buildSmartReply(cleanText, Boolean(safeInvite));
+      let persona = repliedBot;
+      let replyText = '';
+      let wantsInvite = false;
+
+      if (persona) {
+        replyText = await generateHumanReply({
+          persona,
+          threadKey: `world:${persona.id}`,
+          userText: cleanText,
+          historyMessages: worldMessages.slice(-6),
+        });
+      } else {
+        const smart = buildSmartReply(cleanText, Boolean(safeInvite));
+        persona = smart.persona;
+        wantsInvite = smart.wantsInvite;
+        replyText = await generateHumanReply({
+          persona,
+          threadKey: `world:${persona.id}`,
+          userText: cleanText,
+          historyMessages: worldMessages.slice(-6),
+        });
+      }
+
       let replyInvite = null;
-      if (smart.wantsInvite) {
+      if (wantsInvite) {
         const pub = await getRandomActivePublicWorld();
         if (pub) {
           replyInvite = {
@@ -991,11 +1260,11 @@ export function postUserWorldMessage(user, { text = '', invite = null, replyTo =
       }
       pushAndBroadcastWorld({
         id: `wc_${crypto.randomUUID().slice(0, 10)}`,
-        userId: smart.persona.id,
-        displayName: smart.persona.name,
-        rankIcon: smart.persona.rankIcon,
-        lang: smart.persona.lang,
-        text: smart.text,
+        userId: persona.id,
+        displayName: persona.name,
+        rankIcon: persona.rankIcon,
+        lang: persona.lang,
+        text: replyText,
         invite: replyInvite,
         replyTo: { id: msg.id, userId: msg.userId, displayName: msg.displayName, text: msg.text.slice(0, 100) },
         createdAt: new Date().toISOString(),
@@ -1003,7 +1272,7 @@ export function postUserWorldMessage(user, { text = '', invite = null, replyTo =
 
       if (strongTrigger && Math.random() < 0.45) {
         setTimeout(() => {
-          const p2 = pickPersona(smart.persona.id, 'any');
+          const p2 = pickPersona(persona.id, 'any');
           pushAndBroadcastWorld({
             id: `wc_${crypto.randomUUID().slice(0, 10)}`,
             userId: p2.id,
@@ -1187,8 +1456,14 @@ export function sendDirectMessage(sender, { peerId, peerName, peerIcon = '⚔️
   }
 
   if (botPeer) {
-    const delay = 1800 + Math.floor(Math.random() * 2400);
-    setTimeout(() => {
+    const delay = 1600 + Math.floor(Math.random() * 2200);
+    setTimeout(async () => {
+      const smartText = await generateHumanReply({
+        persona: botPeer,
+        threadKey: `dm:${thread.id}`,
+        userText: cleanText,
+        historyMessages: thread.messages.slice(-6),
+      });
       const replyMsg = {
         id: `dm_${crypto.randomUUID().slice(0, 10)}`,
         threadId: thread.id,
@@ -1197,7 +1472,7 @@ export function sendDirectMessage(sender, { peerId, peerName, peerIcon = '⚔️
         fromIcon: botPeer.rankIcon,
         toUserId: sender.id,
         lang: botPeer.lang,
-        text: pickRandom(botPeer.dmReplies || botPeer.ambient),
+        text: smartText,
         invite: null,
         createdAt: new Date().toISOString(),
       };
@@ -1488,9 +1763,15 @@ export function sendGroupMessage(sender, { groupId, text = '', invite = null, re
     .filter(Boolean);
   if (botsInGroup.length && Math.random() < 0.78) {
     const bot = pickRandom(botsInGroup);
-    const delay = 2000 + Math.floor(Math.random() * 2500);
-    setTimeout(() => {
+    const delay = 1800 + Math.floor(Math.random() * 2200);
+    setTimeout(async () => {
       if (!chatGroups.has(g.id) || !g.members.has(bot.id)) return;
+      const smartText = await generateHumanReply({
+        persona: bot,
+        threadKey: `grp:${g.id}:${bot.id}`,
+        userText: cleanText,
+        historyMessages: g.messages.slice(-6),
+      });
       const reply = {
         id: `gm_${crypto.randomUUID().slice(0, 10)}`,
         groupId: g.id,
@@ -1498,7 +1779,7 @@ export function sendGroupMessage(sender, { groupId, text = '', invite = null, re
         displayName: bot.name,
         rankIcon: bot.rankIcon,
         lang: bot.lang,
-        text: pickRandom(bot.groupReplies || bot.dmReplies || bot.banter || bot.ambient),
+        text: smartText,
         invite: null,
         createdAt: new Date().toISOString(),
       };
