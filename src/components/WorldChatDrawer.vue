@@ -127,6 +127,28 @@ const totalUnread = computed(() =>
   Math.min(99, (mp.worldChatUnread || 0) + (mp.dmUnread || 0) + (mp.groupUnread || 0)),
 );
 
+function formatPresence(isOnline, lastSeen) {
+  if (isOnline) return 'Trực tuyến';
+  if (!lastSeen) return 'Ngoại tuyến';
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(lastSeen).getTime()) / 1000));
+  if (diffSec < 60) return 'Offline vừa xong';
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `Offline ${mins} phút trước`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `Offline ${hours} giờ trước`;
+  const days = Math.floor(hours / 24);
+  return `Offline ${days} ngày trước`;
+}
+
+function getPresenceForUser(uid) {
+  if (!uid) return { isOnline: false, lastSeen: null };
+  const f = allFriends.value.find((item) => item.userId === uid);
+  if (f) return { isOnline: Boolean(f.isOnline), lastSeen: f.lastSeen || null };
+  const b = (mp.worldChatBots || []).find((item) => item.userId === uid);
+  if (b) return { isOnline: Boolean(b.isOnline), lastSeen: b.lastSeen || null };
+  return { isOnline: true, lastSeen: null };
+}
+
 const allFriends = computed(() => {
   const seen = new Set();
   const merged = [];
@@ -138,6 +160,7 @@ const allFriends = computed(() => {
       displayName: f.displayName || f.username,
       rankIcon: f.rankIcon || '⚔️',
       isOnline: Boolean(f.isOnline),
+      lastSeen: f.lastSeen || null,
       isBot: Boolean(f.isBot),
       isVirtualBot: false,
     });
@@ -145,15 +168,19 @@ const allFriends = computed(() => {
   for (const b of localBotFriends.value) {
     if (!b?.userId || seen.has(b.userId)) continue;
     seen.add(b.userId);
+    const liveBot = (mp.worldChatBots || []).find((item) => item.userId === b.userId);
     merged.push({
       userId: b.userId,
       displayName: b.displayName,
       rankIcon: b.rankIcon || '⚔️',
-      isOnline: true,
+      isOnline: liveBot ? Boolean(liveBot.isOnline) : true,
+      lastSeen: liveBot?.lastSeen || null,
       isBot: true,
       isVirtualBot: true,
     });
   }
+  // Xếp bạn bè đang Online lên trước
+  merged.sort((a, b) => Number(b.isOnline) - Number(a.isOnline));
   return merged;
 });
 
@@ -773,8 +800,12 @@ onMounted(() => {
         <!-- POPOVER TƯƠNG TÁC NHANH KHI BẤM VÀO TÊN NGƯỜI CHƠI -->
         <div v-if="selectedPerson" class="wchat-person-bar">
           <div class="wpb-info">
+            <span class="wf-dot" :class="{ on: getPresenceForUser(selectedPerson.userId).isOnline }" />
             <b>{{ selectedPerson.rankIcon }} {{ selectedPerson.displayName }}</b>
-            <small>{{ isAlreadyFriend(selectedPerson.userId) ? 'Đã là bạn bè' : 'Người chơi trực tuyến' }}</small>
+            <small>
+              {{ formatPresence(getPresenceForUser(selectedPerson.userId).isOnline, getPresenceForUser(selectedPerson.userId).lastSeen) }}
+              {{ isAlreadyFriend(selectedPerson.userId) ? ' · Bạn bè' : '' }}
+            </small>
           </div>
           <div class="wpb-acts">
             <button
@@ -973,7 +1004,15 @@ onMounted(() => {
               </div>
               <template v-else>
                 <div class="wtp-head">
-                  <b>{{ activeDmPeer.rankIcon }} {{ activeDmPeer.displayName }}</b>
+                  <div class="wtp-peer-meta">
+                    <span class="wf-dot" :class="{ on: getPresenceForUser(activeDmPeer.id).isOnline }" />
+                    <div>
+                      <b>{{ activeDmPeer.rankIcon }} {{ activeDmPeer.displayName }}</b>
+                      <small class="wtp-sub">
+                        {{ formatPresence(getPresenceForUser(activeDmPeer.id).isOnline, getPresenceForUser(activeDmPeer.id).lastSeen) }}
+                      </small>
+                    </div>
+                  </div>
                   <button
                     v-if="!isAlreadyFriend(activeDmPeer.id)"
                     type="button"
@@ -1372,7 +1411,7 @@ onMounted(() => {
                 <div class="wf-info">
                   <span class="wf-dot" :class="{ on: f.isOnline }" />
                   <b>{{ f.rankIcon }} {{ f.displayName }}</b>
-                  <small>{{ f.isOnline ? 'Trực tuyến' : 'Ngoại tuyến' }}</small>
+                  <small>{{ formatPresence(f.isOnline, f.lastSeen) }}</small>
                 </div>
                 <div class="wf-acts">
                   <button type="button" class="wpb-btn dm" @click="openDmWith(f)">
@@ -2182,6 +2221,11 @@ onMounted(() => {
   display: block;
   font-size: 12.5px;
   color: var(--gold-light);
+}
+.wtp-peer-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }
 .wtp-sub {
   font-size: 10.5px;

@@ -923,8 +923,8 @@ function buildPersonalFactReply(persona, lower) {
       `Chưa ngủ đâu, đang canh map sợ bị hàng xóm úp sọt lúc đang ngủ á 😂`,
     ]);
   }
-  // Hỏi kể chuyện cười
-  if (/kể chuyện cười|chuyện cười|tấu hài|tell me a joke|joke/.test(lower)) {
+  // Hỏi kể chuyện cười (chỉ khi người chơi thực sự yêu cầu kể)
+  if (/kể chuyện cười|kể.*chuyện vui|cho nghe chuyện cười|tell me a joke/.test(lower)) {
     return pickRandom([
       `Hôm qua mình dồn 100% quân đi đánh hàng xóm, đánh xong nhìn lại mới thấy nhà chính mình bị đứa thứ 3 chiếm từ đời nào rồi 😂`,
       `Bí kíp thắng 100% trong game này: thấy đối thủ mạnh quá thì... bấm nút Kết bạn rồi rủ nó về cùng phe! 😅`,
@@ -934,40 +934,48 @@ function buildPersonalFactReply(persona, lower) {
 }
 
 function detectViIntent(lower) {
-  if (/con người|như người|nói gì vậy|máy móc|lặp lại|cha nội|khùng|điên|xàm|ngáo|\bbot\b|\bai\b/.test(lower)) return 'callout_bot';
-  if (/phải ko|phải không|thật không|thiệt không|thiệt hả|xạo|điêu|chém gió|tin được|bốc phét/.test(lower)) return 'skeptical';
-  if (/có nói gì đâu|đâu có nói|ủa|gì vậy|không hiểu|nói gì thế|hả\b/.test(lower)) return 'misunderstanding';
-  if (/kết bạn|\bkb\b|add|nhóm|group|bang/.test(lower)) return 'friend_group';
-  if (/chơi|map|solo|kèo|đánh|rank|vô|vào|rủ|ghép|team|đồng minh|2v2|phòng|play|alliance/.test(lower)) return 'play_invite';
-  if (/thua|cay|lag|bị loại|khó quá|mất thành|bị đánh|hành/.test(lower)) return 'game_loss_vent';
-  if (/cách|mẹo|nâng|tướng|lính|vàng|binh pháp|tháp cung|kỵ binh|thủy chiến/.test(lower)) return 'game_strategy';
-  if (/chào|hello|\bhi\b|alo|\bê\b|hé lô|\byo\b|hey|hola|salut|안녕|こんに|你好|สวัสดี|привет/.test(lower)) return 'greeting';
-  if (/haha|hihi|kkk|😂|🤣|cười|vui|hài|troll/.test(lower)) return 'laugh_react';
-  if (/cảm ơn|thanks|\bty\b|tạm biệt|bye|ngủ ngon|\bpp\b/.test(lower)) return 'thanks_bye';
-  if (/^ok|ừ|uh\b|được|ngon|chuẩn|đúng rồi|hay quá|đỉnh|giỏi/.test(lower)) return 'agree_ack';
-  if (/không thích|thôi|bận|chán|lười|nghỉ/.test(lower)) return 'negative_decline';
+  const s = ` ${lower} `;
+  if (/con người|như người|nói gì vậy|máy móc|lặp lại|cha nội|khùng|điên|xàm|ngáo|hỏi cái này|trả lời cái kia|tấu hài|\sbot[\s!?.,]|\sai[\s!?.,]/.test(s)) return 'callout_bot';
+  if (/phải ko|phải không|thật không|thiệt không|thiệt hả|xạo|điêu|chém gió|tin được|bốc phét/.test(s)) return 'skeptical';
+  if (/có nói gì đâu|đâu có nói|không hiểu|hiểu ý|nói gì thế|\sủa[\s!?.,]|\sgì vậy|\shả[\s!?.,]/.test(s)) return 'misunderstanding';
+  if (/kết bạn|\skb[\s!?.,]|add friend|lập nhóm|vào nhóm|nhóm chat|\sgroup[\s!?.,]/.test(s)) return 'friend_group';
+  if (/chơi chung|vào map|lập map|solo|lập kèo|đánh rank|leo rank|vào phòng|tạo phòng|mã phòng|đồng minh|2v2|3v3|1v1/.test(s)) return 'play_invite';
+  if (/thua|cay quá|lag quá|bị loại|khó quá|mất thành|bị đánh|ăn hành/.test(s)) return 'game_loss_vent';
+  if (/cách đánh|mẹo chơi|nâng cấp|binh pháp|tháp cung|kỵ binh|thủy chiến/.test(s)) return 'game_strategy';
+  if (/xin chào|chào bạn|chào ông|hello|hé lô|alo|\shi[\s!?.,]|\sê[\s!?.,]|\syo[\s!?.,]|hey|hola|salut|안녕|こんに|你好|สวัสดี|привет/.test(s)) return 'greeting';
+  if (/haha|hihi|kkk|😂|🤣|cười xỉu|cười đau/.test(s)) return 'laugh_react';
+  if (/cảm ơn|thanks|\sty[\s!?.,]|tạm biệt|bye|ngủ ngon|\spp[\s!?.,]/.test(s)) return 'thanks_bye';
+  if (/(?:^|\s)(ok|ừ|uh|được á|ngon lành|chuẩn luôn|đúng rồi)(?:\s|$|[!?.,])/.test(lower)) return 'agree_ack';
+  if (/không thích|thôi nghỉ|đang bận|chán quá|lười quá/.test(s)) return 'negative_decline';
   return 'casual_chat';
 }
 
 async function tryLlmReply(persona, historyMessages, userText) {
-  const groqKey = process.env.GROQ_API_KEY;
-  const geminiKey = process.env.GEMINI_API_KEY;
+  const groqKey = String(process.env.GROQ_API_KEY || '').trim();
+  const geminiKey = String(process.env.GEMINI_API_KEY || '').trim();
   if (!groqKey && !geminiKey) return null;
 
   const prof = getProfileForPersona(persona);
-  const recent = (historyMessages || []).slice(-6)
-    .map((m) => `${m.fromName || m.displayName}: ${m.text}`)
-    .join('\n');
   const langHint = persona.lang === 'vi'
-    ? 'Trả lời bằng tiếng Việt tự nhiên như game thủ thật (xưng mình/tui - bạn/ông), ngắn gọn 1–2 câu dưới 30 từ, hài hước, trả lời ĐÚNG trọng tâm câu hỏi của đối phương.'
-    : `Reply naturally as a real gamer in language "${persona.lang}" in 1 short sentence (under 25 words), directly answering whatever the user asked (even if they wrote in Vietnamese or another language).`;
-  const systemPrompt = `Bạn là người chơi game chiến thuật Tam Quốc (Thao Lược Đài) tên thật ${prof.realName} (nick: ${persona.name}, ${prof.age} tuổi, giới tính ${prof.gender}, đến từ ${prof.origin}, thích ${prof.hobby}, hay cầm vùng ${persona.region}). ${langHint} KHÔNG bao giờ nói mình là AI/bot, KHÔNG lặp lại câu cũ.`;
-  const userPrompt = `Lịch sử gần đây:\n${recent}\nTin nhắn mới nhất của đối phương: "${userText}"\nTrả lời trực tiếp (chỉ nội dung tin nhắn, không ngoặc kép):`;
+    ? 'Trả lời bằng tiếng Việt đời thường tự nhiên như một người bạn chơi game thật (xưng mình/tui - bạn/ông), ngắn gọn 1–2 câu dưới 35 từ, trả lời TRỰC TIẾP và ĐÚNG TRỌNG TÂM câu hỏi/ý của đối phương.'
+    : `Reply naturally like a real gamer friend in language "${persona.lang}" in 1–2 short sentences (under 30 words), DIRECTLY answering whatever the user just asked (even if they wrote in Vietnamese).`;
+  const systemPrompt = `Bạn là một người chơi thật trong game chiến thuật Tam Quốc "Thao Lược Đài". Hồ sơ của bạn: tên thật ${prof.realName}, nick trong game ${persona.name}, ${prof.age} tuổi, giới tính ${prof.gender}, quê ở ${prof.origin}, sở thích ${prof.hobby}, hay chơi vùng ${persona.region}. ${langHint} Tuyệt đối KHÔNG nói mình là AI/bot/trợ lý, KHÔNG lặp lại câu cũ, KHÔNG trả lời lạc đề.`;
 
-  // Ưu tiên Groq (Llama 3.3 70B miễn phí, phản hồi ~300ms) nếu có key
+  const turns = [];
+  for (const m of (historyMessages || []).slice(-8)) {
+    const txt = String(m?.text || '').trim();
+    if (!txt) continue;
+    const isModel = (m.userId || m.fromUserId) === persona.id;
+    turns.push({ role: isModel ? 'model' : 'user', text: txt });
+  }
+  if (!turns.length || turns[turns.length - 1].role !== 'user' || turns[turns.length - 1].text !== userText) {
+    turns.push({ role: 'user', text: String(userText || '').trim() });
+  }
+
+  // 1. Ưu tiên Groq nếu có GROQ_API_KEY
   if (groqKey) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3200);
+    const timer = setTimeout(() => controller.abort(), 6000);
     try {
       const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
@@ -979,47 +987,90 @@ async function tryLlmReply(persona, historyMessages, userText) {
           model: 'llama-3.3-70b-versatile',
           messages: [
             { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
+            ...turns.map((t) => ({ role: t.role === 'model' ? 'assistant' : 'user', content: t.text })),
           ],
-          max_tokens: 90,
+          max_tokens: 140,
           temperature: 0.85,
         }),
         signal: controller.signal,
       });
       if (resp.ok) {
         const data = await resp.json();
-        const out = String(data?.choices?.[0]?.message?.content || '').trim().replace(/^["']|["']$/g, '').slice(0, 240);
+        const out = String(data?.choices?.[0]?.message?.content || '').trim().replace(/^["']|["']$/g, '').slice(0, 260);
         if (out) return out;
+      } else {
+        const errTxt = await resp.text().catch(() => '');
+        console.warn('[CHAT GROQ ERR]', resp.status, errTxt.slice(0, 180));
       }
-    } catch { /* fallback to gemini or built-in */ } finally {
+    } catch (e) {
+      console.warn('[CHAT GROQ EXC]', e?.message || e);
+    } finally {
       clearTimeout(timer);
     }
   }
 
-  // Gemini Flash miễn phí từ Google AI Studio nếu có GEMINI_API_KEY
+  // 2. Google Gemini API (hỗ trợ cả khóa mới AQ. và AIza., tắt thinkingBudget để phản hồi <0.6s & không tốn token ẩn!)
   if (geminiKey) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3200);
-    try {
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
-            generationConfig: { maxOutputTokens: 90, temperature: 0.85 },
-          }),
-          signal: controller.signal,
-        },
-      );
-      if (resp.ok) {
-        const data = await resp.json();
-        const out = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim().replace(/^["']|["']$/g, '').slice(0, 240);
-        if (out) return out;
+    // Hợp nhất các turn liên tiếp cùng role theo chuẩn Gemini API
+    const geminiContents = [];
+    for (const t of turns) {
+      if (geminiContents.length && geminiContents[geminiContents.length - 1].role === t.role) {
+        geminiContents[geminiContents.length - 1].parts[0].text += `\n${t.text}`;
+      } else {
+        geminiContents.push({ role: t.role, parts: [{ text: t.text }] });
       }
-    } catch { /* fallback */ } finally {
-      clearTimeout(timer);
+    }
+    if (geminiContents.length && geminiContents[0].role === 'model') {
+      geminiContents.shift();
+    }
+
+    const models = [
+      { id: 'gemini-2.5-flash-lite', noThink: false },
+      { id: 'gemini-2.5-flash', noThink: true },
+      { id: 'gemini-2.0-flash', noThink: false },
+    ];
+    for (const m of models) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7000);
+      try {
+        const genConfig = { maxOutputTokens: 180, temperature: 0.85 };
+        if (m.noThink) genConfig.thinkingConfig = { thinkingBudget: 0 };
+        const resp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${m.id}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': geminiKey,
+            },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: systemPrompt }] },
+              contents: geminiContents,
+              generationConfig: genConfig,
+            }),
+            signal: controller.signal,
+          },
+        );
+        if (resp.ok) {
+          const data = await resp.json();
+          const parts = data?.candidates?.[0]?.content?.parts || [];
+          const out = parts
+            .filter((p) => !p.thought && typeof p.text === 'string')
+            .map((p) => p.text)
+            .join('')
+            .trim()
+            .replace(/^["']|["']$/g, '')
+            .slice(0, 260);
+          if (out) return out;
+        } else {
+          const errTxt = await resp.text().catch(() => '');
+          console.warn('[CHAT GEMINI ERR]', m.id, resp.status, errTxt.slice(0, 200));
+        }
+      } catch (e) {
+        console.warn('[CHAT GEMINI EXC]', m.id, e?.message || e);
+      } finally {
+        clearTimeout(timer);
+      }
     }
   }
   return null;
@@ -1085,24 +1136,52 @@ export function getBotPersonaById(id) {
   return BOT_PERSONAS.find((b) => b.id === id) || null;
 }
 
+function getBotPresence(botId, nowMs = Date.now()) {
+  const h = deterministicHash(String(botId || 'bot'));
+  // Chu kỳ 45–90 phút khác nhau cho từng tài khoản -> luôn có ~60% Online, ~40% Offline tự nhiên
+  const cycleMin = 45 + (h % 46);
+  const onlineMin = Math.round(cycleMin * (0.52 + ((h % 20) / 100))); // 52%–71% thời gian online
+  const offsetMin = h % cycleMin;
+  const currentMin = Math.floor(nowMs / 60000);
+  const pos = (currentMin + offsetMin) % cycleMin;
+  const isOnline = pos < onlineMin;
+  if (isOnline) {
+    return { isOnline: true, lastSeen: new Date(nowMs).toISOString() };
+  }
+  const offlineMins = Math.max(1, pos - onlineMin + 1);
+  // Một số acc offline lâu hơn chút (tạo cảm giác đa dạng: vài phút đến vài giờ)
+  const extraHours = (h % 3 === 0 && offlineMins > 8) ? ((h % 3) + 1) * 60 : 0;
+  const lastSeenMs = nowMs - (offlineMins + extraHours) * 60000;
+  return { isOnline: false, lastSeen: new Date(lastSeenMs).toISOString() };
+}
+
 export function listBotPersonas() {
-  return BOT_PERSONAS.map((b) => ({
-    userId: b.id,
-    displayName: b.name,
-    rankIcon: b.rankIcon,
-    region: b.region,
-    lang: b.lang,
-    isOnline: true,
-    isBotPersona: true,
-  }));
+  const now = Date.now();
+  return BOT_PERSONAS.map((b) => {
+    const pres = getBotPresence(b.id, now);
+    return {
+      userId: b.id,
+      displayName: b.name,
+      rankIcon: b.rankIcon,
+      region: b.region,
+      lang: b.lang,
+      isOnline: pres.isOnline,
+      lastSeen: pres.lastSeen,
+      isBotPersona: true,
+    };
+  });
 }
 
 function pickRandom(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-function pickPersona(excludeId = null, langMode = 'any') {
+function pickPersona(excludeId = null, langMode = 'any', onlineOnly = true) {
   let poolList = BOT_PERSONAS.filter((b) => b.id !== excludeId);
+  if (onlineOnly) {
+    const onlineOnes = poolList.filter((b) => getBotPresence(b.id).isOnline);
+    if (onlineOnes.length) poolList = onlineOnes;
+  }
   if (langMode === 'vi') poolList = poolList.filter((b) => b.lang === 'vi');
   else if (langMode === 'foreign') poolList = poolList.filter((b) => b.lang !== 'vi');
   const list = poolList.length ? poolList : BOT_PERSONAS;
@@ -1708,7 +1787,17 @@ export function sendDirectMessage(sender, { peerId, peerName, peerIcon = '⚔️
   }
 
   if (botPeer) {
-    const delay = 1500 + Math.floor(Math.random() * 2000);
+    const pres = getBotPresence(botPeer.id);
+    // Nếu đang Offline: 65% im lặng như người thật đang off, 35% online lại chậm sau 10–18s!
+    if (!pres.isOnline && Math.random() < 0.65) {
+      return { ok: true, message: msg, threadId: thread.id };
+    }
+    // Nhịp rep tự nhiên: lúc rep nhanh (2–4.5s), lúc bận đánh rep chậm hơn (5–11s), nếu vừa onl lại thì 10–18s
+    const delay = !pres.isOnline
+      ? 10000 + Math.floor(Math.random() * 8000)
+      : Math.random() < 0.6
+        ? 2000 + Math.floor(Math.random() * 2600)
+        : 5200 + Math.floor(Math.random() * 5800);
     setTimeout(async () => {
       const generated = await generateHumanReply({
         persona: botPeer,
@@ -2189,13 +2278,15 @@ export function getGlobalChatLeaderboardEntries() {
     const highGradeCount = sssCount + ssCount + sCount;
     const avgScore = Math.min(98, 68 + (4 - tierSlot) * 5 + (h % 11));
 
+    const pres = getBotPresence(p.id);
     return {
       user_id: p.id,
       username: p.id.replace(/^u_/, ''),
       display_name: p.name,
       avatar_url: null,
       is_bot: 0, // Ẩn tag BOT để đồng bộ như người chơi thật trên server
-      is_online: 1,
+      is_online: pres.isOnline ? 1 : 0,
+      last_seen: pres.lastSeen,
       rank_tier: tier.code,
       rank_tier_index: tier.index,
       rank_stars: stars,

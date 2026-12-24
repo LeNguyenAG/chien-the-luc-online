@@ -319,6 +319,7 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
         avatarUrl: r.avatar_url || null,
         isBot: Boolean(r.is_bot),
         isOnline: Boolean(r.is_online),
+        lastSeen: r.last_seen || null,
         ...serializeRank(r),
       })),
       topKills: mergedTopKills.map((r, idx) => {
