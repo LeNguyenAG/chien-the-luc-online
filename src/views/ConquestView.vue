@@ -706,8 +706,11 @@ const empireFrontierSuggestion = computed(() => {
   if (!firstCode || !Object.keys(regionsByCode.value).length) return { empireCode: firstCode, empireName: '', controlledRegions: [], targets: [] };
   const raw = computeEmpireAttackableTargets(mp.season, firstCode, regionsByCode.value, regionRecords.value);
   const empireCounts = {};
-  for (const t of mp.season?.territories || []) {
-    const owner = t.ownerEmpireCode || t.regionCode;
+  // `territories` là object { [regionCode]: terr } — KHÔNG phải mảng, nên phải duyệt bằng Object.entries.
+  const terrObj = mp.season?.territories;
+  const terrEntries = Array.isArray(terrObj) ? terrObj.map((t) => [t?.regionCode, t]) : Object.entries(terrObj || {});
+  for (const [rCode, t] of terrEntries) {
+    const owner = t?.dominantEmpireCode || t?.ownerEmpireCode || t?.shares?.[0]?.empireCode || t?.regionCode || rCode;
     empireCounts[owner] = (empireCounts[owner] || 0) + 1;
   }
   return {
