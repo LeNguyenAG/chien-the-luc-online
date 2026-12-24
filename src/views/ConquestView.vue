@@ -138,6 +138,9 @@ const activeWorldBattleMeta = ref(null); // { worldId, isAiDefense, defenderSeat
 function recentWorldsStorageKey() {
   return `tts_recent_worlds_v1_${auth.user?.id || 'guest'}`;
 }
+function hiddenWorldsStorageKey() {
+  return `tts_hidden_worlds_v1_${auth.user?.id || 'guest'}`;
+}
 function loadRecentWorldHistory() {
   try {
     const raw = localStorage.getItem(recentWorldsStorageKey());
@@ -147,7 +150,69 @@ function loadRecentWorldHistory() {
     return [];
   }
 }
+function loadHiddenWorldIds() {
+  try {
+    const raw = localStorage.getItem(hiddenWorldsStorageKey());
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
 const recentWorldHistory = ref(loadRecentWorldHistory());
+const hiddenWorldIds = ref(loadHiddenWorldIds());
+const honorWorldModal = ref(null); // { world, empires, battles }
+const loadingHonorWorld = ref(false);
+
+function persistHiddenWorlds() {
+  try { localStorage.setItem(hiddenWorldsStorageKey(), JSON.stringify(hiddenWorldIds.value)); } catch { /* ignore */ }
+}
+
+function hideWorldFromRail(worldId) {
+  if (!worldId) return;
+  if (!hiddenWorldIds.value.includes(worldId)) {
+    hiddenWorldIds.value = [...hiddenWorldIds.value, worldId];
+    persistHiddenWorlds();
+  }
+  recentWorldHistory.value = recentWorldHistory.value.filter((x) => x.id !== worldId);
+  try { localStorage.setItem(recentWorldsStorageKey(), JSON.stringify(recentWorldHistory.value)); } catch { /* ignore */ }
+}
+
+function restoreHiddenWorld(worldId) {
+  hiddenWorldIds.value = hiddenWorldIds.value.filter((id) => id !== worldId);
+  persistHiddenWorlds();
+}
+
+function restoreAllHiddenWorlds() {
+  hiddenWorldIds.value = [];
+  persistHiddenWorlds();
+  mapRailFilter.value = 'ACTIVE';
+}
+
+async function openHonorHallModal(w) {
+  if (!w?.id) return;
+  loadingHonorWorld.value = true;
+  honorWorldModal.value = { world: w, empires: [], battles: [], loading: true };
+  try {
+    if (activeWorld.value?.id !== w.id) {
+      await mp.loadWorld(w.id);
+    }
+    const worldObj = mp.activeWorld || w;
+    const battles = Array.isArray(mp.season?.battles) ? mp.season.battles.slice(0, 6) : [];
+    const empires = Array.isArray(mp.empires) ? mp.empires.slice(0, 5) : [];
+    honorWorldModal.value = {
+      world: worldObj,
+      empires,
+      battles,
+      totalBattles: Array.isArray(mp.season?.battles) ? mp.season.battles.length : 0,
+      loading: false,
+    };
+  } catch {
+    honorWorldModal.value = { world: w, empires: [], battles: [], totalBattles: 0, loading: false };
+  } finally {
+    loadingHonorWorld.value = false;
+  }
+}
 
 function trackViewedWorld(w) {
   if (!w?.id) return;
@@ -174,16 +239,33 @@ const allKnownWorldsById = computed(() => {
   return map;
 });
 
+const hiddenWorldSet = computed(() => new Set(hiddenWorldIds.value));
+
+const visibleActiveWorlds = computed(() => (worldOverview.value?.activeWorlds || []).filter((w) => !hiddenWorldSet.value.has(w.id)));
+const visibleUnifiedWorlds = computed(() => (worldOverview.value?.unifiedWorlds || []).filter((w) => !hiddenWorldSet.value.has(w.id)));
+const hiddenWorldsList = computed(() => {
+  const out = [];
+  for (const id of hiddenWorldIds.value) {
+    const found = allKnownWorldsById.value.get(id);
+    if (found) out.push(found);
+  }
+  return out;
+});
+
 const displayedWorldRail = computed(() => {
+  if (mapRailFilter.value === 'HIDDEN') {
+    return hiddenWorldsList.value;
+  }
   if (mapRailFilter.value === 'ARCHIVE') {
-    return worldOverview.value?.unifiedWorlds || [];
+    return visibleUnifiedWorlds.value;
   }
   if (mapRailFilter.value === 'RECENT') {
     return recentWorldHistory.value
+      .filter((item) => !hiddenWorldSet.value.has(item.id))
       .map((item) => allKnownWorldsById.value.get(item.id) || item)
       .filter(Boolean);
   }
-  return worldOverview.value?.activeWorlds || [];
+  return visibleActiveWorlds.value;
 });
 
 async function switchWorldOnDemand(w) {
@@ -2330,58 +2412,168 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- QUẢN LÝ CHUYỂN MAP THEO NHU CẦU (BẤM TỚI ĐÂU LOAD TỚI ĐÓ, MAP KHÁC CHÌM TỐI ƯU MƯỢT) -->
+      <!-- QUẢN LÝ CHUYỂN MAP THEO NHU CẦU (BẤM TỚI ĐÂU LOAD TỚI ĐÓ, ẨN/HIỆN MAP & VINH DANH THỐNG NHẤT) -->
       <div v-if="(worldOverview?.activeWorlds?.length || 0) + (worldOverview?.unifiedWorlds?.length || 0) > 0" class="wh-maps-manager">
         <div class="wh-maps-head">
           <div class="wh-maps-tabs">
             <button type="button" :class="{ active: mapRailFilter === 'ACTIVE' }" @click="mapRailFilter = 'ACTIVE'">
-              ⚔️ Đang Chiến ({{ worldOverview?.activeWorlds?.length || 0 }})
+              ⚔️ Đang Chiến ({{ visibleActiveWorlds.length }})
             </button>
             <button type="button" :class="{ active: mapRailFilter === 'RECENT' }" @click="mapRailFilter = 'RECENT'">
-              🕒 Đã Xem Gần Đây ({{ recentWorldHistory.length }})
+              🕒 Đã Xem Gần Đây ({{ recentWorldHistory.filter((x) => !hiddenWorldSet.has(x.id)).length }})
             </button>
             <button
-              v-if="worldOverview?.unifiedWorlds?.length"
+              v-if="visibleUnifiedWorlds.length"
               type="button"
               :class="{ active: mapRailFilter === 'ARCHIVE' }"
               @click="mapRailFilter = 'ARCHIVE'"
             >
-              🏆 Đã Thống Nhất ({{ worldOverview.unifiedWorlds.length }})
+              🏆 Vinh Danh ({{ visibleUnifiedWorlds.length }})
+            </button>
+            <button
+              v-if="hiddenWorldsList.length"
+              type="button"
+              class="tab-hidden-maps"
+              :class="{ active: mapRailFilter === 'HIDDEN' }"
+              @click="mapRailFilter = 'HIDDEN'"
+            >
+              👁️ Đã Ẩn ({{ hiddenWorldsList.length }})
             </button>
           </div>
-          <small class="wh-lazy-hint">Bấm để nạp từng Map — các Map khác tự nghỉ giúp siêu mượt</small>
+          <div class="wh-lazy-right">
+            <button
+              v-if="mapRailFilter === 'HIDDEN' && hiddenWorldsList.length"
+              type="button"
+              class="tiny-cfg-btn"
+              @click="restoreAllHiddenWorlds"
+            >
+              ↩️ Hiện tất cả
+            </button>
+            <small class="wh-lazy-hint">Bấm để nạp từng Map — bấm × để ẩn bớt</small>
+          </div>
         </div>
 
         <Transition name="tab-slide" mode="out-in">
           <div :key="mapRailFilter" class="wh-maps-rail">
             <p v-if="!displayedWorldRail.length" class="wh-rail-empty">
-              {{ mapRailFilter === 'RECENT' ? 'Chưa có Map nào trong lịch sử đã xem — hãy bấm vào 1 Map đang chiến.' : 'Hiện chưa có Map nào trong mục này.' }}
+              {{
+                mapRailFilter === 'RECENT'
+                  ? 'Chưa có Map nào trong lịch sử đã xem — hãy bấm vào 1 Map đang chiến.'
+                  : mapRailFilter === 'HIDDEN'
+                    ? 'Không có Map nào đang bị ẩn.'
+                    : 'Hiện chưa có Map nào trong mục này.'
+              }}
             </p>
-            <button
+            <div
               v-for="w in displayedWorldRail"
               :key="w.id"
-              type="button"
-              class="wh-map-pill"
-              :class="{
-                selected: activeWorld?.id === w.id,
-                dimmed: Boolean(activeWorld?.id) && activeWorld?.id !== w.id,
-                loading: loadingWorldId === w.id,
-                unified: w.status === 'UNIFIED',
-              }"
-              :disabled="loadingWorldId !== null && loadingWorldId !== w.id"
-              @click="switchWorldOnDemand(w)"
+              class="wh-map-pill-wrap"
             >
-              <span class="wmp-status-dot" :class="{ on: activeWorld?.id === w.id }" />
-              <b>MAP #{{ String(w.worldNumber || 1).padStart(2, '0') }}</b>
-              <span>{{ w.mode === 'SOLO_BOT' ? '🎯 Luyện' : (w.mode === 'FRIENDS_PRIVATE' ? '🤝 Bạn bè' : '⚔️ Tranh Bá') }}</span>
-              <small v-if="loadingWorldId === w.id" class="wmp-loading">⏳ Đang nạp...</small>
-              <small v-else-if="activeWorld?.id === w.id" class="wmp-live-tag">● Đang mở</small>
-              <small v-else-if="w.mySeatStatus === 'ACTIVE' || w.myRegionCode" class="wmp-mine">· {{ localizeRegion(w.myRegionCode, w.myRegionName) }}</small>
-              <small v-else-if="w.topEmpireCode">· 🏆 {{ localizeRegion(w.topEmpireCode, w.topEmpireName) }}</small>
-            </button>
+              <button
+                type="button"
+                class="wh-map-pill"
+                :class="{
+                  selected: activeWorld?.id === w.id,
+                  dimmed: Boolean(activeWorld?.id) && activeWorld?.id !== w.id,
+                  loading: loadingWorldId === w.id,
+                  unified: w.status === 'UNIFIED',
+                }"
+                :disabled="loadingWorldId !== null && loadingWorldId !== w.id"
+                @click="mapRailFilter === 'ARCHIVE' || w.status === 'UNIFIED' ? openHonorHallModal(w) : switchWorldOnDemand(w)"
+              >
+                <span class="wmp-status-dot" :class="{ on: activeWorld?.id === w.id }" />
+                <b>MAP #{{ String(w.worldNumber || 1).padStart(2, '0') }}</b>
+                <span>{{ w.mode === 'SOLO_BOT' ? '🎯 Luyện' : (w.mode === 'FRIENDS_PRIVATE' ? '🤝 Bạn bè' : '⚔️ Tranh Bá') }}</span>
+                <small v-if="loadingWorldId === w.id" class="wmp-loading">⏳ Đang nạp...</small>
+                <small v-else-if="w.status === 'UNIFIED'" class="wmp-champ">👑 {{ w.championName || localizeRegion(w.championRegionCode || w.topEmpireCode, w.topEmpireName || 'Thống Nhất') }}</small>
+                <small v-else-if="activeWorld?.id === w.id" class="wmp-live-tag">● Đang mở</small>
+                <small v-else-if="w.mySeatStatus === 'ACTIVE' || w.myRegionCode" class="wmp-mine">· {{ localizeRegion(w.myRegionCode, w.myRegionName) }}</small>
+                <small v-else-if="w.topEmpireCode">· 🏆 {{ localizeRegion(w.topEmpireCode, w.topEmpireName) }}</small>
+              </button>
+              <button
+                v-if="mapRailFilter === 'HIDDEN'"
+                type="button"
+                class="wmp-act-btn restore"
+                title="Hiện lại Map này"
+                @click.stop="restoreHiddenWorld(w.id)"
+              >
+                ↩
+              </button>
+              <button
+                v-else
+                type="button"
+                class="wmp-act-btn hide"
+                title="Ẩn Map khỏi danh sách (có thể hiện lại ở mục Đã Ẩn)"
+                @click.stop="hideWorldFromRail(w.id)"
+              >
+                ×
+              </button>
+            </div>
           </div>
         </Transition>
       </div>
+
+      <!-- MODAL VINH DANH NHÀ THỐNG NHẤT 22/22 VÙNG (SIÊU NHẸ, NẠP KHI BẤM) -->
+      <Transition name="modal-pop">
+        <div v-if="honorWorldModal" class="challenge-wait-backdrop" @click.self="honorWorldModal = null">
+          <div class="honor-hall-modal panel">
+            <header class="hh-head">
+              <div>
+                <span class="eyebrow">👑 BẢNG VÀNG VINH DANH · MAP #{{ String(honorWorldModal.world?.worldNumber || 1).padStart(2, '0') }}</span>
+                <h3>Thiên Hạ Nhất Thống 22/22 Vùng</h3>
+              </div>
+              <button type="button" class="icon-button" @click="honorWorldModal = null"><X :size="18" /></button>
+            </header>
+
+            <div class="hh-champ-banner">
+              <Crown :size="32" class="hh-crown" />
+              <div class="hh-champ-info">
+                <small>NHÀ THỐNG NHẤT ĐẠI HÁN</small>
+                <b>{{ honorWorldModal.world?.championName || honorWorldModal.empires?.[0]?.lordName || 'Bá Chủ Thiên Hạ' }}</b>
+                <span>
+                  Vùng gốc: <b>{{ localizeRegion(honorWorldModal.world?.championRegionCode || honorWorldModal.empires?.[0]?.empireCode, honorWorldModal.world?.championRegionName || 'Trung Nguyên') }}</b>
+                  · Tổng số trận: <b>{{ honorWorldModal.totalBattles || 0 }}</b>
+                </span>
+              </div>
+            </div>
+
+            <div v-if="honorWorldModal.loading" class="hh-loading">⏳ Đang tải thống kê bảng vàng...</div>
+            <template v-else>
+              <div v-if="honorWorldModal.empires?.length" class="hh-section">
+                <span class="hh-sec-title">🏆 Bảng Xếp Hạng Cuối Mùa</span>
+                <div class="hh-ranks">
+                  <div v-for="(emp, idx) in honorWorldModal.empires.slice(0, 3)" :key="emp.empireCode" class="hh-rank-row">
+                    <b>#{{ idx + 1 }}</b>
+                    <span>{{ emp.lordName ? `${emp.lordName} (${localizeRegion(emp.empireCode, emp.empireName)})` : localizeRegion(emp.empireCode, emp.empireName) }}</span>
+                    <em>{{ Math.round((emp.weightedRegions || 0) * 10) / 10 }} vùng</em>
+                  </div>
+                </div>
+              </div>
+
+              <div v-if="honorWorldModal.battles?.length" class="hh-section">
+                <span class="hh-sec-title">⚔️ Diễn Biến Các Trận Quyết Định</span>
+                <div class="hh-battles">
+                  <div v-for="(b, idx) in honorWorldModal.battles.slice(0, 5)" :key="b.id || idx" class="hh-battle-line">
+                    <small>{{ formatEventClock(b.at) }}</small>
+                    <span>👑 {{ localizeRegion(b.winnerEmpireCode, b.winnerName || 'Chiến thắng') }} thắng trận {{ b.outcome === 'FULL_CONQUEST' ? 'chiếm trọn' : 'tranh chấp' }}</span>
+                  </div>
+                </div>
+              </div>
+            </template>
+
+            <footer class="hh-foot">
+              <button
+                type="button"
+                class="button button-secondary"
+                @click="switchWorldOnDemand(honorWorldModal.world); honorWorldModal = null"
+              >
+                🗺️ Xem Bản Đồ Cuối Mùa
+              </button>
+              <button type="button" class="button button-primary" @click="honorWorldModal = null">Đóng</button>
+            </footer>
+          </div>
+        </div>
+      </Transition>
     </section>
 
     <!-- OVERLAY ĐẾM NGƯỢC CHIẾN THƯ PvP 60 GIÂY (BÊN CÔNG ĐANG CHỜ CHỦ ĐẤT ONLINE ỨNG CHIẾN) -->
@@ -3626,6 +3818,34 @@ onBeforeUnmount(() => {
 .wmp-status-dot.on{background:#4ade80;box-shadow:0 0 8px rgba(74,222,128,.75)}
 .wmp-live-tag{color:#86efac;font-weight:800}
 .wmp-loading{color:#7dd3fc;font-weight:800}
+.wmp-champ{color:#fde08a;font-weight:800}
+.wh-lazy-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wh-maps-tabs button:nth-child(4){--m1:#64748b;--m2:#475569}
+.wh-map-pill-wrap{display:inline-flex;align-items:center;gap:2px}
+.wmp-act-btn{width:22px;height:22px;border-radius:50%;border:1px solid rgba(255,255,255,.16);background:rgba(15,20,32,.85);color:#94a3b8;font-size:13px;font-weight:800;line-height:1;display:grid;place-items:center;cursor:pointer;transition:color .14s ease,border-color .14s ease,background .14s ease}
+.wmp-act-btn.hide:hover{color:#fca5a5;border-color:rgba(248,113,113,.6);background:rgba(127,29,29,.45)}
+.wmp-act-btn.restore:hover{color:#86efac;border-color:rgba(74,222,128,.6);background:rgba(20,83,45,.45)}
+
+.honor-hall-modal{width:min(520px,100%);padding:20px;display:grid;gap:14px;background:var(--modal-surface,#141925);border:1.5px solid var(--gold,#e6b85c)}
+.hh-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.hh-head h3{margin:3px 0 0;font-family:var(--font-display);font-size:21px;color:var(--gold-light)}
+.hh-champ-banner{display:flex;align-items:center;gap:14px;padding:14px;border-radius:var(--radius-chamfer,3px 12px 3px 12px);border:1px solid rgba(230,184,92,.55);background:radial-gradient(circle at 12% 50%,rgba(230,184,92,.22),transparent 52%),rgba(18,24,38,.92)}
+.hh-crown{color:#fde047;flex-shrink:0}
+.hh-champ-info{display:grid;gap:2px}
+.hh-champ-info small{font-size:10px;font-weight:800;letter-spacing:.1em;color:var(--gold)}
+.hh-champ-info b{font-family:var(--font-display);font-size:19px;color:#fff6db}
+.hh-champ-info span{font-size:12px;color:var(--muted)}
+.hh-loading{text-align:center;padding:16px;font-size:12.5px;color:#7dd3fc}
+.hh-section{display:grid;gap:7px}
+.hh-sec-title{font-size:11.5px;font-weight:800;color:var(--gold-light);letter-spacing:.04em}
+.hh-ranks,.hh-battles{display:grid;gap:6px}
+.hh-rank-row,.hh-battle-line{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;border-radius:8px;background:rgba(255,255,255,.03);border:1px solid var(--line);font-size:12.5px}
+.hh-rank-row b{color:var(--gold-light);min-width:24px}
+.hh-rank-row span{flex:1;color:var(--ink)}
+.hh-rank-row em{font-style:normal;font-weight:800;color:#84f0ca}
+.hh-battle-line small{color:var(--muted);font-size:11px}
+.hh-battle-line span{flex:1;color:#e2d7c2;font-size:12px}
+.hh-foot{display:flex;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid var(--line)}
 .mr-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 .mr-title{display:grid;gap:2px}
 .mr-eyebrow{font-size:10px;font-weight:800;letter-spacing:.12em;color:var(--gold)}

@@ -43,6 +43,11 @@ import {
   saveLiveBattleSnapshot,
   touchWatchedWorld,
 } from '../services/worldSimulator.service.js';
+import {
+  attachWorldChatIO,
+  getRecentWorldMessages,
+  postUserWorldMessage,
+} from '../services/worldChat.service.js';
 
 const roomSnapshots = new Map();
 const disconnectGraceTimers = new Map(); // userId -> timeout handle
@@ -75,6 +80,7 @@ async function notifyFriendsPresence(io, userId, isOnline) {
 
 export function setupSocket(io) {
   attachMatchmakingIO(io);
+  attachWorldChatIO(io);
   attachLiveSnapshotGetter((rid) => roomSnapshots.get(rid) || null);
 
   function hasPendingChallengeForUser(userId) {
@@ -1298,6 +1304,36 @@ export function setupSocket(io) {
         console.error('[SOCKET world:challenge:respond]', err);
         io.to(`user:${socket.user.id}`).emit('world:challenge:error', { message: 'Không thể khởi động trận PvP trực tiếp.' });
       }
+    });
+
+    // ====== KÊNH CHAT THẾ GIỚI & CHAT TRONG TRẬN (SIÊU NHẸ, IN-MEMORY) ======
+    socket.on('chat:world:join', (cb) => {
+      if (typeof cb === 'function') {
+        cb({ ok: true, messages: getRecentWorldMessages(30) });
+      }
+    });
+
+    socket.on('chat:world:send', (payload = {}, cb) => {
+      const res = postUserWorldMessage(socket.user, payload);
+      if (typeof cb === 'function') cb(res);
+    });
+
+    socket.on('chat:battle:send', ({ roomId, text } = {}, cb) => {
+      const clean = String(text || '').trim().slice(0, 180);
+      if (!roomId || !clean) {
+        if (typeof cb === 'function') cb({ ok: false });
+        return;
+      }
+      const msg = {
+        id: `bc_${crypto.randomUUID().slice(0, 10)}`,
+        roomId,
+        userId: socket.user.id,
+        displayName: socket.user.displayName || socket.user.username || 'Lãnh Chúa',
+        text: clean,
+        createdAt: new Date().toISOString(),
+      };
+      io.to(`room:${roomId}`).emit('chat:battle:msg', msg);
+      if (typeof cb === 'function') cb({ ok: true, message: msg });
     });
   });
 }

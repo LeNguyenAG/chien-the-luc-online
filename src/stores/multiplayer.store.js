@@ -15,6 +15,7 @@ const connectListeners = new Set();
 const worldChallengeListeners = new Set();
 const worldInviteAcceptedListeners = new Set();
 const worldSpectateListeners = new Set();
+const battleChatListeners = new Set();
 
 function getSocketUrl() {
   const explicit = String(import.meta.env.VITE_SOCKET_URL || '').trim().replace(/\/+$/, '');
@@ -53,6 +54,9 @@ const state = reactive({
   lastMatched: null,
   incomingInvites: [],
   inviteNotice: '',
+  worldChatMessages: [],
+  worldChatUnread: 0,
+  worldChatOpen: false,
 
   connect() {
     const token = getToken();
@@ -133,6 +137,25 @@ const state = reactive({
       state.roomMessages.push(msg);
       if (state.roomMessages.length > 100) {
         state.roomMessages.splice(0, state.roomMessages.length - 100);
+      }
+    });
+
+    socket.on('chat:world:msg', (msg) => {
+      if (!msg?.id) return;
+      if (state.worldChatMessages.some((m) => m.id === msg.id)) return;
+      state.worldChatMessages.push(msg);
+      if (state.worldChatMessages.length > 45) {
+        state.worldChatMessages.splice(0, state.worldChatMessages.length - 45);
+      }
+      if (!state.worldChatOpen) {
+        state.worldChatUnread = Math.min(99, state.worldChatUnread + 1);
+      }
+    });
+
+    socket.on('chat:battle:msg', (msg) => {
+      if (!msg?.text) return;
+      for (const fn of battleChatListeners) {
+        try { fn(msg); } catch { /* ignore */ }
       }
     });
 
@@ -439,6 +462,37 @@ const state = reactive({
   sendRoomChat(text) {
     if (!state.currentRoom?.id || !socket) return;
     socket.emit('room:chat', { roomId: state.currentRoom.id, text });
+  },
+
+  joinWorldChat() {
+    if (!socket) return;
+    socket.emit('chat:world:join', (res) => {
+      if (res?.ok && Array.isArray(res.messages)) {
+        state.worldChatMessages = res.messages.slice(-45);
+      }
+    });
+  },
+
+  sendWorldChat(text, invite = null) {
+    return new Promise((resolve) => {
+      if (!socket || !socket.connected) {
+        resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
+        return;
+      }
+      socket.emit('chat:world:send', { text, invite }, (res) => {
+        resolve(res || { ok: true });
+      });
+    });
+  },
+
+  sendBattleChat(roomId, text) {
+    if (!socket || !roomId || !text) return;
+    socket.emit('chat:battle:send', { roomId, text });
+  },
+
+  onBattleChat(fn) {
+    battleChatListeners.add(fn);
+    return () => battleChatListeners.delete(fn);
   },
 
   startRoom(opts = {}) {

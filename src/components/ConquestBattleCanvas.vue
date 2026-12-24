@@ -9698,12 +9698,83 @@ function flushSnapshotBeforeUnload() {
   }
 }
 
+const showBattleChat = ref(false);
+const battleChatInput = ref('');
+const battleChatMessages = ref([]);
+const battleChatUnread = ref(0);
+let unsubBattleChat = null;
+let botBattleReplyTimer = null;
+
+const BATTLE_QUICK_CALLS = ['Tấn công!', 'Phòng thủ!', 'Đánh hay đấy!', 'GG!'];
+const BOT_BATTLE_REPLIES = [
+  'Khá đấy, để xem giữ nổi thành biên giới không!',
+  'Đừng vội mừng, viện binh ta đang kéo tới!',
+  'Trận này đánh căng thật, tiếp chiêu đi ⚔️',
+  'Cẩn thận cánh sườn kìa bác ơi!',
+  'GG! Đánh sòng phẳng tới phút cuối nào 🔥',
+];
+
+function toggleBattleChat() {
+  showBattleChat.value = !showBattleChat.value;
+  if (showBattleChat.value) battleChatUnread.value = 0;
+}
+
+function pushBattleChatMessage(msg) {
+  battleChatMessages.value.push(msg);
+  if (battleChatMessages.value.length > 18) {
+    battleChatMessages.value.splice(0, battleChatMessages.value.length - 18);
+  }
+  if (!showBattleChat.value) {
+    battleChatUnread.value = Math.min(9, battleChatUnread.value + 1);
+  }
+}
+
+function sendBattleChatMessage(customText = null) {
+  const txt = String(customText ?? battleChatInput.value).trim().slice(0, 180);
+  if (!txt) return;
+  if (customText === null) battleChatInput.value = '';
+  const roomId = props.onlineCtx?.roomId || mp.currentRoom?.id || null;
+  if (isOnline.value && roomId) {
+    mp.sendBattleChat(roomId, txt);
+    return;
+  }
+  pushBattleChatMessage({
+    id: `bc_me_${Date.now()}`,
+    mine: true,
+    displayName: 'Bạn',
+    text: txt,
+  });
+  // Đối thủ ẩn danh phản hồi tự nhiên sau 2–4s
+  if (botBattleReplyTimer) clearTimeout(botBattleReplyTimer);
+  botBattleReplyTimer = setTimeout(() => {
+    const rival = (props.config?.factions || []).find((f) => f.isAi && !f.eliminated);
+    const rivalName = String(rival?.name || 'Đối Thủ').replace(/\s*\((?:AI|Bot|Low|Medium|High|Extra High)\)\s*$/i, '').trim() || 'Đối Thủ';
+    const reply = BOT_BATTLE_REPLIES[Math.floor(Math.random() * BOT_BATTLE_REPLIES.length)];
+    pushBattleChatMessage({
+      id: `bc_opp_${Date.now()}`,
+      mine: false,
+      displayName: rivalName,
+      text: reply,
+    });
+  }, 2000 + Math.floor(Math.random() * 2000));
+}
+
 function handleExitToLobby() {
   flushSnapshotBeforeUnload();
   emit('exit');
 }
 
 onMounted(() => {
+  unsubBattleChat = mp.onBattleChat((msg) => {
+    const rid = props.onlineCtx?.roomId || mp.currentRoom?.id;
+    if (rid && msg.roomId && msg.roomId !== rid) return;
+    pushBattleChatMessage({
+      id: msg.id || `bc_${Date.now()}`,
+      mine: Boolean(props.onlineCtx?.myUserId && msg.userId === props.onlineCtx.myUserId),
+      displayName: msg.displayName || 'Lãnh Chúa',
+      text: msg.text,
+    });
+  });
   preloadBattleAssets();
   releaseFocus = acquireFocusMode('CONQUEST_BATTLE');
   initGame();
@@ -9882,6 +9953,8 @@ onBeforeUnmount(() => {
   stopWarBgm();
   if (unsubMpConnect) { unsubMpConnect(); unsubMpConnect = null; }
   if (unsubMp) { unsubMp(); unsubMp = null; }
+  if (unsubBattleChat) { unsubBattleChat(); unsubBattleChat = null; }
+  if (botBattleReplyTimer) { clearTimeout(botBattleReplyTimer); botBattleReplyTimer = null; }
   if (unsubWorldSpectate) {
     unsubWorldSpectate();
     unsubWorldSpectate = null;
@@ -10089,6 +10162,7 @@ onBeforeUnmount(() => {
         <button v-if="!isObserver" class="ctrl-btn" :class="{ gold: showTouchDock }" tabindex="-1" :title="t('cb.u.toggleDock')" @click="showTouchDock = !showTouchDock">🎛️</button>
         <button v-if="!isObserver" class="ctrl-btn gold" tabindex="-1" :title="t('cb.u.ctrlTip')" @click="showControls = true; showHelp = false; showHistory = false"><Sliders :size="13" /></button>
         <button v-if="!isOnline" class="ctrl-btn" tabindex="-1" @click="paused = !paused"><component :is="paused ? Play : Pause" :size="13" /></button>
+        <button class="ctrl-btn" :class="{ gold: showBattleChat || battleChatUnread > 0 }" tabindex="-1" title="Chat trong trận" @click="toggleBattleChat">💬<span v-if="battleChatUnread > 0 && !showBattleChat" class="bc-badge">{{ battleChatUnread }}</span></button>
         <button class="ctrl-btn" tabindex="-1" :title="t('cb.u.logTip')" @click="showHistory = !showHistory; showHelp = false; showControls = false"><History :size="13" /></button>
         <button class="ctrl-btn" tabindex="-1" :title="t('cb.u.rulesTip')" @click="showHelp = !showHelp; showHistory = false; showControls = false"><BookOpen :size="13" /></button>
         <div class="zoom-group" :title="t('cb.u.zoomTip')">
@@ -10780,6 +10854,27 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+
+    <!-- KHUNG CHAT TRONG TRẬN SIÊU NHẸ (THU GỌN MẶC ĐỊNH, 0 ẢNH HƯỞNG 60 FPS) -->
+    <div v-if="showBattleChat" class="battle-chat-box" @pointerdown.stop @keydown.stop>
+      <div class="bcb-head">
+        <b>💬 Chat Trong Trận</b>
+        <button type="button" class="bcb-close" @click="showBattleChat = false">×</button>
+      </div>
+      <div class="bcb-list">
+        <div v-if="!battleChatMessages.length" class="bcb-empty">Nhắn nhanh với đối thủ hoặc đồng đội...</div>
+        <div v-for="m in battleChatMessages" :key="m.id" class="bcb-msg" :class="{ mine: m.mine }">
+          <b>{{ m.displayName }}:</b> {{ m.text }}
+        </div>
+      </div>
+      <div class="bcb-quick">
+        <button v-for="q in BATTLE_QUICK_CALLS" :key="q" type="button" @click="sendBattleChatMessage(q)">{{ q }}</button>
+      </div>
+      <form class="bcb-form" @submit.prevent="sendBattleChatMessage()">
+        <input v-model="battleChatInput" type="text" maxlength="160" placeholder="Nhập tin nhắn..." />
+        <button type="submit" :disabled="!battleChatInput.trim()">Gửi</button>
+      </form>
+    </div>
   </section>
   </Teleport>
 </template>
@@ -11470,4 +11565,21 @@ kbd{display:inline-block;padding:1px 6px;margin:0 1px;border:1px solid #7d6842;b
 .end-cinematic-enter-active { transition: opacity 0.35s ease; }
 .end-cinematic-leave-active { transition: opacity 0.25s ease; }
 .end-cinematic-enter-from, .end-cinematic-leave-to { opacity: 0; }
+
+.bc-badge{margin-left:2px;padding:0 4px;border-radius:99px;background:#dc2626;color:#fff;font-size:10px;font-weight:900}
+.battle-chat-box{position:fixed;right:12px;bottom:68px;z-index:120;width:min(275px,calc(100vw - 24px));max-height:290px;display:grid;grid-template-rows:auto 1fr auto auto;gap:6px;padding:9px;border-radius:3px 10px 3px 10px;border:1px solid rgba(230,184,92,.55);background:rgba(14,19,30,.94);color:#f7f0e2;box-shadow:0 12px 32px rgba(0,0,0,.62)}
+.bcb-head{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#fce6a8;border-bottom:1px solid rgba(230,184,92,.22);padding-bottom:5px}
+.bcb-close{border:0;background:transparent;color:#b4bece;font-size:16px;cursor:pointer;line-height:1}
+.bcb-list{overflow-y:auto;max-height:130px;display:grid;gap:4px;font-size:11.5px;line-height:1.35}
+.bcb-empty{color:#94a3b8;font-style:italic;font-size:11px}
+.bcb-msg{padding:4px 7px;border-radius:6px;background:rgba(255,255,255,.04);word-break:break-word}
+.bcb-msg.mine{background:rgba(230,184,92,.14)}
+.bcb-msg b{color:#fce6a8}
+.bcb-quick{display:flex;gap:4px;flex-wrap:wrap}
+.bcb-quick button{padding:3px 7px;border-radius:99px;border:1px solid rgba(230,184,92,.32);background:rgba(255,255,255,.05);color:#e5d8bc;font-size:10.5px;cursor:pointer}
+.bcb-quick button:hover{border-color:#e6b85c;color:#fff}
+.bcb-form{display:flex;gap:5px}
+.bcb-form input{flex:1;min-width:0;height:30px;padding:0 8px;border-radius:6px;border:1px solid rgba(230,184,92,.35);background:rgba(8,11,18,.85);color:#f7f0e2;font-size:11.5px}
+.bcb-form button{padding:0 10px;border-radius:6px;border:1px solid #e6b85c;background:linear-gradient(120deg,#c93b2b,#d48224);color:#fff;font-size:11px;font-weight:800;cursor:pointer}
+.bcb-form button:disabled{opacity:.45;cursor:not-allowed}
 </style>

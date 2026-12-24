@@ -13,6 +13,7 @@ import LobbyView from './views/LobbyView.vue';
 const ConquestView = defineAsyncComponent(() => import('./views/ConquestView.vue'));
 import LoadingState from './components/LoadingState.vue';
 import MobileLandscapeGuard from './components/MobileLandscapeGuard.vue';
+import WorldChatDrawer from './components/WorldChatDrawer.vue';
 
 const auth = useAuthStore();
 const army = useArmyStore();
@@ -168,6 +169,18 @@ function handleStartNaval(preset) {
   activeRoom.value = null;
   activeCampaignStage.value = null;
   activeNavalPreset.value = preset || { factionCount: 2, botDifficulty: 'MEDIUM' };
+  resumeSession.value = null;
+  activeScreen.value = 'GAME';
+}
+
+async function handleJoinWorldFromChat(inv) {
+  if (!inv?.worldId) return;
+  try {
+    await mp.loadWorld(inv.worldId);
+  } catch { /* ignore */ }
+  activeRoom.value = null;
+  activeCampaignStage.value = null;
+  activeNavalPreset.value = null;
   resumeSession.value = null;
   activeScreen.value = 'GAME';
 }
@@ -359,6 +372,8 @@ onBeforeUnmount(() => {
         </div>
       </article>
     </div>
+    <!-- KÊNH CHAT THẾ GIỚI NỔI SIÊU NHẸ (RỦ CHƠI CHUNG & GIAO LƯU) -->
+    <WorldChatDrawer @join-world="handleJoinWorldFromChat" />
   </main>
 </template>
 

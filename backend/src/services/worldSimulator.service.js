@@ -258,13 +258,14 @@ export function clearLiveBattlesForUser(userId) {
 
 async function resolveSimulatedAiBattle(battle) {
   try {
-    const attWinChance = Math.max(0.20, Math.min(0.88, (battle.attackerMomentum || 50) / 100));
+    const attWinChance = Math.max(0.18, Math.min(0.88, (battle.attackerMomentum || 50) / 100));
     const roll = Math.random();
     const attWon = roll < attWinChance;
-    // Khi đánh người chơi offline (Bot Thủ Thành yếu): tỉ lệ chiếm trọn cao hơn (74%) để out lâu sẽ thực sự mất đất!
+    // Khi đánh người chơi offline hoặc vào giai đoạn Chung Kết (<=4 thế lực): tăng mạnh tỉ lệ chiếm trọn để phân thắng bại thật sự, không lặp 3 vùng mãi!
     const outcomeRoll = Math.random();
-    const fullThreshold = battle.isOfflineHumanDefense ? 0.74 : 0.62;
-    const partialThreshold = battle.isOfflineHumanDefense ? 0.90 : 0.85;
+    const isEndgame = Boolean(battle.isEndgame);
+    const fullThreshold = battle.isOfflineHumanDefense ? 0.78 : (isEndgame ? 0.80 : 0.68);
+    const partialThreshold = battle.isOfflineHumanDefense ? 0.93 : (isEndgame ? 0.95 : 0.89);
     const outcome = outcomeRoll < fullThreshold ? 'FULL_CONQUEST' : outcomeRoll < partialThreshold ? 'PARTIAL_CONQUEST' : 'DRAW';
     const winnerEmp = outcome === 'DRAW' ? null : (attWon ? battle.attackerEmpireCode : battle.defenderEmpireCode);
 
@@ -407,22 +408,56 @@ async function tickSingleWorld(worldId) {
       });
 
       if (!validTargets.length) continue;
-      // Nếu có lãnh chúa người thật đang Offline & hết khiên ở sát biên giới -> Bot láng giềng ưu tiên nắm thời cơ (55%) tiến đánh!
+      // 1. Nếu có người chơi thật đang Offline & hết khiên ở sát biên giới -> ưu tiên nắm thời cơ (55%)
       const offlineHumanTargets = validTargets.filter((tg) => {
         const defEmp = tg.defenderEmpireCode || resolveControllingEmpire(detail.season, tg.regionCode);
         const ds = seatByRegion.get(defEmp);
         return ds && !ds._isBotInternal;
       });
+      // 2. Đánh giống người thật: ưu tiên đánh láng giềng yếu hơn hoặc vùng đang bị chia cắt để mở rộng nhanh, tránh đánh dàn trải 3 vùng mãi không dứt
+      const attRegions = Number(att.weightedRegions || 1);
+      const isEndgame = activeEmpires.length <= 4;
+      const scoredTargets = validTargets.map((tg) => {
+        const dEmp = tg.defenderEmpireCode || resolveControllingEmpire(detail.season, tg.regionCode);
+        const dObj = activeEmpires.find((e) => e.empireCode === dEmp);
+        const dRegions = Number(dObj?.weightedRegions || 1);
+        const terr = detail.season?.territories?.[tg.regionCode];
+        const isSplit = Boolean(terr?.shares?.length > 1);
+        let weight = 10;
+        if (dRegions < attRegions) weight += 12; // Ưu tiên nuốt phe yếu hơn như người chơi thật
+        if (isSplit) weight += 10; // Ưu tiên dứt điểm vùng đang tranh chấp
+        if (isEndgame && dRegions <= 3) weight += 16; // Chung kết: tập trung loại dứt điểm phe sắp thua
+        return { tg, weight };
+      });
+      const pickWeighted = () => {
+        const totalW = scoredTargets.reduce((s, x) => s + x.weight, 0);
+        let r = Math.random() * totalW;
+        for (const item of scoredTargets) {
+          r -= item.weight;
+          if (r <= 0) return item.tg;
+        }
+        return scoredTargets[0].tg;
+      };
+
       const chosen = (offlineHumanTargets.length && Math.random() < 0.55)
         ? offlineHumanTargets[Math.floor(Math.random() * offlineHumanTargets.length)]
-        : validTargets[Math.floor(Math.random() * validTargets.length)];
+        : pickWeighted();
       const defEmp = chosen.defenderEmpireCode || resolveControllingEmpire(detail.season, chosen.regionCode);
       const defSeat = seatByRegion.get(defEmp);
       const isOfflineRealHuman = Boolean(defSeat && !defSeat._isBotInternal);
 
-      // Cơ chế Liên Minh Thảo Phạt Bá Chủ tự nhiên: nếu mục tiêu là Bá Chủ (>= 5 vùng), các chư hầu láng giềng liên thủ đánh mạnh hơn (+12% khí thế)!
       const defEmpireObj = activeEmpires.find((e) => e.empireCode === defEmp);
-      const isAntiHegemonCoalition = Boolean(!isOfflineRealHuman && defEmpireObj && Number(defEmpireObj.weightedRegions || 0) >= 5);
+      const defRegions = Number(defEmpireObj?.weightedRegions || 1);
+      // Chênh lệch thực lực thực tế (đế chế mạnh hơn có lợi thế tiến công tự nhiên, không bị kẹt 50/50 mãi)
+      const powerDelta = Math.max(-16, Math.min(18, Math.round((attRegions - defRegions) * 3)));
+      // Liên Minh Thảo Phạt Bá Chủ CHỈ kích hoạt ở giai đoạn giữa trận (>= 5 thế lực còn sống) khi Bá Chủ >= 8 vùng và áp đảo kẻ đánh >= 3 vùng
+      // Khi vào Chung Kết (<= 4 thế lực), bỏ cơ chế kéo lùi để thế lực mạnh thật sự bứt phá Thống Nhất 22/22!
+      const isAntiHegemonCoalition = Boolean(
+        !isOfflineRealHuman
+        && !isEndgame
+        && defRegions >= 8
+        && (defRegions - attRegions) >= 3,
+      );
 
       const liveB = registerLiveWorldBattle({
         worldId,
@@ -435,10 +470,19 @@ async function tickSingleWorld(worldId) {
         defenderName: defSeat?.displayName || REGION_BY_CODE[defEmp]?.name || defEmp,
         targetRegionCode: chosen.regionCode,
         isOfflineHumanDefense: isOfflineRealHuman,
+        durationMs: isEndgame ? (38000 + Math.floor(Math.random() * 26000)) : null,
       });
-      if (liveB && isAntiHegemonCoalition) {
-        liveB.attackerMomentum = Math.min(72, (liveB.attackerMomentum || 50) + 12);
-        liveB.statusText = '🤝 Liên Minh Chư Hầu đang thảo phạt Bá Chủ!';
+      if (liveB) {
+        liveB.isEndgame = isEndgame;
+        if (!isOfflineRealHuman) {
+          liveB.attackerMomentum = Math.max(26, Math.min(78, (liveB.attackerMomentum || 50) + powerDelta));
+        }
+        if (isAntiHegemonCoalition) {
+          liveB.attackerMomentum = Math.min(72, (liveB.attackerMomentum || 50) + 10);
+          liveB.statusText = '🤝 Liên Minh Chư Hầu đang thảo phạt Bá Chủ!';
+        } else if (isEndgame) {
+          liveB.statusText = '👑 Quyết Chiến Chung Kết — Tranh Quyền Thống Nhất!';
+        }
       }
       spawned += 1;
       changed = true;

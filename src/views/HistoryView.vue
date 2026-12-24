@@ -83,6 +83,22 @@ function isRankedMatch(item) {
   return item?.mode === 'multiplayer' && Boolean(item?.matchSummary?.is_ranked);
 }
 
+// Chỉ hiển thị nhãn BOT ở chế độ Cốt Truyện hoặc Đấu Luyện (SOLO_BOT). Trong Chiến Dịch Tự Do / Rank, Bot ẩn danh như người chơi thật!
+function shouldRevealBot(match) {
+  if (!match) return false;
+  if (match.stageId) return true;
+  const sum = match.matchSummary || {};
+  return sum.world_mode === 'SOLO_BOT' || sum.is_training === true || match.mode === 'training';
+}
+
+function displayParticipantName(rawName, match) {
+  const loc = localizeParticipant(rawName);
+  if (shouldRevealBot(match)) return loc;
+  return String(loc || '')
+    .replace(/\s*\((?:AI|Bot|Low|Medium|High|Extra High)\)\s*$/i, '')
+    .trim() || loc;
+}
+
 function stageLabel(item) {
   if (item.mode === 'multiplayer') {
     const sum = item.matchSummary || {};
@@ -621,9 +637,9 @@ onMounted(() => {
                   >
                     <span class="opp-rel">{{ op.isAlly ? t('history.ally') : 'VS' }}</span>
                     <span v-if="isRankedMatch(item)" class="opp-rk">{{ op.tierMeta.icon }}</span>
-                    <b>{{ localizeParticipant(op.name) }}</b>
+                    <b>{{ displayParticipantName(op.name, item) }}</b>
                     <small v-if="isRankedMatch(item)" class="opp-tier" :style="{ color: op.tierMeta.color }">{{ op.tierMeta.name }}</small>
-                    <em v-if="op.is_bot" class="bot-tag">Bot</em>
+                    <em v-if="op.is_bot && shouldRevealBot(item)" class="bot-tag">Bot</em>
                   </span>
                   <span v-if="rowOtherParticipants(item).length > 3" class="opp-more">
                     +{{ rowOtherParticipants(item).length - 3 }}
@@ -736,9 +752,9 @@ onMounted(() => {
                 <RankBadge v-if="isRankedMatch(selectedMatch)" :tier="p.rank_tier || 'SAT'" :size="36" :show-label="false" :show-stars="false" compact />
                 <div class="md-pinfo">
                   <div class="md-pname">
-                    <b>{{ localizeParticipant(p.name) }}</b>
+                    <b>{{ displayParticipantName(p.name, selectedMatch) }}</b>
                     <span v-if="p.isMe" class="me-tag">{{ t('history.you') }}</span>
-                    <em v-if="p.is_bot" class="bot-tag">Bot</em>
+                    <em v-if="p.is_bot && shouldRevealBot(selectedMatch)" class="bot-tag">Bot</em>
                   </div>
                   <small v-if="isRankedMatch(selectedMatch)" :style="{ color: p.tierMeta.color }">{{ p.tierMeta.icon }} {{ p.tierMeta.name }}</small>
                 </div>
@@ -767,8 +783,8 @@ onMounted(() => {
                 <RankBadge v-if="isRankedMatch(selectedMatch)" :tier="p.rank_tier || 'SAT'" :size="36" :show-label="false" :show-stars="false" compact />
                 <div class="md-pinfo">
                   <div class="md-pname">
-                    <b>{{ localizeParticipant(p.name) }}</b>
-                    <em v-if="p.is_bot" class="bot-tag">Bot</em>
+                    <b>{{ displayParticipantName(p.name, selectedMatch) }}</b>
+                    <em v-if="p.is_bot && shouldRevealBot(selectedMatch)" class="bot-tag">Bot</em>
                   </div>
                   <small v-if="isRankedMatch(selectedMatch)" :style="{ color: p.tierMeta.color }">{{ p.tierMeta.icon }} {{ p.tierMeta.name }}</small>
                 </div>
