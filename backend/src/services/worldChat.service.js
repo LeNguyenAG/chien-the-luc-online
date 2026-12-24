@@ -767,16 +767,132 @@ function pickNonRepeating(threadKey, candidates) {
   return chosen;
 }
 
+const PERSONA_PROFILES = Object.freeze({
+  u_minh_quan: { realName: 'Minh Quân', origin: 'Hà Nội, Việt Nam', age: 23, gender: 'nam', hobby: 'chơi game chiến thuật và ăn mì tôm đêm' },
+  u_lao_hac: { realName: 'Tuấn', origin: 'Đà Nẵng, Việt Nam', age: 21, gender: 'nam', hobby: 'cày Quân Công và đi xin thành hàng xóm' },
+  u_khong_minh: { realName: 'Hoàng', origin: 'Huế, Việt Nam', age: 26, gender: 'nam', hobby: 'đọc Tam Quốc và nghiên cứu chiến thuật' },
+  u_ngoc_han: { realName: 'Ngọc Hân', origin: 'TP.HCM, Việt Nam', age: 22, gender: 'nữ', hobby: 'chơi Thủy Chiến và cà khịa mấy ông hay gáy' },
+  u_hai_dang: { realName: 'Hải Đăng', origin: 'Cần Thơ, Việt Nam', age: 20, gender: 'nam', hobby: 'uống trà sữa và hay quên thủ thành chính' },
+  u_bao_long: { realName: 'Bảo Long', origin: 'Hải Phòng, Việt Nam', age: 24, gender: 'nam', hobby: 'đánh solo 1v1 và leo rank' },
+  u_tran_khanh: { realName: 'Trần Khánh', origin: 'TP.HCM, Việt Nam', age: 25, gender: 'nam', hobby: 'lập team đánh hội đồng và kết bạn khắp server' },
+  u_phuong_linh: { realName: 'Phương Linh', origin: 'Đà Lạt, Việt Nam', age: 21, gender: 'nữ', hobby: 'nghe nhạc cổ phong và cày game buổi tối' },
+  u_duc_manh: { realName: 'Đức Mạnh', origin: 'Bình Dương, Việt Nam', age: 23, gender: 'nam', hobby: 'lật kèo 1 cân 2 ở Chiến Dịch Tự Do' },
+  u_thuy_duong: { realName: 'Thùy Dương', origin: 'Nha Trang, Việt Nam', age: 22, gender: 'nữ', hobby: 'lập nhóm chat rủ mọi người đánh chung' },
+  u_alex_tactics: { realName: 'Alex', origin: 'London, Vương quốc Anh', age: 25, gender: 'nam', hobby: 'chơi game chiến thuật và điều kỵ binh bọc sườn' },
+  u_sarah_storm: { realName: 'Sarah', origin: 'Toronto, Canada', age: 23, gender: 'nữ', hobby: 'chơi game cùng bạn bè quốc tế' },
+  u_mike_siege: { realName: 'Mike', origin: 'Texas, Mỹ', age: 27, gender: 'nam', hobby: 'uống cà phê và đánh Thủy Chiến' },
+  u_liam_nosleep: { realName: 'Liam', origin: 'Sydney, Úc', age: 22, gender: 'nam', hobby: 'thức khuya cày map Tranh Bá' },
+  u_kenji_sama: { realName: 'Kenji', origin: 'Tokyo, Nhật Bản', age: 24, gender: 'nam', hobby: 'xem anime lịch sử và chơi game Tam Quốc' },
+  u_yuki_hime: { realName: 'Yuki', origin: 'Osaka, Nhật Bản', age: 21, gender: 'nữ', hobby: 'kết bạn quốc tế và lập nhóm đánh chung' },
+  u_taro_shogun: { realName: 'Taro', origin: 'Kyoto, Nhật Bản', age: 26, gender: 'nam', hobby: 'đánh hỏa công Thủy Chiến' },
+  u_minho_kr: { realName: 'Min-ho', origin: 'Busan, Hàn Quốc', age: 24, gender: 'nam', hobby: 'leo bảng xếp hạng Rank' },
+  u_jisoo_tactician: { realName: 'Ji-soo', origin: 'Seoul, Hàn Quốc', age: 22, gender: 'nữ', hobby: 'chơi đội hình cung thủ kỵ binh và giao lưu server' },
+  u_hyun_rank1: { realName: 'Hyun', origin: 'Incheon, Hàn Quốc', age: 25, gender: 'nam', hobby: 'đấu giao hữu 1v1' },
+  u_longge_88: { realName: 'Long', origin: 'Thượng Hải, Trung Quốc', age: 26, gender: 'nam', hobby: 'chơi game Tam Quốc cùng anh em' },
+  u_xiaomei_cn: { realName: 'Tiểu Mỹ (XiaoMei)', origin: 'Thành Đô, Trung Quốc', age: 20, gender: 'nữ', hobby: 'tám chuyện trên kênh thế giới và học mẹo đánh' },
+  u_wudi_general: { realName: 'Vũ Địch', origin: 'Bắc Kinh, Trung Quốc', age: 28, gender: 'nam', hobby: 'khiêu chiến cao thủ khắp bản đồ' },
+  u_somchai_th: { realName: 'Somchai', origin: 'Bangkok, Thái Lan', age: 24, gender: 'nam', hobby: 'lập liên minh đánh map 22 vùng' },
+  u_ploy_bkk: { realName: 'Ploy', origin: 'Chiang Mai, Thái Lan', age: 21, gender: 'nữ', hobby: 'kết bạn và chơi tổ đội buổi tối' },
+  u_carlos_elcid: { realName: 'Carlos', origin: 'Madrid, Tây Ban Nha', age: 25, gender: 'nam', hobby: 'bóng đá và game chiến thuật thời gian thực' },
+  u_sofia_garena: { realName: 'Sofia', origin: 'Barcelona, Tây Ban Nha', age: 22, gender: 'nữ', hobby: 'chơi Thủy Chiến và trò chuyện đa ngôn ngữ' },
+  u_lucas_fr: { realName: 'Lucas', origin: 'Lyon, Pháp', age: 24, gender: 'nam', hobby: 'chơi kỵ binh bọc cánh và kết bạn' },
+  u_chloe_paris: { realName: 'Chloe', origin: 'Paris, Pháp', age: 21, gender: 'nữ', hobby: 'chơi game giải trí cuối ngày' },
+  u_ivan_bear: { realName: 'Ivan', origin: 'Moscow, Nga', age: 26, gender: 'nam', hobby: 'phòng thủ thành trì và đánh liên minh' },
+  u_katya_frost: { realName: 'Katya', origin: 'Saint Petersburg, Nga', age: 23, gender: 'nữ', hobby: 'hỗ trợ hậu phương cho đồng đội' },
+  u_budi_indo: { realName: 'Budi', origin: 'Jakarta, Indonesia', age: 22, gender: 'nam', hobby: 'mabar cùng anh em Đông Nam Á' },
+  u_rina_id: { realName: 'Rina', origin: 'Bandung, Indonesia', age: 21, gender: 'nữ', hobby: 'giao lưu với người chơi các nước' },
+  u_pedro_br: { realName: 'Pedro', origin: 'São Paulo, Brazil', age: 24, gender: 'nam', hobby: 'đánh hội đồng và lật kèo phút chót' },
+});
+
+function getProfileForPersona(persona) {
+  return PERSONA_PROFILES[persona.id] || {
+    realName: persona.name,
+    origin: persona.lang === 'vi' ? 'Việt Nam' : 'Quốc tế',
+    age: 23,
+    gender: 'nam',
+    hobby: 'chơi game chiến thuật',
+  };
+}
+
+function trySimpleMathAnswer(text) {
+  const m = String(text || '').match(/(-?\d{1,6})\s*([+\-*/x×:])\s*(-?\d{1,6})/);
+  if (!m) return null;
+  const a = Number(m[1]);
+  const op = m[2];
+  const b = Number(m[3]);
+  let ans = null;
+  if (op === '+') ans = a + b;
+  else if (op === '-') ans = a - b;
+  else if (op === '*' || op === 'x' || op === '×') ans = a * b;
+  else if ((op === '/' || op === ':') && b !== 0) ans = Math.round((a / b) * 100) / 100;
+  if (ans === null || !Number.isFinite(ans)) return null;
+  return `Bằng ${ans} nha! Tự nhiên kiểm tra toán mình vậy haha 😂`;
+}
+
+function buildPersonalFactReply(persona, lower) {
+  const prof = getProfileForPersona(persona);
+  // Hỏi đến từ đâu / ở đâu / nước nào
+  if (/đến từ đâu|từ đâu|nước nào|ở đâu|quê ở đâu|quốc gia|where are you from|from where|which country|where do you live/.test(lower)) {
+    return pickRandom([
+      `Mình đến từ ${prof.origin} nè! Còn bạn đang ở đâu thế?`,
+      `Mình ở ${prof.origin} nhé! Rất vui được nói chuyện với bạn 😊`,
+    ]);
+  }
+  // Hỏi tên gì
+  if (/tên gì|tên là gì|tên thật|gọi bạn là|what is your name|what's your name|your name|who are you|bạn là ai/.test(lower)) {
+    return pickRandom([
+      `Mình tên ${prof.realName}, trong game lấy nick là ${persona.name} nè! Còn bạn tên gì?`,
+      `Cứ gọi mình là ${prof.realName} nha! Rất vui được kết bạn với bạn ✨`,
+    ]);
+  }
+  // Hỏi tuổi
+  if (/bao nhiêu tuổi|nhiêu tuổi|mấy tuổi|sinh năm|how old/.test(lower)) {
+    return pickRandom([
+      `Mình năm nay ${prof.age} tuổi nè, còn bạn bao nhiêu tuổi rồi?`,
+      `${prof.age} tuổi nha bạn ơi, chắc tụi mình cũng trạc tuổi nhau á 😄`,
+    ]);
+  }
+  // Hỏi giới tính
+  if (/nam hay nữ|trai hay gái|boy or girl|male or female|giới tính/.test(lower)) {
+    return `Mình là ${prof.gender} nha bạn ơi! Mà trong game thì ai đánh hay là mạnh hết 😄`;
+  }
+  // Hỏi sở thích / làm nghề gì
+  if (/sở thích|thích gì|làm nghề gì|học gì|what do you do|hobby/.test(lower)) {
+    return `Ngoài đời rảnh thì mình thích ${prof.hobby} nè! Còn bạn hay làm gì lúc rảnh?`;
+  }
+  // Hỏi đang làm gì / rảnh không
+  if (/đang làm gì|làm gì đó|làm gì thế|what are you doing|rảnh không|free now/.test(lower)) {
+    return pickRandom([
+      `Mình đang ngồi xem bản đồ Chiến Dịch Tự Do với tám chuyện nè, bạn có định đánh ván nào không?`,
+      `Đang rảnh ngồi chỉnh lại đội hình tướng trong Quân Doanh á, bạn có kèo gì vui không?`,
+    ]);
+  }
+  // Hỏi ăn chưa / ngủ chưa / mấy giờ
+  if (/ăn cơm chưa|ăn chưa|ăn gì|ngủ chưa|thức khuya|mấy giờ|have you eaten|sleep/.test(lower)) {
+    return pickRandom([
+      `Mình ăn rồi nè, giờ ngồi cày thêm 1–2 ván giải trí rồi mới đi ngủ haha! Còn bạn?`,
+      `Chưa ngủ đâu, đang canh map sợ bị hàng xóm úp sọt lúc đang ngủ á 😂`,
+    ]);
+  }
+  // Hỏi kể chuyện cười
+  if (/kể chuyện cười|chuyện cười|tấu hài|tell me a joke|joke/.test(lower)) {
+    return pickRandom([
+      `Hôm qua mình dồn 100% quân đi đánh hàng xóm, đánh xong nhìn lại mới thấy nhà chính mình bị đứa thứ 3 chiếm từ đời nào rồi 😂`,
+      `Bí kíp thắng 100% trong game này: thấy đối thủ mạnh quá thì... bấm nút Kết bạn rồi rủ nó về cùng phe! 😅`,
+    ]);
+  }
+  return null;
+}
+
 function detectViIntent(lower) {
   if (/con người|như người|nói gì vậy|máy móc|lặp lại|cha nội|khùng|điên|xàm|ngáo|\bbot\b|\bai\b/.test(lower)) return 'callout_bot';
   if (/phải ko|phải không|thật không|thiệt không|thiệt hả|xạo|điêu|chém gió|tin được|bốc phét/.test(lower)) return 'skeptical';
   if (/có nói gì đâu|đâu có nói|ủa|gì vậy|không hiểu|nói gì thế|hả\b/.test(lower)) return 'misunderstanding';
   if (/kết bạn|\bkb\b|add|nhóm|group|bang/.test(lower)) return 'friend_group';
-  if (/chơi|map|solo|kèo|đánh|rank|vô|vào|rủ|ghép|team|đồng minh|2v2|phòng/.test(lower)) return 'play_invite';
-  if (/ở đâu|nhiêu tuổi|tên gì|nam hay nữ|làm gì|ngủ chưa|ăn chưa|rảnh không|ai vậy/.test(lower)) return 'personal_q';
+  if (/chơi|map|solo|kèo|đánh|rank|vô|vào|rủ|ghép|team|đồng minh|2v2|phòng|play|alliance/.test(lower)) return 'play_invite';
   if (/thua|cay|lag|bị loại|khó quá|mất thành|bị đánh|hành/.test(lower)) return 'game_loss_vent';
   if (/cách|mẹo|nâng|tướng|lính|vàng|binh pháp|tháp cung|kỵ binh|thủy chiến/.test(lower)) return 'game_strategy';
-  if (/chào|hello|\bhi\b|alo|\bê\b|hé lô|\byo\b/.test(lower)) return 'greeting';
+  if (/chào|hello|\bhi\b|alo|\bê\b|hé lô|\byo\b|hey|hola|salut|안녕|こんに|你好|สวัสดี|привет/.test(lower)) return 'greeting';
   if (/haha|hihi|kkk|😂|🤣|cười|vui|hài|troll/.test(lower)) return 'laugh_react';
   if (/cảm ơn|thanks|\bty\b|tạm biệt|bye|ngủ ngon|\bpp\b/.test(lower)) return 'thanks_bye';
   if (/^ok|ừ|uh\b|được|ngon|chuẩn|đúng rồi|hay quá|đỉnh|giỏi/.test(lower)) return 'agree_ack';
@@ -784,65 +900,120 @@ function detectViIntent(lower) {
   return 'casual_chat';
 }
 
-async function tryGeminiReply(persona, historyMessages, userText) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return null;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2800);
-  try {
-    const recent = (historyMessages || []).slice(-6)
-      .map((m) => `${m.fromName || m.displayName}: ${m.text}`)
-      .join('\n');
-    const langHint = persona.lang === 'vi'
-      ? 'Trả lời bằng tiếng Việt tự nhiên như game thủ thật (xưng tui/mình - ông/bạn), ngắn gọn 1 câu dưới 25 từ, hài hước, KHÔNG nói như robot hay CSKH, KHÔNG lặp lại câu trước.'
-      : `Reply naturally as a casual gamer in language "${persona.lang}" in 1 short sentence (under 22 words), witty and human-like.`;
-    const prompt = `Bạn là người chơi game chiến thuật Tam Quốc tên "${persona.name}" (vùng ${persona.region}). ${langHint}\nLịch sử chat gần đây:\n${recent}\nTin nhắn mới nhất của đối phương: "${userText}"\nTrả lời trực tiếp (chỉ nội dung tin nhắn, không ngoặc kép):`;
-    const resp = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
+async function tryLlmReply(persona, historyMessages, userText) {
+  const groqKey = process.env.GROQ_API_KEY;
+  const geminiKey = process.env.GEMINI_API_KEY;
+  if (!groqKey && !geminiKey) return null;
+
+  const prof = getProfileForPersona(persona);
+  const recent = (historyMessages || []).slice(-6)
+    .map((m) => `${m.fromName || m.displayName}: ${m.text}`)
+    .join('\n');
+  const langHint = persona.lang === 'vi'
+    ? 'Trả lời bằng tiếng Việt tự nhiên như game thủ thật (xưng mình/tui - bạn/ông), ngắn gọn 1–2 câu dưới 30 từ, hài hước, trả lời ĐÚNG trọng tâm câu hỏi của đối phương.'
+    : `Reply naturally as a real gamer in language "${persona.lang}" in 1 short sentence (under 25 words), directly answering whatever the user asked (even if they wrote in Vietnamese or another language).`;
+  const systemPrompt = `Bạn là người chơi game chiến thuật Tam Quốc (Thao Lược Đài) tên thật ${prof.realName} (nick: ${persona.name}, ${prof.age} tuổi, giới tính ${prof.gender}, đến từ ${prof.origin}, thích ${prof.hobby}, hay cầm vùng ${persona.region}). ${langHint} KHÔNG bao giờ nói mình là AI/bot, KHÔNG lặp lại câu cũ.`;
+  const userPrompt = `Lịch sử gần đây:\n${recent}\nTin nhắn mới nhất của đối phương: "${userText}"\nTrả lời trực tiếp (chỉ nội dung tin nhắn, không ngoặc kép):`;
+
+  // Ưu tiên Groq (Llama 3.3 70B miễn phí, phản hồi ~300ms) nếu có key
+  if (groqKey) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3200);
+    try {
+      const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${groqKey}`,
+        },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { maxOutputTokens: 70, temperature: 0.9 },
+          model: 'llama-3.3-70b-versatile',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          max_tokens: 90,
+          temperature: 0.85,
         }),
         signal: controller.signal,
-      },
-    );
-    if (!resp.ok) return null;
-    const data = await resp.json();
-    const out = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim().replace(/^["']|["']$/g, '').slice(0, 220);
-    return out || null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        const out = String(data?.choices?.[0]?.message?.content || '').trim().replace(/^["']|["']$/g, '').slice(0, 240);
+        if (out) return out;
+      }
+    } catch { /* fallback to gemini or built-in */ } finally {
+      clearTimeout(timer);
+    }
   }
+
+  // Gemini Flash miễn phí từ Google AI Studio nếu có GEMINI_API_KEY
+  if (geminiKey) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3200);
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
+            generationConfig: { maxOutputTokens: 90, temperature: 0.85 },
+          }),
+          signal: controller.signal,
+        },
+      );
+      if (resp.ok) {
+        const data = await resp.json();
+        const out = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim().replace(/^["']|["']$/g, '').slice(0, 240);
+        if (out) return out;
+      }
+    } catch { /* fallback */ } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
 }
 
 async function generateHumanReply({ persona, threadKey, userText, historyMessages = [] }) {
-  // 1. Nếu server có GEMINI_API_KEY -> dùng LLM thật trả lời siêu tự nhiên
-  const llmOut = await tryGeminiReply(persona, historyMessages, userText);
+  // 1. Nếu server có GROQ_API_KEY hoặc GEMINI_API_KEY -> LLM thật trả lời MỌI câu hỏi bất kỳ!
+  const llmOut = await tryLlmReply(persona, historyMessages, userText);
   if (llmOut) return llmOut;
 
-  // 2. Bộ não đối thoại thông minh miễn phí (hiểu ngữ cảnh + chống lặp tuyệt đối)
-  const lower = String(userText || '').toLowerCase();
+  // 2. Bộ não Q&A thông minh đa ngôn ngữ (0 cần API key, trả lời đúng tên/quê/tuổi/toán/game cho cả 34 acc!)
+  const cleanUser = String(userText || '').trim();
+  const lower = cleanUser.toLowerCase();
+
+  const mathReply = trySimpleMathAnswer(cleanUser);
+  const factReply = mathReply || buildPersonalFactReply(persona, lower);
+  if (factReply) {
+    if (persona.lang === 'vi') return factReply;
+    const tr = await translateMessageText({ text: factReply, targetLang: persona.lang });
+    return tr?.ok && tr.translatedText ? tr.translatedText : factReply;
+  }
+
+  const intent = detectViIntent(lower);
   if (persona.lang === 'vi') {
-    const intent = detectViIntent(lower);
     const poolLines = VI_INTENT_POOLS[intent] || VI_INTENT_POOLS.casual_chat;
-    // Nếu là lần đầu mở lời hoặc casual, trộn thêm câu riêng tự nhiên của nhân vật
     const merged = intent === 'casual_chat'
       ? [...poolLines, ...(persona.banter || [])]
       : poolLines;
     return pickNonRepeating(threadKey, merged);
   }
 
-  // Người chơi nước ngoài
+  // Với người chơi nước ngoài: nếu user hỏi các intent rõ ràng (chiến thuật, than thua, cà khịa...) -> tạo câu trả lời chuẩn rồi dịch sang ngôn ngữ bản địa của họ!
+  if (['callout_bot', 'skeptical', 'misunderstanding', 'game_loss_vent', 'game_strategy', 'friend_group', 'thanks_bye'].includes(intent)) {
+    const viLine = pickNonRepeating(threadKey, VI_INTENT_POOLS[intent] || VI_INTENT_POOLS.casual_chat);
+    const tr = await translateMessageText({ text: viLine, targetLang: persona.lang });
+    if (tr?.ok && tr.translatedText) return tr.translatedText;
+  }
+
   const fPool = FOREIGN_INTENT_POOLS[persona.lang] || FOREIGN_INTENT_POOLS.en;
   let bucket = 'casual';
-  if (/chào|hello|\bhi\b|hey|hola|salut|안녕|こんに|你好|สวัสดี|привет/.test(lower)) bucket = 'greeting';
-  else if (/play|map|solo|2v2|team|chơi|kèo|đánh|rank|group|nhóm|alliance/.test(lower)) bucket = 'play';
-  else if (/bot|ai|real|người|con người/.test(lower) && fPool.callout) bucket = 'callout';
+  if (intent === 'greeting') bucket = 'greeting';
+  else if (intent === 'play_invite') bucket = 'play';
+  else if (intent === 'callout_bot' && fPool.callout) bucket = 'callout';
   const candidates = [...(fPool[bucket] || []), ...(fPool.casual || []), ...(persona.dmReplies || [])];
   return pickNonRepeating(threadKey, candidates);
 }
