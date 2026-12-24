@@ -116,6 +116,7 @@ const showPersonalArchive = ref(false);
 const showFlagStudio = ref(false);
 const flagBusy = ref(false);
 const lobbyInfoTab = ref('INTEL'); // INTEL | FORCES | HISTORY
+const configPanelTab = ref('DEPLOY'); // DEPLOY | SETTINGS
 const showFriendsCodeJoin = ref(false);
 const spectatingLiveBattle = ref(null); // LiveBattle đang vào xem ở chế độ Khán Giả
 const bootstrap = ref(null);
@@ -2374,7 +2375,6 @@ onBeforeUnmount(() => {
             <span v-if="myWorldSeat.shieldRemainingSec > 0" class="wh-shield-pill">🛡️ {{ Math.ceil(myWorldSeat.shieldRemainingSec / 60) }}p</span>
           </div>
           <div class="wh-lord-tools">
-            <button type="button" class="tiny-cfg-btn flag-btn" @click="showFlagStudio = true">🚩 Cờ Hiệu</button>
             <template v-if="activeWorld.mode === 'FRIENDS_PRIVATE'">
               <button type="button" class="tiny-cfg-btn" @click="copyWorldInviteCode(activeWorld.inviteCode)">📋 {{ activeWorld.inviteCode }}</button>
               <button type="button" class="tiny-cfg-btn" @click="openWorldInviteFriends">👥 Mời</button>
@@ -2783,22 +2783,24 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <!-- CỘT PHẢI (TRÊN MOBILE ĐƯỢC ĐẨY LÊN TRƯỚC): CHỌN MỤC TIÊU, CỜ HIỆU & BẮT ĐẦU CHIẾN ĐẤU NGAY! -->
+        <!-- CỘT PHẢI: KHAI CHIẾN + 2 TAB GỌN (XUẤT QUÂN · TÙY CHỈNH & PHÍM) -->
         <article class="panel config-card deck-config-col">
-          <div class="launch-flag-row">
-            <button class="start-btn-aurora top-launch-btn" @click="startBattle">
-              <Swords :size="19" />
-              <span>{{ t('cv.btnStart') }} ({{ selectedParticipants.map((p) => p.short).join(' ⚔ ') }})</span>
+          <button class="start-btn-aurora top-launch-btn" @click="startBattle">
+            <Swords :size="19" />
+            <span>{{ t('cv.btnStart') }} ({{ selectedParticipants.map((p) => p.short).join(' ⚔ ') }})</span>
+          </button>
+
+          <div class="cfg-mini-tabs">
+            <button type="button" :class="{ active: configPanelTab === 'DEPLOY' }" @click="configPanelTab = 'DEPLOY'">
+              ⚔️ Xuất Quân &amp; Mục Tiêu
             </button>
-            <button type="button" class="flag-quick-card" title="Chọn mẫu cờ hoặc tải ảnh cờ lên bản đồ" @click="showFlagStudio = true">
-              <span class="fqc-ico" :style="myCurrentFlag.type !== 'image' ? { background: `linear-gradient(135deg, ${myCurrentFlag.bg}, ${myCurrentFlag.bg2})` } : {}">
-                <img v-if="myCurrentFlag.type === 'image'" :src="myCurrentFlag.imageUrl" alt="" />
-                <template v-else>{{ myCurrentFlag.symbol }}</template>
-              </span>
-              <small>🚩 Đổi Cờ</small>
+            <button type="button" :class="{ active: configPanelTab === 'SETTINGS' }" @click="configPanelTab = 'SETTINGS'">
+              ⚙️ Cài Đặt, Bot &amp; Phím
             </button>
           </div>
 
+          <Transition name="tab-slide" mode="out-in">
+          <div v-if="configPanelTab === 'DEPLOY'" key="DEPLOY" class="cfg-tab-pane">
           <div v-if="empireFrontierSuggestion.targets.length" class="frontier-suggest-box">
             <small>
               🎯 <b>{{ t('cv.frontierHead', { name: localizeEmpireLabel(empireFrontierSuggestion.empireName, empireFrontierSuggestion.empireCode) }) }}</b>:
@@ -2819,7 +2821,7 @@ onBeforeUnmount(() => {
                 <span v-if="tg.defenderRegionCount >= 4" class="frontier-crown" title="Đế Chế Bá Chủ">👑</span>
               </button>
             </div>
-            <!-- LIÊN MINH THẢO PHẠT BÁ CHỦ (THAY CHO CÁC NHÃN NÊN 1 CÂN 2 / 1 CÂN 3 RỐI RẮM) -->
+            <!-- LIÊN MINH THẢO PHẠT BÁ CHỦ -->
             <div v-if="hegemonAllianceSuggestion" class="hegemon-alliance-bar">
               <span>
                 🤝 <b>Bá Chủ {{ hegemonAllianceSuggestion.hegemonEmpireName }}</b> đang nắm {{ hegemonAllianceSuggestion.hegemonRegionCount }} vùng
@@ -2830,44 +2832,6 @@ onBeforeUnmount(() => {
               </span>
               <button type="button" class="coalition-act-btn" @click="launchHegemonCoalition">
                 {{ isTrainingMode && hegemonAllianceSuggestion.helpers.length ? '🤝 Lập Liên Minh' : '⚔️ Đánh Bá Chủ' }}
-              </button>
-            </div>
-          </div>
-
-          <div v-if="isTrainingMode" class="quick-presets">
-            <button class="fair-rand-btn" @click="drawRandomBorderMatchup(false)"><Dices :size="14" /> {{ t('cv.btnRandFair', { n: factionCount }) }}</button>
-            <button @click="drawRandomBorderMatchup(true)"><Dices :size="14" /> 🎯 Random quanh {{ regionsByCode[selectedCodes[0]]?.short || 'Phe 1' }}</button>
-          </div>
-
-          <!-- ĐỘ KHÓ BOT AI (HIỆN TRONG ĐẤU LUYỆN 100% BOT AI) -->
-          <div v-if="isTrainingMode" class="selector-group bot-diff-group">
-            <div class="bot-diff-head">
-              <label>🎯 Độ Khó Bot AI (Đấu Luyện)</label>
-              <span class="bot-diff-active" :style="{ color: activeBotDiffMeta.color }">{{ activeBotDiffMeta.icon }} {{ activeBotDiffMeta.label }} · {{ activeBotDiffMeta.viName }}</span>
-            </div>
-            <div class="bot-diff-row">
-              <button
-                v-for="lv in BOT_DIFFICULTY_LEVELS"
-                :key="lv.id"
-                type="button"
-                class="bot-diff-btn"
-                :class="{ active: botDifficulty === lv.id }"
-                :style="{ '--dc': lv.color }"
-                @click="setBotDifficulty(lv.id)"
-              >
-                <b>{{ lv.icon }} {{ lv.label }}</b>
-                <small>{{ lv.viName }}</small>
-              </button>
-            </div>
-            <small class="bot-diff-desc">{{ activeBotDiffMeta.desc }}</small>
-          </div>
-
-          <div v-if="isTrainingMode" class="selector-group">
-            <label>{{ t('cv.numFactions') }}</label>
-            <div class="btn-row five-col">
-              <button v-for="n in [2, 3, 4, 5, 6]" :key="n" :class="{ active: factionCount === n }" @click="factionCount = n">
-                <b>{{ n }} Phe</b>
-                <small>{{ t('cv.mode' + n) }}</small>
               </button>
             </div>
           </div>
@@ -2918,6 +2882,47 @@ onBeforeUnmount(() => {
                   {{ tm.teamId === 'TEAM_1' ? t('cv.t1s') : tm.teamId === 'TEAM_2' ? t('cv.t2s') : t('cv.t3s') }} ({{ tm.pct }}%)
                 </b>
               </span>
+            </div>
+          </div>
+
+          <div v-if="isTrainingMode" class="quick-presets">
+            <button class="fair-rand-btn" @click="drawRandomBorderMatchup(false)"><Dices :size="14" /> {{ t('cv.btnRandFair', { n: factionCount }) }}</button>
+            <button @click="drawRandomBorderMatchup(true)"><Dices :size="14" /> 🎯 Random quanh {{ regionsByCode[selectedCodes[0]]?.short || 'Phe 1' }}</button>
+          </div>
+          </div>
+
+          <!-- TAB PHỤ: GỘP ĐỘ KHÓ BOT, SỐ PHE, BẠN BÈ & CÀI ĐẶT PHÍM -->
+          <div v-else key="SETTINGS" class="cfg-tab-pane">
+          <!-- ĐỘ KHÓ BOT AI (HIỆN TRONG ĐẤU LUYỆN 100% BOT AI) -->
+          <div v-if="isTrainingMode" class="selector-group bot-diff-group">
+            <div class="bot-diff-head">
+              <label>🎯 Độ Khó Bot AI (Đấu Luyện)</label>
+              <span class="bot-diff-active" :style="{ color: activeBotDiffMeta.color }">{{ activeBotDiffMeta.icon }} {{ activeBotDiffMeta.label }} · {{ activeBotDiffMeta.viName }}</span>
+            </div>
+            <div class="bot-diff-row">
+              <button
+                v-for="lv in BOT_DIFFICULTY_LEVELS"
+                :key="lv.id"
+                type="button"
+                class="bot-diff-btn"
+                :class="{ active: botDifficulty === lv.id }"
+                :style="{ '--dc': lv.color }"
+                @click="setBotDifficulty(lv.id)"
+              >
+                <b>{{ lv.icon }} {{ lv.label }}</b>
+                <small>{{ lv.viName }}</small>
+              </button>
+            </div>
+            <small class="bot-diff-desc">{{ activeBotDiffMeta.desc }}</small>
+          </div>
+
+          <div v-if="isTrainingMode" class="selector-group">
+            <label>{{ t('cv.numFactions') }}</label>
+            <div class="btn-row five-col">
+              <button v-for="n in [2, 3, 4, 5, 6]" :key="n" :class="{ active: factionCount === n }" @click="factionCount = n">
+                <b>{{ n }} Phe</b>
+                <small>{{ t('cv.mode' + n) }}</small>
+              </button>
             </div>
           </div>
 
@@ -2987,8 +2992,8 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- CHỌN 3 KIỂU ĐIỀU KHIỂN (ẨN BỚT TRÊN MOBILE — ĐÃ CÓ NÚT PHÍM TRÊN HEADER) -->
-          <div v-if="controlMode !== 'AI_VS_AI'" class="selector-group ctrl-quick-box hide-mobile-ctrl">
+          <!-- CHỌN 3 KIỂU ĐIỀU KHIỂN -->
+          <div v-if="controlMode !== 'AI_VS_AI'" class="selector-group ctrl-quick-box">
             <div class="ctrl-quick-head">
               <label>{{ t('cv.ctrlMode') }}</label>
               <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
@@ -3029,6 +3034,8 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
+          </div>
+          </Transition>
         </article>
       </section>
 
@@ -3846,6 +3853,18 @@ onBeforeUnmount(() => {
 .hh-battle-line small{color:var(--muted);font-size:11px}
 .hh-battle-line span{flex:1;color:#e2d7c2;font-size:12px}
 .hh-foot{display:flex;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid var(--line)}
+
+.cfg-mini-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px;border-radius:var(--radius-chamfer,3px 10px 3px 10px);background:rgba(9,13,21,.72);border:1px solid var(--line)}
+.cfg-mini-tabs button{min-height:36px;padding:0 10px;border-radius:3px 8px 3px 8px;border:1px solid rgba(224,188,114,.18);background:rgba(20,26,38,.7);color:#cbbda2;font-size:.78rem;font-weight:800;cursor:pointer;transition:transform .15s ease,border-color .15s ease,color .15s ease}
+.cfg-mini-tabs button:nth-child(1){--c1:#c93b2b;--c2:#d48224}
+.cfg-mini-tabs button:nth-child(2){--c1:#1f9b76;--c2:#2e6cc4}
+.cfg-mini-tabs button:hover{color:#fff;border-color:color-mix(in srgb,var(--c2) 65%,#fff)}
+.cfg-mini-tabs button.active{color:#fff;border-color:color-mix(in srgb,var(--c2) 55%,#fff5d6);background:linear-gradient(120deg,var(--c1),var(--c2));box-shadow:0 4px 12px color-mix(in srgb,var(--c1) 34%,transparent)}
+.cfg-tab-pane{display:grid;gap:11px;align-content:start}
+.uih-tabs button:nth-child(1){--u1:#c93b2b;--u2:#d48224}
+.uih-tabs button:nth-child(2){--u1:#1f9b76;--u2:#2e6cc4}
+.uih-tabs button:nth-child(3){--u1:#2e6cc4;--u2:#8846c8}
+.uih-tabs button.active{color:#fff !important;border-color:color-mix(in srgb,var(--u2) 55%,#fff5d6) !important;background:linear-gradient(120deg,var(--u1),var(--u2)) !important}
 .mr-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 .mr-title{display:grid;gap:2px}
 .mr-eyebrow{font-size:10px;font-weight:800;letter-spacing:.12em;color:var(--gold)}
