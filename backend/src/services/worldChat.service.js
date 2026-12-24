@@ -660,6 +660,18 @@ function sanitizeInvite(invite) {
   };
 }
 
+function sanitizeReplyTo(replyTo) {
+  if (!replyTo || typeof replyTo !== 'object' || !replyTo.id) return null;
+  const text = String(replyTo.text || '').trim().slice(0, 120);
+  if (!text) return null;
+  return {
+    id: String(replyTo.id).slice(0, 48),
+    userId: replyTo.userId ? String(replyTo.userId).slice(0, 48) : null,
+    displayName: String(replyTo.displayName || 'Lãnh Chúa').slice(0, 48),
+    text,
+  };
+}
+
 function pushAndBroadcastWorld(msg) {
   worldMessages.push(msg);
   if (worldMessages.length > MAX_WORLD_MESSAGES) {
@@ -929,7 +941,7 @@ function buildSmartReply(cleanText, hasInvite) {
   return { persona: p, text: pickRandom(p.banter || p.ambient), wantsInvite: false };
 }
 
-export function postUserWorldMessage(user, { text = '', invite = null } = {}) {
+export function postUserWorldMessage(user, { text = '', invite = null, replyTo = null } = {}) {
   if (!user?.id) return { ok: false, error: 'Chưa đăng nhập.' };
   const cleanText = String(text || '').trim().slice(0, 260);
   if (!cleanText) return { ok: false, error: 'Nội dung tin nhắn trống.' };
@@ -942,6 +954,7 @@ export function postUserWorldMessage(user, { text = '', invite = null } = {}) {
   lastSendAtByUser.set(user.id, now);
 
   const safeInvite = sanitizeInvite(invite);
+  const safeReplyTo = sanitizeReplyTo(replyTo);
   const msg = pushAndBroadcastWorld({
     id: `wc_${crypto.randomUUID().slice(0, 10)}`,
     userId: user.id,
@@ -950,16 +963,20 @@ export function postUserWorldMessage(user, { text = '', invite = null } = {}) {
     lang: detectQuickLang(cleanText),
     text: cleanText,
     invite: safeInvite,
+    replyTo: safeReplyTo,
     createdAt: new Date().toISOString(),
   });
 
-  // Phản hồi nhanh & đôi khi có thêm người thứ 2 hưởng ứng cho rôm rả!
+  // Nếu người chơi bấm trả lời trực tiếp tin nhắn của 1 AI -> chính AI đó trả lời lại và trích dẫn tin nhắn của bạn!
+  const repliedBot = safeReplyTo?.userId ? getBotPersonaById(safeReplyTo.userId) : null;
   const lower = cleanText.toLowerCase();
-  const strongTrigger = Boolean(safeInvite) || /ai chơi|rủ|chơi chung|vào map|solo|2v2|kèo|rank|chào|hello|hi |alo|kết bạn|nhóm|bot|thua|cay|haha|play/.test(lower);
+  const strongTrigger = Boolean(repliedBot) || Boolean(safeInvite) || /ai chơi|rủ|chơi chung|vào map|solo|2v2|kèo|rank|chào|hello|hi |alo|kết bạn|nhóm|bot|thua|cay|haha|play/.test(lower);
   if (strongTrigger || Math.random() < 0.6) {
     const replyDelay = 1800 + Math.floor(Math.random() * 2400);
     setTimeout(async () => {
-      const smart = buildSmartReply(cleanText, Boolean(safeInvite));
+      const smart = repliedBot
+        ? { persona: repliedBot, text: pickRandom(repliedBot.dmReplies || repliedBot.banter || repliedBot.ambient), wantsInvite: false }
+        : buildSmartReply(cleanText, Boolean(safeInvite));
       let replyInvite = null;
       if (smart.wantsInvite) {
         const pub = await getRandomActivePublicWorld();
@@ -980,6 +997,7 @@ export function postUserWorldMessage(user, { text = '', invite = null } = {}) {
         lang: smart.persona.lang,
         text: smart.text,
         invite: replyInvite,
+        replyTo: { id: msg.id, userId: msg.userId, displayName: msg.displayName, text: msg.text.slice(0, 100) },
         createdAt: new Date().toISOString(),
       });
 
@@ -1121,7 +1139,7 @@ export function getDmHistory(userId, peerId) {
   return thread ? thread.messages.slice(-MAX_THREAD_MESSAGES) : [];
 }
 
-export function sendDirectMessage(sender, { peerId, peerName, peerIcon = '⚔️', text = '', invite = null } = {}) {
+export function sendDirectMessage(sender, { peerId, peerName, peerIcon = '⚔️', text = '', invite = null, replyTo = null } = {}) {
   if (!sender?.id) return { ok: false, error: 'Chưa đăng nhập.' };
   const targetId = String(peerId || '').trim();
   if (!targetId || targetId === sender.id) return { ok: false, error: 'Người nhận không hợp lệ.' };
@@ -1148,6 +1166,7 @@ export function sendDirectMessage(sender, { peerId, peerName, peerIcon = '⚔️
     lang: detectQuickLang(cleanText),
     text: cleanText,
     invite: sanitizeInvite(invite),
+    replyTo: sanitizeReplyTo(replyTo),
     createdAt: new Date().toISOString(),
   };
 
@@ -1433,7 +1452,7 @@ export function getGroupMessages(userId, groupId) {
   return g.messages.slice(-MAX_THREAD_MESSAGES);
 }
 
-export function sendGroupMessage(sender, { groupId, text = '', invite = null } = {}) {
+export function sendGroupMessage(sender, { groupId, text = '', invite = null, replyTo = null } = {}) {
   const g = chatGroups.get(groupId);
   if (!g || !g.members.has(sender?.id)) return { ok: false, error: 'Bạn không thuộc nhóm này.' };
   const cleanText = String(text || '').trim().slice(0, 280);
@@ -1448,6 +1467,7 @@ export function sendGroupMessage(sender, { groupId, text = '', invite = null } =
     lang: detectQuickLang(cleanText),
     text: cleanText,
     invite: sanitizeInvite(invite),
+    replyTo: sanitizeReplyTo(replyTo),
     createdAt: new Date().toISOString(),
   };
 

@@ -10,6 +10,7 @@ import {
   MessageSquare,
   Minimize2,
   Plus,
+  Reply,
   Search,
   Send,
   Swords,
@@ -35,8 +36,10 @@ const inputText = ref('');
 const sending = ref(false);
 const errMsg = ref('');
 const toastMsg = ref('');
+const inputEl = ref(null);
 const listEl = ref(null);
 const joiningInviteId = ref('');
+const replyingTo = ref(null); // { id, userId, displayName, text }
 
 // ====== DỊCH TIN NHẮN (INLINE PER-MESSAGE) ======
 const translations = ref({}); // msgId -> { text, loading, hidden, targetLang, detectedLang }
@@ -216,6 +219,7 @@ function toggleOpen() {
 function switchTab(tab) {
   activeTab.value = tab;
   selectedPerson.value = null;
+  replyingTo.value = null;
   errMsg.value = '';
   if (tab === 'WORLD') mp.worldChatUnread = 0;
   if (tab === 'DM') {
@@ -462,16 +466,28 @@ async function handleLeaveGroup() {
   showToast('Đã rời nhóm chat.');
 }
 
+function startReply(msg) {
+  if (!msg?.id || !msg?.text || msg.userId === 'system') return;
+  replyingTo.value = {
+    id: msg.id,
+    userId: msg.userId || msg.fromUserId || null,
+    displayName: msg.displayName || msg.fromName || 'Lãnh Chúa',
+    text: String(msg.text).slice(0, 120),
+  };
+  nextTick(() => inputEl.value?.focus());
+}
+
 // ====== GỬI TIN NHẮN (WORLD / DM / GROUP) ======
 async function handleSend(customText = null, invite = null) {
   const txt = String(customText ?? inputText.value).trim();
   if (!txt || sending.value) return;
   sending.value = true;
   errMsg.value = '';
+  const quotePayload = customText === null && replyingTo.value ? { ...replyingTo.value } : null;
   try {
     let res = null;
     if (activeTab.value === 'WORLD') {
-      res = await mp.sendWorldChat(txt, invite);
+      res = await mp.sendWorldChat(txt, invite, quotePayload);
     } else if (activeTab.value === 'DM' && activeDmPeer.value?.id) {
       res = await mp.sendDmMessage({
         peerId: activeDmPeer.value.id,
@@ -479,18 +495,21 @@ async function handleSend(customText = null, invite = null) {
         peerIcon: activeDmPeer.value.rankIcon,
         text: txt,
         invite,
+        replyTo: quotePayload,
       });
     } else if (activeTab.value === 'GROUP' && activeGroupId.value) {
       res = await mp.sendGroupMessage({
         groupId: activeGroupId.value,
         text: txt,
         invite,
+        replyTo: quotePayload,
       });
     }
     if (!res?.ok) {
       errMsg.value = res?.error || 'Không gửi được tin nhắn.';
     } else if (customText === null) {
       inputText.value = '';
+      replyingTo.value = null;
     }
   } finally {
     sending.value = false;
@@ -710,6 +729,15 @@ onMounted(() => {
                   <button
                     type="button"
                     class="wchat-tr-btn"
+                    title="Trả lời tin nhắn này"
+                    @click="startReply(m)"
+                  >
+                    <Reply :size="11" />
+                    <span>Trả lời</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="wchat-tr-btn"
                     :class="{ foreign: m.lang && m.lang !== targetLang }"
                     title="Dịch tin nhắn này"
                     @click="handleTranslate(m)"
@@ -719,6 +747,10 @@ onMounted(() => {
                   </button>
                   <small>{{ formatClock(m.createdAt) }}</small>
                 </div>
+              </div>
+              <div v-if="m.replyTo" class="wchat-quote">
+                <b>↩ {{ m.replyTo.displayName }}</b>
+                <span>{{ m.replyTo.text }}</span>
               </div>
               <p>{{ m.text }}</p>
               <div v-if="translations[m.id] && !translations[m.id].hidden && !translations[m.id].loading" class="wchat-tr-box">
@@ -809,6 +841,14 @@ onMounted(() => {
                         <button
                           type="button"
                           class="wchat-tr-btn"
+                          title="Trả lời tin nhắn này"
+                          @click="startReply(m)"
+                        >
+                          <Reply :size="11" />
+                        </button>
+                        <button
+                          type="button"
+                          class="wchat-tr-btn"
                           :class="{ foreign: m.lang && m.lang !== targetLang }"
                           @click="handleTranslate(m)"
                         >
@@ -817,6 +857,10 @@ onMounted(() => {
                         </button>
                         <small>{{ formatClock(m.createdAt) }}</small>
                       </div>
+                    </div>
+                    <div v-if="m.replyTo" class="wchat-quote">
+                      <b>↩ {{ m.replyTo.displayName }}</b>
+                      <span>{{ m.replyTo.text }}</span>
                     </div>
                     <p>{{ m.text }}</p>
                     <div v-if="translations[m.id] && !translations[m.id].hidden && !translations[m.id].loading" class="wchat-tr-box">
@@ -935,6 +979,15 @@ onMounted(() => {
                           v-if="m.userId !== 'system'"
                           type="button"
                           class="wchat-tr-btn"
+                          title="Trả lời tin nhắn này"
+                          @click="startReply(m)"
+                        >
+                          <Reply :size="11" />
+                        </button>
+                        <button
+                          v-if="m.userId !== 'system'"
+                          type="button"
+                          class="wchat-tr-btn"
                           :class="{ foreign: m.lang && m.lang !== targetLang }"
                           @click="handleTranslate(m)"
                         >
@@ -943,6 +996,10 @@ onMounted(() => {
                         </button>
                         <small>{{ formatClock(m.createdAt) }}</small>
                       </div>
+                    </div>
+                    <div v-if="m.replyTo" class="wchat-quote">
+                      <b>↩ {{ m.replyTo.displayName }}</b>
+                      <span>{{ m.replyTo.text }}</span>
                     </div>
                     <p>{{ m.text }}</p>
                     <div v-if="translations[m.id] && !translations[m.id].hidden && !translations[m.id].loading" class="wchat-tr-box">
@@ -1054,12 +1111,27 @@ onMounted(() => {
         <!-- LỖI & FORM NHẬP TIN NHẮN (HIỆN Ở WORLD / DM / GROUP) -->
         <small v-if="errMsg" class="wchat-err">{{ errMsg }}</small>
 
+        <!-- THANH XEM TRƯỚC TRẢ LỜI TIN NHẮN CỤ THỂ -->
+        <div
+          v-if="replyingTo && (activeTab === 'WORLD' || (activeTab === 'DM' && activeDmPeer) || (activeTab === 'GROUP' && activeGroup && !showCreateGroup))"
+          class="wchat-reply-bar"
+        >
+          <div class="wrb-text">
+            <b>↩ Đang trả lời {{ replyingTo.displayName }}</b>
+            <small>{{ replyingTo.text }}</small>
+          </div>
+          <button type="button" class="wpb-close" title="Hủy trả lời" @click="replyingTo = null">
+            <X :size="12" />
+          </button>
+        </div>
+
         <form
           v-if="activeTab === 'WORLD' || (activeTab === 'DM' && activeDmPeer) || (activeTab === 'GROUP' && activeGroup && !showCreateGroup)"
           class="wchat-form"
           @submit.prevent="handleSend()"
         >
           <input
+            ref="inputEl"
             v-model="inputText"
             type="text"
             maxlength="260"
@@ -1479,6 +1551,53 @@ onMounted(() => {
 .wchat-tr-err {
   color: #fca5a5;
   font-size: 11px;
+}
+
+.wchat-quote {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.045);
+  border-left: 2.5px solid var(--gold, #e6b85c);
+  display: grid;
+  gap: 1px;
+  font-size: 11.5px;
+}
+.wchat-quote b {
+  color: var(--gold-light);
+  font-size: 10.5px;
+}
+.wchat-quote span {
+  color: #c2b8a3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wchat-reply-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: rgba(230, 184, 92, 0.1);
+  border-left: 3px solid var(--gold, #e6b85c);
+}
+.wrb-text {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.wrb-text b {
+  font-size: 11px;
+  color: var(--gold-light);
+}
+.wrb-text small {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .wchat-join-card {

@@ -537,13 +537,13 @@ const state = reactive({
     });
   },
 
-  sendWorldChat(text, invite = null) {
+  sendWorldChat(text, invite = null, replyTo = null) {
     return new Promise((resolve) => {
       if (!socket || !socket.connected) {
         resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
         return;
       }
-      socket.emit('chat:world:send', { text, invite }, (res) => {
+      socket.emit('chat:world:send', { text, invite, replyTo }, (res) => {
         resolve(res || { ok: true });
       });
     });
@@ -576,13 +576,13 @@ const state = reactive({
     });
   },
 
-  sendDmMessage({ peerId, peerName, peerIcon = '⚔️', text, invite = null } = {}) {
+  sendDmMessage({ peerId, peerName, peerIcon = '⚔️', text, invite = null, replyTo = null } = {}) {
     return new Promise((resolve) => {
       if (!socket || !socket.connected) {
         resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
         return;
       }
-      socket.emit('chat:dm:send', { peerId, peerName, peerIcon, text, invite }, (res) => {
+      socket.emit('chat:dm:send', { peerId, peerName, peerIcon, text, invite, replyTo }, (res) => {
         resolve(res || { ok: false, error: 'Gửi tin thất bại.' });
       });
     });
@@ -666,13 +666,13 @@ const state = reactive({
     });
   },
 
-  sendGroupMessage({ groupId, text, invite = null } = {}) {
+  sendGroupMessage({ groupId, text, invite = null, replyTo = null } = {}) {
     return new Promise((resolve) => {
       if (!socket || !socket.connected) {
         resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
         return;
       }
-      socket.emit('chat:group:send', { groupId, text, invite }, (res) => {
+      socket.emit('chat:group:send', { groupId, text, invite, replyTo }, (res) => {
         resolve(res || { ok: false, error: 'Gửi tin thất bại.' });
       });
     });
