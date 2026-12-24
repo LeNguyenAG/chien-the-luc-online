@@ -635,11 +635,10 @@ const VI_INTENT_POOLS = Object.freeze({
     'yo chào bạn, nãy thấy ông trên kênh thế giới nè',
   ],
   play_invite: [
-    'ok luôn, ông mở map hoặc gửi thẻ map vô đây tui nhảy qua liền',
-    'đánh chế độ nào? Tranh Bá 22 vùng hay Đấu Rank đây ông?',
-    'đợi tui 30 giây chỉnh lại quân doanh rồi chiến nha ⚔️',
-    'chơi luôn, lát vô trận ông đánh cánh nào để tui biết tui bọc lót cho',
-    'ngon, đang ngứa tay đây, ông tạo phòng hay vào map chung luôn?',
+    'ok luôn, ông thích đánh Đấu Rank hay lập Map 22 Vùng Mới (từ đầu 0%)? nói tui gửi thẻ chiêu mộ liền!',
+    'đợi tui 5 giây mở sảnh chiêu mộ nha, ông muốn ghép Rank 2v2 hay Map 22 vùng mới?',
+    'chơi luôn, ông chọn Rank hay Tranh Bá 22 vùng để tui gửi thẻ vào trận cho nhanh ⚔️',
+    'ngon, đang ngứa tay đây! nhắn "rank" hoặc "map mới" tui gửi thẻ chiêu mộ ngay!',
   ],
   friend_group: [
     'ok tui kết bạn rồi á, ông tạo nhóm kéo thêm vài người nữa cho vui đi',
@@ -758,15 +757,63 @@ const FOREIGN_INTENT_POOLS = Object.freeze({
   },
 });
 
-function pickNonRepeating(threadKey, candidates) {
+function pickNonRepeating(threadKey, candidates, historyMessages = []) {
   const used = recentRepliesByThread.get(threadKey) || [];
-  const fresh = candidates.filter((c) => !used.includes(c));
-  const poolToPick = fresh.length ? fresh : candidates;
-  const chosen = pickRandom(poolToPick);
+  const historyTexts = new Set((historyMessages || []).map((m) => String(m?.text || '').trim()));
+  const fresh = candidates.filter((c) => !used.includes(c) && !historyTexts.has(c));
+  const poolToPick = fresh.length ? fresh : candidates.filter((c) => !historyTexts.has(c));
+  const finalPool = poolToPick.length ? poolToPick : candidates;
+  const chosen = pickRandom(finalPool);
   used.push(chosen);
-  if (used.length > 18) used.splice(0, used.length - 18);
+  if (used.length > 24) used.splice(0, used.length - 24);
   recentRepliesByThread.set(threadKey, used);
   return chosen;
+}
+
+function buildRecruitInviteForRequest(persona, lower) {
+  const hostName = persona?.name || 'Lãnh Chúa';
+  if (/rank|xếp hạng|leo hạng|leo sao|2v2|3v3/.test(lower)) {
+    const teamSize = /3v3/.test(lower) ? 3 : (/1v1|solo/.test(lower) ? 1 : 2);
+    const rankMode = teamSize === 1 ? 'solo' : 'team';
+    return {
+      invite: {
+        kind: 'RECRUIT_RANK',
+        rankMode,
+        teamSize,
+        tierReq: 'Mọi hạng',
+        slots: teamSize === 1 ? '1/2' : `1/${teamSize}`,
+        hostName,
+        label: `Chiêu Mộ Đấu Rank ${teamSize}v${teamSize}`,
+      },
+      viText: `Ok chốt kèo Đấu Rank ${teamSize}v${teamSize} luôn! Tui gửi thẻ Chiêu Mộ ở dưới rồi, bấm Tham Gia Ngay để vào hàng đợi cùng tui nhé 🔥`,
+    };
+  }
+  if (/map mới|22 vùng|tranh bá|chiến dịch|từ đầu/.test(lower)) {
+    return {
+      invite: {
+        kind: 'RECRUIT_NEW_WORLD',
+        maxPlayers: 6,
+        slots: '1/6',
+        hostName,
+        label: 'Chiêu Mộ Map 22 Vùng Mới (0%)',
+      },
+      viText: 'Triển luôn! Tui mở sảnh Chiêu Mộ Map 22 Vùng Mới (khởi đầu công bằng từ 0%), ông bấm tham gia ngay bên dưới nhé ⚔️',
+    };
+  }
+  if (/mã phòng|tạo phòng|lập phòng|mời vào|vào phòng|\bpk\b|solo|1v1/.test(lower)) {
+    const roomCode = `PK${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+    return {
+      invite: {
+        kind: 'RECRUIT_PK',
+        roomCode,
+        slots: '1/2',
+        hostName,
+        label: `Chiêu Mộ Phòng PK · Mã ${roomCode}`,
+      },
+      viText: `Tui mở sẵn thẻ Chiêu Mộ Phòng PK (Mã: ${roomCode}) rồi nè, bấm vào thẻ bên dưới nhảy thẳng vào chiến luôn ông ơi! 🏟️`,
+    };
+  }
+  return null;
 }
 
 const PERSONA_PROFILES = Object.freeze({
@@ -979,20 +1026,31 @@ async function tryLlmReply(persona, historyMessages, userText) {
 }
 
 async function generateHumanReply({ persona, threadKey, userText, historyMessages = [] }) {
-  // 1. Nếu server có GROQ_API_KEY hoặc GEMINI_API_KEY -> LLM thật trả lời MỌI câu hỏi bất kỳ!
-  const llmOut = await tryLlmReply(persona, historyMessages, userText);
-  if (llmOut) return llmOut;
-
-  // 2. Bộ não Q&A thông minh đa ngôn ngữ (0 cần API key, trả lời đúng tên/quê/tuổi/toán/game cho cả 34 acc!)
   const cleanUser = String(userText || '').trim();
   const lower = cleanUser.toLowerCase();
 
+  // 0. Nếu người chơi chốt chế độ (Rank / Map 22 vùng mới / Mã phòng PK) -> trả về KÈM THẺ CHIÊU MỘ thật!
+  const recruitMatch = buildRecruitInviteForRequest(persona, lower);
+  if (recruitMatch) {
+    let text = recruitMatch.viText;
+    if (persona.lang !== 'vi') {
+      const tr = await translateMessageText({ text, targetLang: persona.lang });
+      if (tr?.ok && tr.translatedText) text = tr.translatedText;
+    }
+    return { text, invite: recruitMatch.invite };
+  }
+
+  // 1. Nếu server có GROQ_API_KEY hoặc GEMINI_API_KEY -> LLM thật trả lời MỌI câu hỏi bất kỳ!
+  const llmOut = await tryLlmReply(persona, historyMessages, userText);
+  if (llmOut) return { text: llmOut, invite: null };
+
+  // 2. Bộ não Q&A thông minh đa ngôn ngữ (0 cần API key, trả lời đúng tên/quê/tuổi/toán/game cho cả 34 acc!)
   const mathReply = trySimpleMathAnswer(cleanUser);
   const factReply = mathReply || buildPersonalFactReply(persona, lower);
   if (factReply) {
-    if (persona.lang === 'vi') return factReply;
+    if (persona.lang === 'vi') return { text: factReply, invite: null };
     const tr = await translateMessageText({ text: factReply, targetLang: persona.lang });
-    return tr?.ok && tr.translatedText ? tr.translatedText : factReply;
+    return { text: tr?.ok && tr.translatedText ? tr.translatedText : factReply, invite: null };
   }
 
   const intent = detectViIntent(lower);
@@ -1001,14 +1059,13 @@ async function generateHumanReply({ persona, threadKey, userText, historyMessage
     const merged = intent === 'casual_chat'
       ? [...poolLines, ...(persona.banter || [])]
       : poolLines;
-    return pickNonRepeating(threadKey, merged);
+    return { text: pickNonRepeating(threadKey, merged, historyMessages), invite: null };
   }
 
-  // Với người chơi nước ngoài: nếu user hỏi các intent rõ ràng (chiến thuật, than thua, cà khịa...) -> tạo câu trả lời chuẩn rồi dịch sang ngôn ngữ bản địa của họ!
   if (['callout_bot', 'skeptical', 'misunderstanding', 'game_loss_vent', 'game_strategy', 'friend_group', 'thanks_bye'].includes(intent)) {
-    const viLine = pickNonRepeating(threadKey, VI_INTENT_POOLS[intent] || VI_INTENT_POOLS.casual_chat);
+    const viLine = pickNonRepeating(threadKey, VI_INTENT_POOLS[intent] || VI_INTENT_POOLS.casual_chat, historyMessages);
     const tr = await translateMessageText({ text: viLine, targetLang: persona.lang });
-    if (tr?.ok && tr.translatedText) return tr.translatedText;
+    if (tr?.ok && tr.translatedText) return { text: tr.translatedText, invite: null };
   }
 
   const fPool = FOREIGN_INTENT_POOLS[persona.lang] || FOREIGN_INTENT_POOLS.en;
@@ -1017,7 +1074,7 @@ async function generateHumanReply({ persona, threadKey, userText, historyMessage
   else if (intent === 'play_invite') bucket = 'play';
   else if (intent === 'callout_bot' && fPool.callout) bucket = 'callout';
   const candidates = [...(fPool[bucket] || []), ...(fPool.casual || []), ...(persona.dmReplies || [])];
-  return pickNonRepeating(threadKey, candidates);
+  return { text: pickNonRepeating(threadKey, candidates, historyMessages), invite: null };
 }
 
 let cachedPublicWorld = null;
@@ -1072,14 +1129,47 @@ function detectQuickLang(text) {
 }
 
 function sanitizeInvite(invite) {
-  if (!invite || typeof invite !== 'object' || invite.kind !== 'WORLD_JOIN' || !invite.worldId) return null;
-  return {
-    kind: 'WORLD_JOIN',
-    worldId: String(invite.worldId).slice(0, 64),
-    worldNumber: Number(invite.worldNumber || 1),
-    inviteCode: invite.inviteCode ? String(invite.inviteCode).slice(0, 16) : null,
-    label: String(invite.label || `Vào Map #${String(invite.worldNumber || 1).padStart(2, '0')}`).slice(0, 40),
-  };
+  if (!invite || typeof invite !== 'object') return null;
+  if (invite.kind === 'RECRUIT_RANK') {
+    const teamSize = Math.min(3, Math.max(1, Number(invite.teamSize || 2)));
+    return {
+      kind: 'RECRUIT_RANK',
+      rankMode: teamSize === 1 ? 'solo' : 'team',
+      teamSize,
+      tierReq: String(invite.tierReq || 'Mọi hạng').slice(0, 28),
+      slots: String(invite.slots || `1/${teamSize === 1 ? 2 : teamSize}`).slice(0, 12),
+      hostName: String(invite.hostName || 'Lãnh Chúa').slice(0, 40),
+      label: String(invite.label || `Chiêu Mộ Đấu Rank ${teamSize}v${teamSize}`).slice(0, 48),
+    };
+  }
+  if (invite.kind === 'RECRUIT_NEW_WORLD') {
+    return {
+      kind: 'RECRUIT_NEW_WORLD',
+      maxPlayers: Math.min(8, Math.max(2, Number(invite.maxPlayers || 6))),
+      slots: String(invite.slots || '1/6').slice(0, 12),
+      hostName: String(invite.hostName || 'Lãnh Chúa').slice(0, 40),
+      label: String(invite.label || 'Chiêu Mộ Map 22 Vùng Mới (0%)').slice(0, 48),
+    };
+  }
+  if (invite.kind === 'RECRUIT_PK') {
+    return {
+      kind: 'RECRUIT_PK',
+      roomCode: invite.roomCode ? String(invite.roomCode).slice(0, 16) : null,
+      slots: String(invite.slots || '1/2').slice(0, 12),
+      hostName: String(invite.hostName || 'Lãnh Chúa').slice(0, 40),
+      label: String(invite.label || 'Chiêu Mộ Phòng PK').slice(0, 48),
+    };
+  }
+  if (invite.kind === 'WORLD_JOIN' && invite.worldId) {
+    return {
+      kind: 'WORLD_JOIN',
+      worldId: String(invite.worldId).slice(0, 64),
+      worldNumber: Number(invite.worldNumber || 1),
+      inviteCode: invite.inviteCode ? String(invite.inviteCode).slice(0, 16) : null,
+      label: String(invite.label || `Vào Map #${String(invite.worldNumber || 1).padStart(2, '0')}`).slice(0, 40),
+    };
+  }
+  return null;
 }
 
 function sanitizeReplyTo(replyTo) {
@@ -1175,27 +1265,44 @@ async function emitAmbientBotMessage() {
 
   // 50% tiếng Việt, 50% quốc tế (Anh, Nhật, Hàn, Trung, Thái, Tây Ban Nha, Pháp, Nga, Indo, Brazil)
   const p = pickPersona(null, Math.random() < 0.5 ? 'vi' : 'foreign');
-  const shouldInvite = Math.random() < 0.22;
+  // 24% cơ hội phát Thẻ Chiêu Mộ công bằng kiểu Liên Quân (Đấu Rank hoặc Map 22 Vùng Mới 0%!)
+  const shouldRecruit = Math.random() < 0.24;
   let invite = null;
   let text = '';
 
-  if (shouldInvite) {
-    const pubWorld = await getRandomActivePublicWorld();
-    if (pubWorld) {
-      const numStr = String(pubWorld.worldNumber).padStart(2, '0');
+  if (shouldRecruit) {
+    const isRank = Math.random() < 0.52;
+    if (isRank) {
+      const teamSize = Math.random() < 0.65 ? 2 : 3;
       invite = {
-        kind: 'WORLD_JOIN',
-        worldId: pubWorld.worldId,
-        worldNumber: pubWorld.worldNumber,
-        label: `Vào Map #${numStr}`,
+        kind: 'RECRUIT_RANK',
+        rankMode: 'team',
+        teamSize,
+        tierReq: pickRandom(['Mọi hạng', 'Vàng+', 'Bạch Kim+']),
+        slots: `1/${teamSize}`,
+        hostName: p.name,
+        label: `Chiêu Mộ Đấu Rank ${teamSize}v${teamSize}`,
       };
       text = p.lang === 'vi'
         ? pickRandom([
-            `Map #${numStr} đang đánh toé lửa kìa anh em, ai vào cứu bồ tôi với 🔥`,
-            `Map #${numStr} còn chỗ mặt tiền siêu đẹp, ai vào chia đôi thiên hạ không? ⚔️`,
-            `Tôi đang gánh còng lưng ở Map #${numStr}, cần gấp 1 đồng minh tâm đầu ý hợp!`,
+            `[CHIÊU MỘ] Thiếu đồng đội leo Rank ${teamSize}v${teamSize}, ai tay cứng bấm vào ghép ngay! 🔥`,
+            `[CHIÊU MỘ] Lập đội Đấu Rank ${teamSize}v${teamSize} kiếm sao lên hạng nào anh em ⚔️`,
           ])
-        : `Join me in Map #${numStr}! Need an ally right now! ⚔️🔥`;
+        : `[RECRUIT] Looking for Ranked ${teamSize}v${teamSize} teammates! Click below to queue! 🔥`;
+    } else {
+      invite = {
+        kind: 'RECRUIT_NEW_WORLD',
+        maxPlayers: 6,
+        slots: '1/6',
+        hostName: p.name,
+        label: 'Chiêu Mộ Map 22 Vùng Mới (0%)',
+      };
+      text = p.lang === 'vi'
+        ? pickRandom([
+            '[CHIÊU MỘ] Mở Map 22 Vùng Mới tinh (công bằng từ đầu 0%), ai vào tranh bá từ đầu không? 🗺️',
+            '[CHIÊU MỘ] Tuyển anh em lập Map Tranh Bá 22 Vùng Mới, không lo vào giữa chừng! ⚔️',
+          ])
+        : '[RECRUIT] Starting a FRESH 22-Region Conquest Map from 0%! Fair start for everyone! 🗺️';
     }
   }
 
@@ -1396,49 +1503,21 @@ export function postUserWorldMessage(user, { text = '', invite = null, replyTo =
   if (strongTrigger || Math.random() < 0.6) {
     const replyDelay = 1800 + Math.floor(Math.random() * 2400);
     setTimeout(async () => {
-      let persona = repliedBot;
-      let replyText = '';
-      let wantsInvite = false;
-
-      if (persona) {
-        replyText = await generateHumanReply({
-          persona,
-          threadKey: `world:${persona.id}`,
-          userText: cleanText,
-          historyMessages: worldMessages.slice(-6),
-        });
-      } else {
-        const smart = buildSmartReply(cleanText, Boolean(safeInvite));
-        persona = smart.persona;
-        wantsInvite = smart.wantsInvite;
-        replyText = await generateHumanReply({
-          persona,
-          threadKey: `world:${persona.id}`,
-          userText: cleanText,
-          historyMessages: worldMessages.slice(-6),
-        });
-      }
-
-      let replyInvite = null;
-      if (wantsInvite) {
-        const pub = await getRandomActivePublicWorld();
-        if (pub) {
-          replyInvite = {
-            kind: 'WORLD_JOIN',
-            worldId: pub.worldId,
-            worldNumber: pub.worldNumber,
-            label: `Vào Map #${String(pub.worldNumber).padStart(2, '0')}`,
-          };
-        }
-      }
+      const persona = repliedBot || buildSmartReply(cleanText, Boolean(safeInvite)).persona;
+      const generated = await generateHumanReply({
+        persona,
+        threadKey: `world:${persona.id}`,
+        userText: cleanText,
+        historyMessages: worldMessages.slice(-8),
+      });
       pushAndBroadcastWorld({
         id: `wc_${crypto.randomUUID().slice(0, 10)}`,
         userId: persona.id,
         displayName: persona.name,
         rankIcon: persona.rankIcon,
         lang: persona.lang,
-        text: replyText,
-        invite: replyInvite,
+        text: generated.text,
+        invite: generated.invite,
         replyTo: { id: msg.id, userId: msg.userId, displayName: msg.displayName, text: msg.text.slice(0, 100) },
         createdAt: new Date().toISOString(),
       });
@@ -1629,13 +1708,13 @@ export function sendDirectMessage(sender, { peerId, peerName, peerIcon = '⚔️
   }
 
   if (botPeer) {
-    const delay = 1600 + Math.floor(Math.random() * 2200);
+    const delay = 1500 + Math.floor(Math.random() * 2000);
     setTimeout(async () => {
-      const smartText = await generateHumanReply({
+      const generated = await generateHumanReply({
         persona: botPeer,
         threadKey: `dm:${thread.id}`,
         userText: cleanText,
-        historyMessages: thread.messages.slice(-6),
+        historyMessages: thread.messages.slice(-8),
       });
       const replyMsg = {
         id: `dm_${crypto.randomUUID().slice(0, 10)}`,
@@ -1645,8 +1724,8 @@ export function sendDirectMessage(sender, { peerId, peerName, peerIcon = '⚔️
         fromIcon: botPeer.rankIcon,
         toUserId: sender.id,
         lang: botPeer.lang,
-        text: smartText,
-        invite: null,
+        text: generated.text,
+        invite: generated.invite,
         createdAt: new Date().toISOString(),
       };
       thread.messages.push(replyMsg);
@@ -1936,14 +2015,14 @@ export function sendGroupMessage(sender, { groupId, text = '', invite = null, re
     .filter(Boolean);
   if (botsInGroup.length && Math.random() < 0.78) {
     const bot = pickRandom(botsInGroup);
-    const delay = 1800 + Math.floor(Math.random() * 2200);
+    const delay = 1700 + Math.floor(Math.random() * 2100);
     setTimeout(async () => {
       if (!chatGroups.has(g.id) || !g.members.has(bot.id)) return;
-      const smartText = await generateHumanReply({
+      const generated = await generateHumanReply({
         persona: bot,
         threadKey: `grp:${g.id}:${bot.id}`,
         userText: cleanText,
-        historyMessages: g.messages.slice(-6),
+        historyMessages: g.messages.slice(-8),
       });
       const reply = {
         id: `gm_${crypto.randomUUID().slice(0, 10)}`,
@@ -1952,8 +2031,8 @@ export function sendGroupMessage(sender, { groupId, text = '', invite = null, re
         displayName: bot.name,
         rankIcon: bot.rankIcon,
         lang: bot.lang,
-        text: smartText,
-        invite: null,
+        text: generated.text,
+        invite: generated.invite,
         createdAt: new Date().toISOString(),
       };
       g.messages.push(reply);

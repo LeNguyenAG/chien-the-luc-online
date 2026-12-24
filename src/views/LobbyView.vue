@@ -1,5 +1,5 @@
 <script setup>
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   CheckCircle2,
   Circle,
@@ -67,6 +67,16 @@ const auth = useAuthStore();
 const mp = useMultiplayerStore();
 
 const lobbyTab = ref('CAMPAIGN'); // 'CAMPAIGN' | 'RANKED' | 'NAVAL' | 'ARMY' | 'HISTORY' | 'FRIENDS' | 'ROOMS'
+watch(
+  () => mp.pendingLobbyTab,
+  (nextTab) => {
+    if (nextTab) {
+      lobbyTab.value = nextTab;
+      mp.pendingLobbyTab = '';
+    }
+  },
+  { immediate: true },
+);
 const navalFactionCount = ref(2);
 const navalBotDifficulty = ref('MEDIUM');
 const navalHomeCode = ref('DUONG_CHAU');

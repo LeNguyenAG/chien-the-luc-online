@@ -64,6 +64,7 @@ const state = reactive({
   chatGroups: [],
   groupMessagesById: {},
   groupUnread: 0,
+  pendingLobbyTab: '',
   inBattle: false,
 
   connect() {

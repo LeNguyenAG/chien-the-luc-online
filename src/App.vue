@@ -174,7 +174,40 @@ function handleStartNaval(preset) {
 }
 
 async function handleJoinWorldFromChat(inv) {
-  if (!inv?.worldId) return;
+  if (!inv?.kind) return;
+  if (inv.kind === 'RECRUIT_RANK') {
+    activeRoom.value = null;
+    activeCampaignStage.value = null;
+    activeNavalPreset.value = null;
+    resumeSession.value = null;
+    mp.pendingLobbyTab = 'RANKED';
+    activeScreen.value = 'LOBBY';
+    mp.joinMatchmaking(inv.rankMode || 'team', Number(inv.teamSize || 2));
+    return;
+  }
+  if (inv.kind === 'RECRUIT_NEW_WORLD') {
+    try {
+      await mp.createWorld({ mode: 'PUBLIC_MATCH' });
+    } catch {
+      try { await mp.autoJoinWorld(); } catch { /* ignore */ }
+    }
+    activeRoom.value = null;
+    activeCampaignStage.value = null;
+    activeNavalPreset.value = null;
+    resumeSession.value = null;
+    activeScreen.value = 'GAME';
+    return;
+  }
+  if (inv.kind === 'RECRUIT_PK') {
+    activeRoom.value = null;
+    activeCampaignStage.value = null;
+    activeNavalPreset.value = null;
+    resumeSession.value = null;
+    mp.pendingLobbyTab = 'ROOMS';
+    activeScreen.value = 'LOBBY';
+    return;
+  }
+  if (!inv.worldId) return;
   try {
     await mp.loadWorld(inv.worldId);
   } catch { /* ignore */ }

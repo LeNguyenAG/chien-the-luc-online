@@ -42,6 +42,7 @@ const inputEl = ref(null);
 const listEl = ref(null);
 const joiningInviteId = ref('');
 const replyingTo = ref(null); // { id, userId, displayName, text }
+const showRecruitMenu = ref(false);
 const reactPickerMsgId = ref('');
 const REACTION_EMOJIS = ['👍', '😂', '🔥', '❤️', '😮'];
 const RECALL_LIMIT_MS = 120000; // 2 phút
@@ -566,9 +567,50 @@ function shareCurrentWorldInvite() {
   });
 }
 
+function postRecruitCard(kind) {
+  showRecruitMenu.value = false;
+  const hostName = auth.user?.displayName || auth.user?.username || 'Lãnh Chúa';
+  if (kind === 'RANK_2V2') {
+    handleSend('[CHIÊU MỘ] Tìm đồng đội Đấu Rank 2v2, bấm Tham Gia Ngay để ghép chung nhé! 🔥', {
+      kind: 'RECRUIT_RANK',
+      rankMode: 'team',
+      teamSize: 2,
+      tierReq: 'Mọi hạng',
+      slots: '1/2',
+      hostName,
+      label: 'Chiêu Mộ Đấu Rank 2v2',
+    });
+    return;
+  }
+  if (kind === 'RANK_1V1') {
+    handleSend('[CHIÊU MỘ] Kèo Đấu Rank 1v1 so trình, ai dám nhận chiến thư không? ⚔️', {
+      kind: 'RECRUIT_RANK',
+      rankMode: 'solo',
+      teamSize: 1,
+      tierReq: 'Mọi hạng',
+      slots: '1/2',
+      hostName,
+      label: 'Chiêu Mộ Đấu Rank 1v1',
+    });
+    return;
+  }
+  if (kind === 'NEW_WORLD') {
+    handleSend('[CHIÊU MỘ] Lập Map Tranh Bá 22 Vùng Mới (công bằng từ 0%), anh em vào chiến từ đầu nào! 🗺️', {
+      kind: 'RECRUIT_NEW_WORLD',
+      maxPlayers: 6,
+      slots: '1/6',
+      hostName,
+      label: 'Chiêu Mộ Map 22 Vùng Mới (0%)',
+    });
+    return;
+  }
+  shareCurrentWorldInvite();
+}
+
 async function handleAcceptInvite(inv) {
-  if (!inv?.worldId || joiningInviteId.value) return;
-  joiningInviteId.value = inv.worldId;
+  if (!inv?.kind || joiningInviteId.value) return;
+  const key = inv.worldId || inv.roomCode || inv.kind;
+  joiningInviteId.value = key;
   try {
     emit('join-world', inv);
     mp.worldChatOpen = false;
@@ -637,13 +679,13 @@ onMounted(() => {
               </select>
             </label>
             <button
-              v-if="mp.activeWorld?.id && mp.activeWorld.status === 'ACTIVE' && activeTab !== 'FRIENDS'"
+              v-if="activeTab !== 'FRIENDS'"
               type="button"
               class="wchat-invite-btn"
-              title="Gửi thẻ rủ vào Map đang mở"
-              @click="shareCurrentWorldInvite"
+              title="Đăng thẻ Chiêu Mộ (Đấu Rank / Map 22 Vùng Mới)"
+              @click="showRecruitMenu = !showRecruitMenu"
             >
-              📣 Rủ Map #{{ String(mp.activeWorld.worldNumber || 1).padStart(2, '0') }}
+              📣 Chiêu Mộ
             </button>
             <button
               type="button"
@@ -706,6 +748,27 @@ onMounted(() => {
 
         <!-- TOAST THÔNG BÁO NHANH -->
         <div v-if="toastMsg" class="wchat-toast">{{ toastMsg }}</div>
+
+        <!-- MENU ĐĂNG THẺ CHIÊU MỘ KIỂU LIÊN QUÂN -->
+        <div v-if="showRecruitMenu && activeTab !== 'FRIENDS'" class="wchat-recruit-menu">
+          <button type="button" class="wrm-btn rank" @click="postRecruitCard('RANK_2V2')">
+            🔥 Chiêu Mộ Đấu Rank 2v2
+          </button>
+          <button type="button" class="wrm-btn rank" @click="postRecruitCard('RANK_1V1')">
+            ⚔️ Chiêu Mộ Đấu Rank 1v1
+          </button>
+          <button type="button" class="wrm-btn world" @click="postRecruitCard('NEW_WORLD')">
+            🗺️ Chiêu Mộ Map 22 Vùng Mới (0%)
+          </button>
+          <button
+            v-if="mp.activeWorld?.id && mp.activeWorld.status === 'ACTIVE' && mp.activeWorld.mode === 'FRIENDS_PRIVATE'"
+            type="button"
+            class="wrm-btn priv"
+            @click="postRecruitCard('CURRENT')"
+          >
+            🔒 Mời Phòng Bạn Bè #{{ String(mp.activeWorld.worldNumber || 1).padStart(2, '0') }}
+          </button>
+        </div>
 
         <!-- POPOVER TƯƠNG TÁC NHANH KHI BẤM VÀO TÊN NGƯỜI CHƠI -->
         <div v-if="selectedPerson" class="wchat-person-bar">
@@ -822,16 +885,36 @@ onMounted(() => {
                     <span>{{ translations[m.id].text }}</span>
                   </template>
                 </div>
-                <button
-                  v-if="m.invite?.kind === 'WORLD_JOIN' && m.invite?.worldId"
-                  type="button"
-                  class="wchat-join-card"
-                  :disabled="joiningInviteId === m.invite.worldId"
-                  @click="handleAcceptInvite(m.invite)"
+                <div
+                  v-if="m.invite && m.invite.kind"
+                  class="wchat-recruit-card"
+                  :class="m.invite.kind.toLowerCase()"
                 >
-                  <Swords :size="13" />
-                  <span>{{ joiningInviteId === m.invite.worldId ? 'Đang vào...' : (m.invite.label || 'Vào Map Chung') }}</span>
-                </button>
+                  <div class="wrc-info">
+                    <span class="wrc-badge">
+                      {{ m.invite.kind === 'RECRUIT_RANK' ? '🔥 CHIÊU MỘ ĐẤU RANK'
+                        : m.invite.kind === 'RECRUIT_NEW_WORLD' ? '🗺️ MAP 22 VÙNG MỚI (0%)'
+                          : m.invite.kind === 'RECRUIT_PK' ? '🏟️ CHIÊU MỘ PHÒNG PK'
+                            : '⚔️ MỜI VÀO MAP' }}
+                    </span>
+                    <b>{{ m.invite.label || 'Tham Gia Trận Đấu' }}</b>
+                    <small>
+                      <template v-if="m.invite.slots">Chỗ: {{ m.invite.slots }}</template>
+                      <template v-if="m.invite.tierReq"> · {{ m.invite.tierReq }}</template>
+                      <template v-if="m.invite.roomCode"> · Mã: {{ m.invite.roomCode }}</template>
+                      <template v-if="m.invite.kind === 'RECRUIT_NEW_WORLD'"> · Khởi đầu công bằng</template>
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    class="wrc-join-btn"
+                    :disabled="Boolean(joiningInviteId)"
+                    @click="handleAcceptInvite(m.invite)"
+                  >
+                    <Swords :size="13" />
+                    <span>Tham Gia Ngay</span>
+                  </button>
+                </div>
                 <div v-if="reactionEntries(m).length" class="wchat-reactions">
                   <button
                     v-for="r in reactionEntries(m)"
@@ -973,15 +1056,34 @@ onMounted(() => {
                           <span>{{ translations[m.id].text }}</span>
                         </template>
                       </div>
-                      <button
-                        v-if="m.invite?.kind === 'WORLD_JOIN' && m.invite?.worldId"
-                        type="button"
-                        class="wchat-join-card"
-                        @click="handleAcceptInvite(m.invite)"
+                      <div
+                        v-if="m.invite && m.invite.kind"
+                        class="wchat-recruit-card"
+                        :class="m.invite.kind.toLowerCase()"
                       >
-                        <Swords :size="13" />
-                        <span>{{ m.invite.label || 'Vào Map Chung' }}</span>
-                      </button>
+                        <div class="wrc-info">
+                          <span class="wrc-badge">
+                            {{ m.invite.kind === 'RECRUIT_RANK' ? '🔥 CHIÊU MỘ ĐẤU RANK'
+                              : m.invite.kind === 'RECRUIT_NEW_WORLD' ? '🗺️ MAP 22 VÙNG MỚI (0%)'
+                                : m.invite.kind === 'RECRUIT_PK' ? '🏟️ CHIÊU MỘ PHÒNG PK'
+                                  : '⚔️ MỜI VÀO MAP' }}
+                          </span>
+                          <b>{{ m.invite.label || 'Tham Gia Trận Đấu' }}</b>
+                          <small v-if="m.invite.slots || m.invite.roomCode">
+                            {{ m.invite.slots ? `Chỗ: ${m.invite.slots}` : '' }}
+                            {{ m.invite.roomCode ? ` · Mã: ${m.invite.roomCode}` : '' }}
+                          </small>
+                        </div>
+                        <button
+                          type="button"
+                          class="wrc-join-btn"
+                          :disabled="Boolean(joiningInviteId)"
+                          @click="handleAcceptInvite(m.invite)"
+                        >
+                          <Swords :size="13" />
+                          <span>Tham Gia Ngay</span>
+                        </button>
+                      </div>
                       <div v-if="reactionEntries(m).length" class="wchat-reactions">
                         <button
                           v-for="r in reactionEntries(m)"
@@ -1154,15 +1256,34 @@ onMounted(() => {
                           <span>{{ translations[m.id].text }}</span>
                         </template>
                       </div>
-                      <button
-                        v-if="m.invite?.kind === 'WORLD_JOIN' && m.invite?.worldId"
-                        type="button"
-                        class="wchat-join-card"
-                        @click="handleAcceptInvite(m.invite)"
+                      <div
+                        v-if="m.invite && m.invite.kind"
+                        class="wchat-recruit-card"
+                        :class="m.invite.kind.toLowerCase()"
                       >
-                        <Swords :size="13" />
-                        <span>{{ m.invite.label || 'Vào Map Chung' }}</span>
-                      </button>
+                        <div class="wrc-info">
+                          <span class="wrc-badge">
+                            {{ m.invite.kind === 'RECRUIT_RANK' ? '🔥 CHIÊU MỘ ĐẤU RANK'
+                              : m.invite.kind === 'RECRUIT_NEW_WORLD' ? '🗺️ MAP 22 VÙNG MỚI (0%)'
+                                : m.invite.kind === 'RECRUIT_PK' ? '🏟️ CHIÊU MỘ PHÒNG PK'
+                                  : '⚔️ MỜI VÀO MAP' }}
+                          </span>
+                          <b>{{ m.invite.label || 'Tham Gia Trận Đấu' }}</b>
+                          <small v-if="m.invite.slots || m.invite.roomCode">
+                            {{ m.invite.slots ? `Chỗ: ${m.invite.slots}` : '' }}
+                            {{ m.invite.roomCode ? ` · Mã: ${m.invite.roomCode}` : '' }}
+                          </small>
+                        </div>
+                        <button
+                          type="button"
+                          class="wrc-join-btn"
+                          :disabled="Boolean(joiningInviteId)"
+                          @click="handleAcceptInvite(m.invite)"
+                        >
+                          <Swords :size="13" />
+                          <span>Tham Gia Ngay</span>
+                        </button>
+                      </div>
                       <div v-if="reactionEntries(m).length" class="wchat-reactions">
                         <button
                           v-for="r in reactionEntries(m)"
@@ -1840,6 +1961,88 @@ onMounted(() => {
 }
 .wchat-join-card:hover {
   filter: brightness(1.1);
+}
+
+/* THẺ CHIÊU MỘ KIỂU LIÊN QUÂN */
+.wchat-recruit-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(230, 184, 92, 0.1);
+  border: 1px solid rgba(230, 184, 92, 0.42);
+}
+.wrm-btn {
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.wrm-btn.rank { background: linear-gradient(110deg, #b8332a, #d87a20); }
+.wrm-btn.world { background: linear-gradient(110deg, #1b7a52, #286ec8); }
+.wrm-btn.priv { background: linear-gradient(110deg, #6d32b5, #9b44d6); }
+.wrm-btn:hover { filter: brightness(1.12); }
+
+.wchat-recruit-card {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(230, 184, 92, 0.5);
+  background: linear-gradient(115deg, rgba(184, 51, 42, 0.22), rgba(216, 122, 32, 0.16));
+}
+.wchat-recruit-card.recruit_new_world {
+  border-color: rgba(74, 222, 128, 0.55);
+  background: linear-gradient(115deg, rgba(27, 122, 82, 0.25), rgba(40, 110, 200, 0.2));
+}
+.wchat-recruit-card.recruit_pk {
+  border-color: rgba(167, 139, 250, 0.55);
+  background: linear-gradient(115deg, rgba(109, 50, 181, 0.25), rgba(40, 110, 200, 0.2));
+}
+.wrc-info {
+  display: grid;
+  gap: 2px;
+}
+.wrc-badge {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: #fde68a;
+}
+.wrc-info b {
+  font-size: 12.5px;
+  color: #fff;
+}
+.wrc-info small {
+  font-size: 10.5px;
+  color: #d6cbb4;
+}
+.wrc-join-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 240, 200, 0.7);
+  background: linear-gradient(110deg, #c93b2b, #e08b26);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.wchat-recruit-card.recruit_new_world .wrc-join-btn {
+  background: linear-gradient(110deg, #1b7a52, #286ec8);
+}
+.wrc-join-btn:hover {
+  filter: brightness(1.12);
 }
 
 /* BỐ CỤC 2 CỘT CHO DM & NHÓM CHAT */
