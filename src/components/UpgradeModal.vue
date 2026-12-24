@@ -154,8 +154,9 @@ function pct(val) {
       <div v-else-if="campaign.lastMessage" class="alert alert-success upg-alert">{{ campaign.lastMessage }}</div>
 
       <div class="upg-body">
+        <Transition name="tab-slide" mode="out-in">
         <!-- TAB QUÂN ĐỘI -->
-        <div v-if="activeTab === 'TROOPS'" class="troop-list">
+        <div v-if="activeTab === 'TROOPS'" key="TROOPS" class="troop-list">
           <article
             v-for="item in troopItems"
             :key="item.key"
@@ -211,7 +212,7 @@ function pct(val) {
         </div>
 
         <!-- TAB VÕ TƯỚNG (chỉ hiện khi mở modal độc lập; trong Quân Doanh đã có tab Võ Tướng riêng) -->
-        <div v-else-if="!props.inline && activeTab === 'GENERALS'" class="general-grid">
+        <div v-else-if="!props.inline && activeTab === 'GENERALS'" key="GENERALS" class="general-grid">
           <article
             v-for="g in generalItems"
             :key="g.role"
@@ -272,7 +273,7 @@ function pct(val) {
         </div>
 
         <!-- TAB BẢNG CHI PHÍ -->
-        <div v-else class="cost-table-wrap">
+        <div v-else key="TABLE" class="cost-table-wrap">
           <p class="muted table-note">
             {{ t('upgrade.costNote') }}
           </p>
@@ -293,6 +294,7 @@ function pct(val) {
             </tbody>
           </table>
         </div>
+        </Transition>
       </div>
 
       <footer class="upg-foot">

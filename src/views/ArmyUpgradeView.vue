@@ -4,9 +4,12 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpCircle,
+  Award,
+  CalendarCheck,
   Castle,
   Check,
   Coins,
+  Compass,
   Crown,
   Dices,
   Hammer,
@@ -15,6 +18,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  ScrollText,
   Shield,
   Sparkles,
   Swords,
@@ -44,6 +48,7 @@ import {
 import { GENERAL_ROLE_META } from '../stores/campaign.store.js';
 import { useArmyStore } from '../stores/army.store.js';
 import { useCampaignStore } from '../stores/campaign.store.js';
+import { TACTICAL_DOCTRINES, useStrategyStore } from '../stores/strategy.store.js';
 import UpgradeModal from '../components/UpgradeModal.vue';
 import LoadingState from '../components/LoadingState.vue';
 import SpritePortrait from '../components/SpritePortrait.vue';
@@ -66,8 +71,13 @@ function statBarPct(val, maxRef = 160) {
 const emit = defineEmits(['back']);
 const army = useArmyStore();
 const campaign = useCampaignStore();
+const strategy = useStrategyStore();
 
-const activeTab = ref('GENERALS'); // 'GENERALS' | 'UNITS'
+const activeTab = ref('GENERALS'); // 'GENERALS' | 'UNITS' | 'CITADEL' | 'DOCTRINE' | 'CAMPAIGN_UPGRADE'
+const currentMerit = computed(() => strategy.computeMerit(army, campaign));
+const rankProgress = computed(() => strategy.resolveRank(currentMerit.value));
+const activeDoctrine = computed(() => strategy.getActiveDoctrine());
+const canCheckin = computed(() => strategy.canCheckinToday());
 const nameDrafts = reactive({});
 const skillPicker = ref(null); // { entityType: 'GENERAL'|'UNIT', entityId, title, equippedIds, replaceSkillId }
 const pickerCategory = ref('ALL');
@@ -220,16 +230,59 @@ onMounted(() => {
       <div class="army-head-right">
         <span class="tier-pill">
           <Sparkles :size="14" /> {{ t('army.skillTier', { tier: Math.max(1, army.unlocked?.skillTier || 0), ch: army.unlocked?.clearedChapters || 0 }) }}
-          
+        </span>
+        <span class="scroll-pill" title="Binh Pháp — dùng lĩnh ngộ Trận Pháp chiến thuật">
+          <ScrollText :size="14" /> <b>{{ strategy.scrolls }}</b> Binh Pháp
+        </span>
+        <span class="merit-pill" :style="{ '--rc': rankProgress.current.color }" title="Quân Công — tích lũy từ nâng cấp & vượt ải để thăng Quan Tước">
+          <Award :size="14" /> <b>{{ currentMerit }}</b> Quân Công
         </span>
         <span class="gold-pill">
           <Coins :size="15" /> <b>{{ army.gold.toLocaleString('vi-VN') }}</b> {{ t('campaign.gold') }}
         </span>
+        <button
+          type="button"
+          class="button sm checkin-btn"
+          :class="canCheckin ? 'button-crimson' : 'button-ghost'"
+          :disabled="!canCheckin"
+          @click="strategy.claimDailyCheckin()"
+        >
+          <CalendarCheck :size="14" />
+          {{ canCheckin ? 'Điểm Danh' : `Đã Điểm Danh (${strategy.checkinStreak}d)` }}
+        </button>
         <button type="button" class="icon-button" :title="t('army.reloadTip')" :disabled="army.loading" @click="refresh">
           <RefreshCw :size="16" :class="{ spin: army.loading }" />
         </button>
       </div>
     </header>
+
+    <!-- Dải Quan Tước & Trận Pháp đang kích hoạt -->
+    <div class="command-ribbon">
+      <div class="rank-banner" :style="{ '--rc': rankProgress.current.color }">
+        <span class="rank-seal-chip">{{ rankProgress.current.badge }}</span>
+        <div class="rank-copy">
+          <div class="rank-title-line">
+            <b>{{ rankProgress.current.title }}</b>
+            <small>{{ rankProgress.current.aura }}</small>
+          </div>
+          <div class="rank-bar-row">
+            <div class="rank-bar">
+              <div class="rank-bar-fill" :style="{ width: `${rankProgress.progressPct}%` }" />
+            </div>
+            <span v-if="rankProgress.next" class="rank-next">{{ currentMerit }}/{{ rankProgress.next.minMerit }} → {{ rankProgress.next.title }}</span>
+            <span v-else class="rank-next">Đỉnh Phong Quân Tước</span>
+          </div>
+        </div>
+      </div>
+
+      <button type="button" class="doctrine-chip" :style="{ '--dc': activeDoctrine.color }" @click="activeTab = 'DOCTRINE'">
+        <Compass :size="16" />
+        <span>
+          <small>Trận Pháp Đang Kích Hoạt</small>
+          <b>{{ activeDoctrine.name }} · {{ activeDoctrine.tag }}</b>
+        </span>
+      </button>
+    </div>
 
     <nav class="army-tabs">
       <button type="button" :class="{ active: activeTab === 'GENERALS' }" @click="activeTab = 'GENERALS'">
@@ -242,6 +295,10 @@ onMounted(() => {
         <Castle :size="16" /> {{ t('citadel.tabTitle') }}
         <span v-if="canAffordCitadel" class="afford-dot" />
       </button>
+      <button type="button" class="tab-doctrine" :class="{ active: activeTab === 'DOCTRINE' }" @click="activeTab = 'DOCTRINE'">
+        <Compass :size="16" /> Binh Pháp Trận Đồ
+        <span v-if="canCheckin" class="afford-dot" />
+      </button>
       <button type="button" :class="{ active: activeTab === 'CAMPAIGN_UPGRADE' }" @click="activeTab = 'CAMPAIGN_UPGRADE'">
         <ArrowUpCircle :size="16" /> {{ t('army.tabCampaignUpgrade') }}
         <span v-if="campaign.canAffordAny" class="afford-dot" />
@@ -250,11 +307,13 @@ onMounted(() => {
 
     <div v-if="army.error" class="alert alert-error army-alert">{{ army.error }}</div>
     <div v-else-if="army.notice" class="alert alert-success army-alert">{{ army.notice }}</div>
+    <div v-else-if="strategy.feedback" class="alert alert-success army-alert">{{ strategy.feedback }}</div>
 
     <LoadingState v-if="army.loading && !army.loaded" />
 
+    <Transition v-else name="tab-slide" mode="out-in">
     <!-- TAB QUẢN LÝ TƯỚNG -->
-    <div v-else-if="activeTab === 'GENERALS'" class="generals-grid">
+    <div v-if="activeTab === 'GENERALS'" key="GENERALS" class="generals-grid">
       <article
         v-for="g in army.generals"
         :key="g.role"
@@ -395,7 +454,7 @@ onMounted(() => {
     </div>
 
     <!-- TAB 4 BINH CHỦNG -->
-    <div v-else-if="activeTab === 'UNITS'" class="units-wrap">
+    <div v-else-if="activeTab === 'UNITS'" key="UNITS" class="units-wrap">
       <div class="counter-banner">
         <div class="counter-cycle">
           <span class="c-node archer"><UnitIcon unit="ARCHER" :size="20" /> {{ t('army.archer') }}</span>
@@ -527,7 +586,7 @@ onMounted(() => {
     </div>
 
     <!-- TAB NÂNG CẤP THÀNH TRÌ (áp dụng vĩnh viễn cho Đô thành chính mọi bản đồ + cộng hưởng thành nhỏ) -->
-    <div v-else-if="activeTab === 'CITADEL'" class="citadel-tab">
+    <div v-else-if="activeTab === 'CITADEL'" key="CITADEL" class="citadel-tab">
       <div class="citadel-intro">
         <Castle :size="18" />
         <p>{{ t('citadel.introDesc') }}</p>
@@ -583,12 +642,65 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- TAB NÂNG CẤP CHIẾN DỊCH (gộp từ sảnh) -->
-    <div v-else-if="activeTab === 'CAMPAIGN_UPGRADE'" class="campaign-upg-tab">
-      <UpgradeModal inline />
+    <!-- TAB BINH PHÁP TRẬN ĐỒ (CHỌN THẾ TRẬN & RÀNG BUỘC CHIẾN THUẬT) -->
+    <div v-else-if="activeTab === 'DOCTRINE'" key="DOCTRINE" class="doctrine-tab">
+      <div class="doctrine-intro">
+        <Compass :size="18" />
+        <p>Chọn <b>1 Thế Trận chủ đạo</b> cho toàn quân. Mỗi Binh Pháp mang lại lợi thế cực mạnh đi kèm <b>ràng buộc chiến thuật</b> riêng — tích lũy <b>Quân Công</b> &amp; <b>Binh Pháp</b> (từ vượt ải và Điểm Danh hàng ngày) để lĩnh ngộ!</p>
+      </div>
+      <div class="doctrine-grid">
+        <article
+          v-for="doc in TACTICAL_DOCTRINES"
+          :key="doc.id"
+          class="doctrine-card"
+          :class="{
+            active: strategy.activeDoctrineId === doc.id,
+            locked: !strategy.unlockedDoctrines.includes(doc.id),
+          }"
+          :style="{ '--dc': doc.color }"
+        >
+          <header class="doc-head">
+            <span class="doc-tag">{{ doc.tag }}</span>
+            <span v-if="strategy.activeDoctrineId === doc.id" class="doc-state-pill on">Đang Kích Hoạt</span>
+            <span v-else-if="strategy.unlockedDoctrines.includes(doc.id)" class="doc-state-pill">Đã Lĩnh Ngộ</span>
+            <span v-else class="doc-state-pill lock"><Lock :size="11" /> Cần {{ doc.minMerit }} Quân Công</span>
+          </header>
+          <h3>{{ doc.name }}</h3>
+          <div class="doc-effects">
+            <p class="doc-bonus">✦ {{ doc.bonus }}</p>
+            <p class="doc-tradeoff">⚑ {{ doc.tradeoff }}</p>
+          </div>
+          <footer class="doc-foot">
+            <button
+              type="button"
+              class="button button-full"
+              :class="strategy.activeDoctrineId === doc.id ? 'button-secondary' : (strategy.unlockedDoctrines.includes(doc.id) ? 'button-primary' : 'button-crimson')"
+              :disabled="strategy.activeDoctrineId === doc.id || (!strategy.unlockedDoctrines.includes(doc.id) && (currentMerit < doc.minMerit || strategy.scrolls < doc.scrollCost))"
+              @click="strategy.selectDoctrine(doc.id, currentMerit)"
+            >
+              <template v-if="strategy.activeDoctrineId === doc.id">
+                <Check :size="15" /> Đang Áp Dụng Thế Trận
+              </template>
+              <template v-else-if="strategy.unlockedDoctrines.includes(doc.id)">
+                <Compass :size="15" /> Chuyển Sang Thế Trận Này
+              </template>
+              <template v-else>
+                <ScrollText :size="15" /> Lĩnh Ngộ ({{ doc.scrollCost }} Binh Pháp)
+              </template>
+            </button>
+          </footer>
+        </article>
+      </div>
     </div>
 
+    <!-- TAB NÂNG CẤP CHIẾN DỊCH (gộp từ sảnh) -->
+    <div v-else-if="activeTab === 'CAMPAIGN_UPGRADE'" key="CAMPAIGN_UPGRADE" class="campaign-upg-tab">
+      <UpgradeModal inline />
+    </div>
+    </Transition>
+
     <!-- MODAL CHỌN HỌC / ĐỔI KỸ NĂNG -->
+    <Transition name="modal-pop">
     <div v-if="skillPicker" class="picker-backdrop" @click.self="skillPicker = null">
       <div class="picker-modal panel">
         <header class="picker-head">
@@ -658,6 +770,7 @@ onMounted(() => {
         </div>
       </div>
     </div>
+    </Transition>
   </section>
 </template>
 
@@ -706,22 +819,44 @@ onMounted(() => {
 }
 
 .tier-pill,
+.scroll-pill,
+.merit-pill,
 .gold-pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-height: 38px;
-  padding: 0 13px;
+  padding: 0 12px;
   border-radius: var(--radius-chamfer);
   font-size: 12px;
   font-weight: 700;
   border: 1px solid var(--line);
-  background: rgba(14, 18, 28, 0.78);
+  background: rgba(14, 18, 28, 0.84);
   color: var(--muted);
 }
 
 .tier-pill svg {
   color: var(--gold);
+}
+
+.scroll-pill {
+  border-color: rgba(98, 172, 224, 0.54);
+  background: linear-gradient(180deg, rgba(38, 92, 146, 0.34), rgba(16, 40, 72, 0.5));
+  color: #cbe8ff;
+}
+
+.scroll-pill svg {
+  color: #7cc4fa;
+}
+
+.merit-pill {
+  border-color: color-mix(in srgb, var(--rc, #d8b4fe) 58%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--rc, #d8b4fe) 22%, rgba(20, 26, 38, 0.9)), rgba(14, 18, 28, 0.92));
+  color: #f3e8ff;
+}
+
+.merit-pill svg {
+  color: var(--rc, #d8b4fe);
 }
 
 .gold-pill {
@@ -732,10 +867,290 @@ onMounted(() => {
   box-shadow: inset 0 1px 0 rgba(252, 230, 168, 0.24);
 }
 
-.gold-pill b {
+.gold-pill b,
+.scroll-pill b,
+.merit-pill b {
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: 14.5px;
   letter-spacing: 0.02em;
+}
+
+/* Dải Quan Tước & Trận Pháp */
+.command-ribbon {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(240px, 0.75fr);
+  gap: 12px;
+}
+
+.rank-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: var(--radius-chamfer);
+  border: 1px solid color-mix(in srgb, var(--rc, var(--gold)) 42%, var(--line));
+  background:
+    radial-gradient(circle at 6% 50%, color-mix(in srgb, var(--rc, var(--gold)) 14%, transparent), transparent 44%),
+    rgba(13, 18, 28, 0.86);
+}
+
+.rank-seal-chip {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 3px 10px 3px 10px;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 800;
+  color: #13100a;
+  background: linear-gradient(145deg, var(--gold-light), var(--rc, var(--gold)));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.rank-copy {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.rank-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.rank-title-line b {
+  font-family: var(--font-display);
+  font-size: 15.5px;
+  color: var(--gold-light);
+}
+
+.rank-title-line small {
+  font-size: 11.5px;
+  color: var(--jade-bright);
+}
+
+.rank-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.rank-bar {
+  flex: 1;
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.rank-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--rc, var(--gold)), var(--gold-light));
+  transition: width 260ms var(--ease-out);
+}
+
+.rank-next {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.doctrine-chip {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 14px;
+  border-radius: var(--radius-chamfer);
+  border: 1.5px solid color-mix(in srgb, var(--dc, var(--gold)) 58%, var(--line));
+  background:
+    radial-gradient(circle at 92% 20%, color-mix(in srgb, var(--dc, var(--gold)) 20%, transparent), transparent 52%),
+    linear-gradient(160deg, rgba(24, 31, 46, 0.94), rgba(12, 16, 25, 0.96));
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease;
+}
+
+.doctrine-chip:hover {
+  transform: translateY(-2px);
+  border-color: var(--gold-light);
+}
+
+.doctrine-chip svg {
+  color: var(--dc, var(--gold));
+  flex-shrink: 0;
+}
+
+.doctrine-chip span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.doctrine-chip small {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.doctrine-chip b {
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  color: var(--gold-light);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Tab Binh Pháp Trận Đồ */
+.doctrine-tab {
+  display: grid;
+  gap: 14px;
+}
+
+.doctrine-intro {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 15px;
+  border-radius: var(--radius-chamfer);
+  border: 1px solid rgba(98, 172, 224, 0.45);
+  background: rgba(38, 92, 146, 0.16);
+  color: #e2f1ff;
+  font-size: 13px;
+}
+
+.doctrine-intro svg {
+  color: #7cc4fa;
+  flex-shrink: 0;
+}
+
+.doctrine-intro p {
+  margin: 0;
+  line-height: 1.48;
+}
+
+.doctrine-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 14px;
+}
+
+.doctrine-card {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 16px;
+  border-radius: var(--radius-chamfer);
+  border: 1px solid color-mix(in srgb, var(--dc, var(--gold)) 42%, var(--line));
+  border-top: 3px solid var(--dc, var(--gold));
+  background:
+    radial-gradient(circle at 92% 8%, color-mix(in srgb, var(--dc, var(--gold)) 15%, transparent), transparent 46%),
+    linear-gradient(162deg, rgba(25, 32, 46, 0.96), rgba(13, 17, 26, 0.98));
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.12), 0 8px 20px rgba(3, 6, 12, 0.4);
+  transition: transform var(--dur-base) var(--ease-out), border-color var(--dur-base) ease;
+}
+
+.doctrine-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--dc, var(--gold)) 78%, var(--gold-light));
+}
+
+.doctrine-card.active {
+  border-color: var(--gold);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 208, 0.24), 0 10px 26px rgba(212, 146, 38, 0.22);
+}
+
+.doctrine-card.locked {
+  opacity: 0.88;
+}
+
+.doc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.doc-tag {
+  padding: 3px 9px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #fff;
+  background: color-mix(in srgb, var(--dc, var(--gold)) 34%, rgba(12, 16, 24, 0.9));
+  border: 1px solid color-mix(in srgb, var(--dc, var(--gold)) 68%, transparent);
+}
+
+.doc-state-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.doc-state-pill.on {
+  color: var(--status-online-fg);
+  border-color: var(--status-online-border);
+  background: var(--status-online-bg);
+}
+
+.doc-state-pill.lock {
+  color: var(--status-warn-fg);
+  border-color: rgba(230, 164, 60, 0.42);
+  background: var(--status-warn-bg);
+}
+
+.doctrine-card h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 19px;
+  color: var(--gold-light);
+}
+
+.doc-effects {
+  display: grid;
+  gap: 6px;
+}
+
+.doc-bonus {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--jade-bright);
+  line-height: 1.45;
+}
+
+.doc-tradeoff {
+  margin: 0;
+  font-size: 12px;
+  color: #f6b7b2;
+  line-height: 1.42;
+}
+
+.doc-foot {
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+@media (max-width: 860px) {
+  .command-ribbon {
+    grid-template-columns: 1fr;
+  }
 }
 
 .army-tabs {
