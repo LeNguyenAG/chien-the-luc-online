@@ -95,6 +95,8 @@ const props = defineProps({
 const emit = defineEmits(['open-lobby', 'enter-room-game']);
 const campaign = useCampaignStore();
 const army = useArmyStore();
+const auth = useAuthStore();
+const mp = useMultiplayerStore();
 const campaignOutcome = ref(null);
 const matchSummaryStats = ref(null);
 const prevPersonalRecords = ref(null);
@@ -693,8 +695,6 @@ function setBotDifficulty(id) {
 }
 const controlProfiles = ref(loadControlProfiles('PVE_1P'));
 const stage = ref('LOBBY'); // LOBBY | BATTLE | RESULT
-const auth = useAuthStore();
-const mp = useMultiplayerStore();
 const canAdvanceSeason = computed(() => ['ADMIN', 'KING'].includes(auth.user?.systemRole));
 
 function resolveSeasonEmpire(regionCode) {

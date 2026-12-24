@@ -20,9 +20,41 @@
   --blue: #62ace0;
   --sidebar: 272px;
   --font-display: 'Philosopher', Georgia, 'Times New Roman', serif;
+  /* Semantic surface, status, naval & motion tokens */
+  --surface-elevated: rgba(25, 32, 46, 0.94);
+  --surface-subtle: rgba(255, 255, 255, 0.03);
+  --surface-hover: rgba(230, 184, 92, 0.1);
+  --modal-backdrop: rgba(6, 9, 15, 0.82);
+  --modal-surface: #141925;
+  --status-online-fg: #b8e1c8;
+  --status-online-bg: rgba(56, 173, 130, 0.14);
+  --status-online-border: rgba(110, 170, 133, 0.42);
+  --status-offline-fg: #f6b7b2;
+  --status-offline-bg: rgba(190, 85, 76, 0.12);
+  --status-offline-border: rgba(190, 85, 76, 0.38);
+  --status-warn-fg: #f4d08c;
+  --status-warn-bg: rgba(230, 164, 60, 0.16);
+  --naval-accent: #38b2ac;
+  --naval-accent-light: #99f6e4;
+  --naval-surface: rgba(13, 27, 38, 0.94);
+  --naval-surface-deep: rgba(9, 18, 28, 0.97);
+  --naval-border: rgba(56, 178, 172, 0.34);
+  --radius-chamfer: 3px 12px 3px 12px;
+  --dur-fast: 160ms;
+  --dur-base: 220ms;
+  --ease-out: cubic-bezier(0.22, 0.8, 0.28, 1);
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 * { box-sizing: border-box; }
