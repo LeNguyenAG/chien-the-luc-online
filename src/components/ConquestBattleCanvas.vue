@@ -9765,6 +9765,7 @@ function handleExitToLobby() {
 }
 
 onMounted(() => {
+  mp.inBattle = true;
   unsubBattleChat = mp.onBattleChat((msg) => {
     const rid = props.onlineCtx?.roomId || mp.currentRoom?.id;
     if (rid && msg.roomId && msg.roomId !== rid) return;
@@ -9941,6 +9942,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  mp.inBattle = false;
   isUnmounted = true;
   // Lưu ngay snapshot mới nhất lên server (cả WS lẫn keepalive HTTP + sessionStorage) để vào lại y nguyên!
   flushSnapshotBeforeUnload();
@@ -10317,6 +10319,7 @@ onBeforeUnmount(() => {
           <button v-if="!isObserver" class="fs-chip" :class="{ gold: showTouchDock }" tabindex="-1" :title="t('cb.u.toggleDock')" @click="showTouchDock = !showTouchDock">🎛️</button>
           <button v-if="!isObserver && !isMobileDevice" class="fs-chip gold" tabindex="-1" :title="t('cb.u.ctrlTip')" @click="showControls = true; showHelp = false; showHistory = false"><Sliders :size="13" /></button>
           <button v-if="!isOnline" class="fs-chip" tabindex="-1" @click="paused = !paused"><component :is="paused ? Play : Pause" :size="13" /></button>
+          <button class="fs-chip" :class="{ gold: showBattleChat || battleChatUnread > 0 }" tabindex="-1" title="Chat trong trận" @click="toggleBattleChat">💬<span v-if="battleChatUnread > 0 && !showBattleChat" class="bc-badge">{{ battleChatUnread }}</span></button>
           <button class="fs-chip" tabindex="-1" :title="t('cb.u.logTip')" @click="showHistory = !showHistory; showHelp = false; showControls = false"><History :size="13" /></button>
           <button class="fs-chip" tabindex="-1" :title="t('cb.u.rulesKeys')" @click="showHelp = !showHelp; showHistory = false; showControls = false"><BookOpen :size="13" /></button>
           <button
@@ -11567,7 +11570,7 @@ kbd{display:inline-block;padding:1px 6px;margin:0 1px;border:1px solid #7d6842;b
 .end-cinematic-enter-from, .end-cinematic-leave-to { opacity: 0; }
 
 .bc-badge{margin-left:2px;padding:0 4px;border-radius:99px;background:#dc2626;color:#fff;font-size:10px;font-weight:900}
-.battle-chat-box{position:fixed;right:12px;bottom:68px;z-index:120;width:min(275px,calc(100vw - 24px));max-height:290px;display:grid;grid-template-rows:auto 1fr auto auto;gap:6px;padding:9px;border-radius:3px 10px 3px 10px;border:1px solid rgba(230,184,92,.55);background:rgba(14,19,30,.94);color:#f7f0e2;box-shadow:0 12px 32px rgba(0,0,0,.62)}
+.battle-chat-box{position:fixed;right:12px;bottom:68px;z-index:9999;width:min(275px,calc(100vw - 24px));max-height:290px;display:grid;grid-template-rows:auto 1fr auto auto;gap:6px;padding:9px;border-radius:3px 10px 3px 10px;border:1px solid rgba(230,184,92,.55);background:rgba(14,19,30,.95);color:#f7f0e2;box-shadow:0 12px 32px rgba(0,0,0,.62)}
 .bcb-head{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#fce6a8;border-bottom:1px solid rgba(230,184,92,.22);padding-bottom:5px}
 .bcb-close{border:0;background:transparent;color:#b4bece;font-size:16px;cursor:pointer;line-height:1}
 .bcb-list{overflow-y:auto;max-height:130px;display:grid;gap:4px;font-size:11.5px;line-height:1.35}

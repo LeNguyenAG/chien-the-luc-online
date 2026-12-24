@@ -372,8 +372,8 @@ onBeforeUnmount(() => {
         </div>
       </article>
     </div>
-    <!-- KÊNH CHAT THẾ GIỚI NỔI SIÊU NHẸ (RỦ CHƠI CHUNG & GIAO LƯU) -->
-    <WorldChatDrawer @join-world="handleJoinWorldFromChat" />
+    <!-- KÊNH CHAT THẾ GIỚI NỔI SIÊU NHẸ (tự ẩn khi đang trong trận Canvas để tối ưu 60 FPS) -->
+    <WorldChatDrawer v-if="!mp.inBattle" @join-world="handleJoinWorldFromChat" />
   </main>
 </template>
 

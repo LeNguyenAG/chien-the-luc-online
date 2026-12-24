@@ -601,7 +601,7 @@ function handleExitBattleCanvas() {
     return;
   }
   if (activeWorld.value?.id && !props.campaignStage) {
-    mp.notifyWorldBattleEnd(activeWorld.value.id, activeRegionCodes.value);
+    mp.notifyWorldBattleEnd(activeWorld.value.id, activeRegionCodes.value, { finished: Boolean(localSeasonRecorded) });
   }
   if (props.campaignStage || props.activeRoom || props.resumeSession || props.navalPreset) {
     emit('open-lobby');
@@ -3809,9 +3809,9 @@ onBeforeUnmount(() => {
 .wh-maps-tabs button.active{color:#fff;border-color:color-mix(in srgb,var(--m2) 60%,#fff5d6);background:linear-gradient(120deg,var(--m1),var(--m2));box-shadow:0 4px 12px color-mix(in srgb,var(--m1) 34%,transparent)}
 .wh-lazy-hint{font-size:.69rem;color:#94a3b8}
 .wh-rail-empty{margin:0;font-size:.74rem;color:#94a3b8;font-style:italic;padding:4px 2px}
-.wh-map-pill{transition:opacity .18s ease,transform .18s ease,border-color .18s ease,box-shadow .18s ease !important}
-.wh-map-pill.dimmed{opacity:.54;filter:saturate(.72)}
-.wh-map-pill.dimmed:hover{opacity:.96;filter:saturate(1);transform:translateY(-1px)}
+.wh-map-pill{transition:opacity .16s ease,transform .16s ease,border-color .16s ease !important}
+.wh-map-pill.dimmed{opacity:.56}
+.wh-map-pill.dimmed:hover{opacity:.96;transform:translateY(-1px)}
 .wh-map-pill.selected{opacity:1;border-color:#f5c864 !important;background:linear-gradient(120deg,rgba(196,128,34,.34),rgba(32,126,96,.32)) !important;box-shadow:0 4px 14px rgba(230,184,92,.25);transform:translateY(-1px)}
 .wh-map-pill.loading{opacity:1;border-color:#62ace0 !important}
 .wmp-status-dot{width:7px;height:7px;border-radius:50%;background:#64748b;flex-shrink:0}

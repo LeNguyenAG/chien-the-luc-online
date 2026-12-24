@@ -51,6 +51,7 @@ import {
 
 const roomSnapshots = new Map();
 const disconnectGraceTimers = new Map(); // userId -> timeout handle
+const worldBattleGraceTimers = new Map(); // userId -> timeout handle (chờ 90s trước khi bàn giao trận World sang AI)
 const DISCONNECT_FORFEIT_MS = 90000; // 90s chờ kết nối lại trước khi xử thua bỏ trận Online/Rank
 const pendingInvites = new Map(); // inviteId -> invite object (tự hết hạn sau 60s)
 const INVITE_TTL_MS = 60000;
@@ -205,6 +206,10 @@ export function setupSocket(io) {
       clearTimeout(disconnectGraceTimers.get(uid));
       disconnectGraceTimers.delete(uid);
     }
+    if (worldBattleGraceTimers.has(uid)) {
+      clearTimeout(worldBattleGraceTimers.get(uid));
+      worldBattleGraceTimers.delete(uid);
+    }
 
     pool.query('UPDATE users SET is_online = 1, last_seen = NOW(3) WHERE id = ?', [uid]).catch(() => {});
     notifyFriendsPresence(io, uid, true);
@@ -223,7 +228,18 @@ export function setupSocket(io) {
       if (!remaining || remaining.size === 0) {
         pool.query('UPDATE users SET is_online = 0, last_seen = NOW(3) WHERE id = ?', [discUid]).catch(() => {});
         notifyFriendsPresence(io, discUid, false);
-        clearLiveBattlesForUser(discUid);
+        // CHỜ 90s trước khi bàn giao trận Chiến Khu cho Bot (tránh rớt mạng 1–2s làm server xử thua oan khi người chơi đang thắng!)
+        if (isUserInActiveWorldBattle(discUid)) {
+          if (worldBattleGraceTimers.has(discUid)) clearTimeout(worldBattleGraceTimers.get(discUid));
+          const wbTimer = setTimeout(() => {
+            worldBattleGraceTimers.delete(discUid);
+            const stillOn = io.sockets.adapter.rooms.get(`user:${discUid}`);
+            if (stillOn && stillOn.size > 0) return;
+            clearLiveBattlesForUser(discUid);
+          }, DISCONNECT_FORFEIT_MS);
+          if (wbTimer.unref) wbTimer.unref();
+          worldBattleGraceTimers.set(discUid, wbTimer);
+        }
 
         // Nếu đang ở trong trận Online/Rank: bắt đầu đếm ngược 90s; quá hạn không vào lại thì xử đầu hàng để trận kết thúc & tính điểm Rank
         getActiveMatchForUser(discUid).then((sess) => {
@@ -809,8 +825,13 @@ export function setupSocket(io) {
       socket.leave(`world:${worldId}`);
     });
 
-    socket.on('world:battle:end', ({ worldId } = {}) => {
-      // Nếu người chơi rời trận giữa chừng trước khi báo kết quả -> bàn giao cho Bot đánh tiếp thay vì hủy trận!
+    socket.on('world:battle:end', ({ worldId, empireCodes = [], finished = false } = {}) => {
+      // Nếu trận đã kết thúc hợp lệ (người chơi thắng/thua/hòa và đã gửi kết quả) -> CHỈ xóa khóa trận, TUYỆT ĐỐI không bàn giao cho Bot đánh lại!
+      if (finished) {
+        clearLiveBattleForEmpires(worldId || null, empireCodes, socket.user.id);
+        return;
+      }
+      // Chỉ khi người chơi thoát bỏ trận giữa chừng chưa đánh xong -> mới bàn giao cho Bot đánh tiếp
       handoverPlayerBattleToAi(worldId || null, socket.user.id);
     });
 
@@ -1040,6 +1061,21 @@ export function setupSocket(io) {
         // 3. Kiểm tra chủ đất có đang Online hay không (A1!)
         const defSockets = io.sockets.adapter.rooms.get(`user:${defSeat.userId}`);
         if (!defSockets || defSockets.size === 0) {
+          // Đăng ký khóa trận ngay để không có phe thứ 3 nào đánh lén 2 bên trong lúc đang giao chiến!
+          registerLiveWorldBattle({
+            worldId,
+            kind: 'PLAYER_VS_AI',
+            attackerEmpireCode: resolveControllingEmpire(info.season, attackerRegionCode),
+            attackerRegionCode,
+            attackerName: socket.user.displayName,
+            attackerUserId: socket.user.id,
+            defenderEmpireCode: info.defenderEmpireCode,
+            defenderRegionCode: targetRegionCode,
+            defenderName: defSeat.displayName,
+            defenderUserId: defSeat.userId,
+            targetRegionCode,
+            isOfflineHumanDefense: true,
+          });
           socket.emit('world:challenge:resolved', {
             mode: 'AI_DEFENSE',
             reason: 'DEFENDER_OFFLINE',

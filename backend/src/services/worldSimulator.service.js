@@ -398,11 +398,11 @@ async function tickSingleWorld(worldId) {
         if (isEmpireBusyInWorld(worldId, defEmp)) return false;
         const defSeat = seatByRegion.get(defEmp);
         if (defSeat?.shieldRemainingSec > 0) return false;
-        // Nếu mục tiêu là người chơi thật đang Online -> để phần 3 (gửi Chiến Thư 60s) xử lý, không đánh lén bỏ qua chiến thư!
+        // TUYỆT ĐỐI không đánh phe đang có người chơi thật trong bất kỳ trận đấu nào (đang đánh vùng khác thì không thể bị đánh cùng lúc!)
         if (defSeat && !defSeat._isBotInternal) {
+          if (isUserInActiveWorldBattle(defSeat.userId)) return false;
           const defSockets = ioRef?.sockets?.adapter?.rooms?.get(`user:${defSeat.userId}`);
           if (defSockets && defSockets.size > 0) return false;
-          if (isUserInActiveWorldBattle(defSeat.userId)) return false;
         }
         return true;
       });

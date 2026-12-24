@@ -57,6 +57,7 @@ const state = reactive({
   worldChatMessages: [],
   worldChatUnread: 0,
   worldChatOpen: false,
+  inBattle: false,
 
   connect() {
     const token = getToken();
@@ -701,9 +702,9 @@ const state = reactive({
     socket?.emit('world:challenge:cancel', { challengeId });
   },
 
-  notifyWorldBattleEnd(worldId = state.activeWorld?.id, empireCodes = []) {
+  notifyWorldBattleEnd(worldId = state.activeWorld?.id, empireCodes = [], { finished = false } = {}) {
     if (!socket?.connected) return;
-    socket.emit('world:battle:end', { worldId, empireCodes });
+    socket.emit('world:battle:end', { worldId, empireCodes, finished: Boolean(finished) });
   },
 
   sendWorldLiveSnapshot(worldId, snapshot) {
