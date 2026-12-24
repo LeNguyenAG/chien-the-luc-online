@@ -45,8 +45,20 @@ import {
 } from '../services/worldSimulator.service.js';
 import {
   attachWorldChatIO,
+  createChatGroup,
+  getDmHistory,
+  getGroupMessages,
   getRecentWorldMessages,
+  inviteToChatGroup,
+  joinChatGroupByCode,
+  leaveChatGroup,
+  listBotPersonas,
+  listDmThreadsForUser,
+  listGroupsForUser,
   postUserWorldMessage,
+  sendDirectMessage,
+  sendGroupMessage,
+  translateMessageText,
 } from '../services/worldChat.service.js';
 
 const roomSnapshots = new Map();
@@ -1342,15 +1354,74 @@ export function setupSocket(io) {
       }
     });
 
-    // ====== KÊNH CHAT THẾ GIỚI & CHAT TRONG TRẬN (SIÊU NHẸ, IN-MEMORY) ======
+    // ====== KÊNH CHAT THẾ GIỚI, DỊCH TIN NHẮN, NHẮN RIÊNG, NHÓM CHAT & CHAT TRONG TRẬN ======
     socket.on('chat:world:join', (cb) => {
       if (typeof cb === 'function') {
-        cb({ ok: true, messages: getRecentWorldMessages(30) });
+        cb({
+          ok: true,
+          messages: getRecentWorldMessages(50),
+          bots: listBotPersonas(),
+          dmThreads: listDmThreadsForUser(socket.user.id),
+          groups: listGroupsForUser(socket.user.id),
+        });
       }
     });
 
     socket.on('chat:world:send', (payload = {}, cb) => {
       const res = postUserWorldMessage(socket.user, payload);
+      if (typeof cb === 'function') cb(res);
+    });
+
+    socket.on('chat:translate', async (payload = {}, cb) => {
+      const res = await translateMessageText(payload);
+      if (typeof cb === 'function') cb(res);
+    });
+
+    // Nhắn tin riêng (DM 1-1)
+    socket.on('chat:dm:list', (cb) => {
+      if (typeof cb === 'function') cb({ ok: true, threads: listDmThreadsForUser(socket.user.id) });
+    });
+
+    socket.on('chat:dm:history', ({ peerId } = {}, cb) => {
+      if (typeof cb === 'function') cb({ ok: true, messages: getDmHistory(socket.user.id, peerId) });
+    });
+
+    socket.on('chat:dm:send', (payload = {}, cb) => {
+      const res = sendDirectMessage(socket.user, payload);
+      if (typeof cb === 'function') cb(res);
+    });
+
+    // Nhóm chat (Groups)
+    socket.on('chat:group:list', (cb) => {
+      if (typeof cb === 'function') cb({ ok: true, groups: listGroupsForUser(socket.user.id) });
+    });
+
+    socket.on('chat:group:create', (payload = {}, cb) => {
+      const res = createChatGroup(socket.user, payload);
+      if (typeof cb === 'function') cb(res);
+    });
+
+    socket.on('chat:group:join', (payload = {}, cb) => {
+      const res = joinChatGroupByCode(socket.user, payload);
+      if (typeof cb === 'function') cb(res);
+    });
+
+    socket.on('chat:group:invite', (payload = {}, cb) => {
+      const res = inviteToChatGroup(socket.user, payload);
+      if (typeof cb === 'function') cb(res);
+    });
+
+    socket.on('chat:group:leave', (payload = {}, cb) => {
+      const res = leaveChatGroup(socket.user, payload);
+      if (typeof cb === 'function') cb(res);
+    });
+
+    socket.on('chat:group:history', ({ groupId } = {}, cb) => {
+      if (typeof cb === 'function') cb({ ok: true, messages: getGroupMessages(socket.user.id, groupId) });
+    });
+
+    socket.on('chat:group:send', (payload = {}, cb) => {
+      const res = sendGroupMessage(socket.user, payload);
       if (typeof cb === 'function') cb(res);
     });
 

@@ -57,6 +57,13 @@ const state = reactive({
   worldChatMessages: [],
   worldChatUnread: 0,
   worldChatOpen: false,
+  worldChatBots: [],
+  dmThreads: [],
+  dmMessagesByPeer: {},
+  dmUnread: 0,
+  chatGroups: [],
+  groupMessagesById: {},
+  groupUnread: 0,
   inBattle: false,
 
   connect() {
@@ -145,11 +152,64 @@ const state = reactive({
       if (!msg?.id) return;
       if (state.worldChatMessages.some((m) => m.id === msg.id)) return;
       state.worldChatMessages.push(msg);
-      if (state.worldChatMessages.length > 45) {
-        state.worldChatMessages.splice(0, state.worldChatMessages.length - 45);
+      if (state.worldChatMessages.length > 75) {
+        state.worldChatMessages.splice(0, state.worldChatMessages.length - 75);
       }
       if (!state.worldChatOpen) {
         state.worldChatUnread = Math.min(99, state.worldChatUnread + 1);
+      }
+    });
+
+    socket.on('chat:dm:msg', ({ msg, peer } = {}) => {
+      if (!msg?.id || !peer?.id) return;
+      const list = state.dmMessagesByPeer[peer.id] || [];
+      if (!list.some((m) => m.id === msg.id)) {
+        list.push(msg);
+        if (list.length > 80) list.splice(0, list.length - 80);
+        state.dmMessagesByPeer[peer.id] = list;
+      }
+      const existingIdx = state.dmThreads.findIndex((t) => t.peer?.id === peer.id);
+      const isIncoming = msg.fromUserId === peer.id;
+      const prevUnread = existingIdx >= 0 ? Number(state.dmThreads[existingIdx].unread || 0) : 0;
+      const nextThread = {
+        threadId: msg.threadId || `${peer.id}`,
+        peer,
+        lastMessage: msg,
+        updatedAt: msg.createdAt,
+        unread: isIncoming && !state.worldChatOpen ? prevUnread + 1 : prevUnread,
+      };
+      if (existingIdx >= 0) state.dmThreads.splice(existingIdx, 1);
+      state.dmThreads.unshift(nextThread);
+      if (isIncoming && !state.worldChatOpen) {
+        state.dmUnread = Math.min(99, state.dmUnread + 1);
+      }
+    });
+
+    socket.on('chat:group:updated', (group) => {
+      if (!group?.id) return;
+      const idx = state.chatGroups.findIndex((g) => g.id === group.id);
+      if (idx >= 0) {
+        state.chatGroups[idx] = { ...state.chatGroups[idx], ...group };
+      } else {
+        state.chatGroups.unshift(group);
+      }
+    });
+
+    socket.on('chat:group:msg', (msg) => {
+      if (!msg?.id || !msg?.groupId) return;
+      const list = state.groupMessagesById[msg.groupId] || [];
+      if (!list.some((m) => m.id === msg.id)) {
+        list.push(msg);
+        if (list.length > 80) list.splice(0, list.length - 80);
+        state.groupMessagesById[msg.groupId] = list;
+      }
+      const g = state.chatGroups.find((item) => item.id === msg.groupId);
+      if (g) {
+        g.lastMessage = msg;
+        g.updatedAt = msg.createdAt;
+      }
+      if (!state.worldChatOpen && msg.userId !== 'system') {
+        state.groupUnread = Math.min(99, state.groupUnread + 1);
       }
     });
 
@@ -468,8 +528,11 @@ const state = reactive({
   joinWorldChat() {
     if (!socket) return;
     socket.emit('chat:world:join', (res) => {
-      if (res?.ok && Array.isArray(res.messages)) {
-        state.worldChatMessages = res.messages.slice(-45);
+      if (res?.ok) {
+        if (Array.isArray(res.messages)) state.worldChatMessages = res.messages.slice(-75);
+        if (Array.isArray(res.bots)) state.worldChatBots = res.bots;
+        if (Array.isArray(res.dmThreads)) state.dmThreads = res.dmThreads;
+        if (Array.isArray(res.groups)) state.chatGroups = res.groups;
       }
     });
   },
@@ -482,6 +545,135 @@ const state = reactive({
       }
       socket.emit('chat:world:send', { text, invite }, (res) => {
         resolve(res || { ok: true });
+      });
+    });
+  },
+
+  translateChatText(text, targetLang = 'vi') {
+    return new Promise((resolve) => {
+      if (!socket || !socket.connected) {
+        resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
+        return;
+      }
+      socket.emit('chat:translate', { text, targetLang }, (res) => {
+        resolve(res || { ok: false, error: 'Không dịch được.' });
+      });
+    });
+  },
+
+  fetchDmHistory(peerId) {
+    return new Promise((resolve) => {
+      if (!socket || !socket.connected || !peerId) {
+        resolve({ ok: false, messages: [] });
+        return;
+      }
+      socket.emit('chat:dm:history', { peerId }, (res) => {
+        if (res?.ok && Array.isArray(res.messages)) {
+          state.dmMessagesByPeer[peerId] = res.messages;
+        }
+        resolve(res || { ok: false, messages: [] });
+      });
+    });
+  },
+
+  sendDmMessage({ peerId, peerName, peerIcon = '⚔️', text, invite = null } = {}) {
+    return new Promise((resolve) => {
+      if (!socket || !socket.connected) {
+        resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
+        return;
+      }
+      socket.emit('chat:dm:send', { peerId, peerName, peerIcon, text, invite }, (res) => {
+        resolve(res || { ok: false, error: 'Gửi tin thất bại.' });
+      });
+    });
+  },
+
+  createChatGroup({ name, initialMembers = [] } = {}) {
+    return new Promise((resolve) => {
+      if (!socket || !socket.connected) {
+        resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
+        return;
+      }
+      socket.emit('chat:group:create', { name, initialMembers }, (res) => {
+        if (res?.ok && res.group) {
+          const idx = state.chatGroups.findIndex((g) => g.id === res.group.id);
+          if (idx >= 0) state.chatGroups[idx] = res.group;
+          else state.chatGroups.unshift(res.group);
+        }
+        resolve(res || { ok: false, error: 'Tạo nhóm thất bại.' });
+      });
+    });
+  },
+
+  joinChatGroup(code) {
+    return new Promise((resolve) => {
+      if (!socket || !socket.connected) {
+        resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
+        return;
+      }
+      socket.emit('chat:group:join', { code }, (res) => {
+        if (res?.ok && res.group) {
+          const idx = state.chatGroups.findIndex((g) => g.id === res.group.id);
+          if (idx >= 0) state.chatGroups[idx] = res.group;
+          else state.chatGroups.unshift(res.group);
+          if (Array.isArray(res.messages)) state.groupMessagesById[res.group.id] = res.messages;
+        }
+        resolve(res || { ok: false, error: 'Không tham gia được nhóm.' });
+      });
+    });
+  },
+
+  inviteToChatGroup({ groupId, targetId, targetName, targetIcon = '⚔️' } = {}) {
+    return new Promise((resolve) => {
+      if (!socket || !socket.connected) {
+        resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
+        return;
+      }
+      socket.emit('chat:group:invite', { groupId, targetId, targetName, targetIcon }, (res) => {
+        resolve(res || { ok: false });
+      });
+    });
+  },
+
+  leaveChatGroup(groupId) {
+    return new Promise((resolve) => {
+      if (!socket || !socket.connected) {
+        resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
+        return;
+      }
+      socket.emit('chat:group:leave', { groupId }, (res) => {
+        if (res?.ok) {
+          state.chatGroups = state.chatGroups.filter((g) => g.id !== groupId);
+          delete state.groupMessagesById[groupId];
+        }
+        resolve(res || { ok: false });
+      });
+    });
+  },
+
+  fetchGroupHistory(groupId) {
+    return new Promise((resolve) => {
+      if (!socket || !socket.connected || !groupId) {
+        resolve({ ok: false, messages: [] });
+        return;
+      }
+      socket.emit('chat:group:history', { groupId }, (res) => {
+        if (res?.ok && Array.isArray(res.messages)) {
+          state.groupMessagesById[groupId] = res.messages;
+        }
+        resolve(res || { ok: false, messages: [] });
+      });
+    });
+  },
+
+  sendGroupMessage({ groupId, text, invite = null } = {}) {
+    return new Promise((resolve) => {
+      if (!socket || !socket.connected) {
+        resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
+        return;
+      }
+      socket.emit('chat:group:send', { groupId, text, invite }, (res) => {
+        resolve(res || { ok: false, error: 'Gửi tin thất bại.' });
       });
     });
   },

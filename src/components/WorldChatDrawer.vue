@@ -1,6 +1,23 @@
 <script setup>
-import { nextTick, onMounted, ref, watch } from 'vue';
-import { MessageCircle, Send, Swords, X } from '@lucide/vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import {
+  Check,
+  Globe,
+  Languages,
+  LogOut,
+  Maximize2,
+  MessageCircle,
+  MessageSquare,
+  Minimize2,
+  Plus,
+  Search,
+  Send,
+  Swords,
+  UserPlus,
+  Users,
+  X,
+} from '@lucide/vue';
+import api from '../api/axios.js';
 import { useAuthStore } from '../stores/auth.store.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
 
@@ -8,17 +25,161 @@ const emit = defineEmits(['join-world']);
 const auth = useAuthStore();
 const mp = useMultiplayerStore();
 
+const BOT_FRIENDS_KEY = 'tld_chat_bot_friends_v1';
+
+// ====== TRẠNG THÁI CHUNG KHUNG CHAT ======
+const activeTab = ref('WORLD'); // 'WORLD' | 'DM' | 'GROUP' | 'FRIENDS'
+const isExpanded = ref(false);
+const targetLang = ref('vi');
 const inputText = ref('');
 const sending = ref(false);
 const errMsg = ref('');
+const toastMsg = ref('');
 const listEl = ref(null);
 const joiningInviteId = ref('');
 
+// ====== DỊCH TIN NHẮN (INLINE PER-MESSAGE) ======
+const translations = ref({}); // msgId -> { text, loading, hidden, targetLang, detectedLang }
+
+// ====== MENU TƯƠNG TÁC KHI BẤM VÀO TÊN NGƯỜI CHƠI ======
+const selectedPerson = ref(null); // { userId, displayName, rankIcon }
+
+// ====== NHẮN RIÊNG (DM) ======
+const activeDmPeer = ref(null); // { id, displayName, rankIcon, isBot }
+
+// ====== NHÓM CHAT (GROUP) ======
+const activeGroupId = ref('');
+const showCreateGroup = ref(false);
+const newGroupName = ref('');
+const joinGroupCode = ref('');
+const selectedInviteIds = ref([]);
+
+// ====== BẠN BÈ (API + CHAT BOT FRIENDS) ======
+const friendsLoading = ref(false);
+const realFriends = ref([]);
+const incomingRequests = ref([]);
+const searchQuery = ref('');
+const searchResults = ref([]);
+const searching = ref(false);
+const localBotFriends = ref(loadBotFriends());
+
+function loadBotFriends() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(BOT_FRIENDS_KEY) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveBotFriends(list) {
+  localBotFriends.value = list;
+  try {
+    localStorage.setItem(BOT_FRIENDS_KEY, JSON.stringify(list));
+  } catch { /* ignore */ }
+}
+
 const QUICK_CHIPS = [
   'Ai rảnh làm ván Tranh Bá không?',
-  'Vào Map chung đánh hội đồng đi!',
-  'Có ai lập kèo Đấu Rank không?',
+  'Cần tìm đồng minh lập nhóm đánh hội đồng!',
+  'Có ai solo 1v1 giải trí không? ⚔️',
+  'Xin kết bạn giao lưu anh em ơi 🤝',
 ];
+
+const LANG_OPTIONS = [
+  { code: 'vi', label: '🇻🇳 VI' },
+  { code: 'en', label: '🇬🇧 EN' },
+  { code: 'ja', label: '🇯🇵 JA' },
+  { code: 'ko', label: '🇰🇷 KO' },
+  { code: 'zh', label: '🇨🇳 ZH' },
+  { code: 'th', label: '🇹🇭 TH' },
+];
+
+const LANG_FLAG = {
+  vi: '🇻🇳',
+  en: '🇬🇧',
+  ja: '🇯🇵',
+  ko: '🇰🇷',
+  zh: '🇨🇳',
+  th: '🇹🇭',
+};
+
+const totalUnread = computed(() =>
+  Math.min(99, (mp.worldChatUnread || 0) + (mp.dmUnread || 0) + (mp.groupUnread || 0)),
+);
+
+const allFriends = computed(() => {
+  const seen = new Set();
+  const merged = [];
+  for (const f of realFriends.value) {
+    if (!f?.userId || seen.has(f.userId)) continue;
+    seen.add(f.userId);
+    merged.push({
+      userId: f.userId,
+      displayName: f.displayName || f.username,
+      rankIcon: f.rankIcon || '⚔️',
+      isOnline: Boolean(f.isOnline),
+      isBot: Boolean(f.isBot),
+      isVirtualBot: false,
+    });
+  }
+  for (const b of localBotFriends.value) {
+    if (!b?.userId || seen.has(b.userId)) continue;
+    seen.add(b.userId);
+    merged.push({
+      userId: b.userId,
+      displayName: b.displayName,
+      rankIcon: b.rankIcon || '⚔️',
+      isOnline: true,
+      isBot: true,
+      isVirtualBot: true,
+    });
+  }
+  return merged;
+});
+
+const activeDmMessages = computed(() => {
+  if (!activeDmPeer.value?.id) return [];
+  return mp.dmMessagesByPeer[activeDmPeer.value.id] || [];
+});
+
+const activeGroup = computed(() =>
+  mp.chatGroups.find((g) => g.id === activeGroupId.value) || null,
+);
+
+const activeGroupMessages = computed(() => {
+  if (!activeGroupId.value) return [];
+  return mp.groupMessagesById[activeGroupId.value] || [];
+});
+
+const inviteCandidateList = computed(() => {
+  const seen = new Set();
+  const list = [];
+  for (const f of allFriends.value) {
+    if (seen.has(f.userId)) continue;
+    seen.add(f.userId);
+    list.push(f);
+  }
+  for (const b of mp.worldChatBots || []) {
+    if (seen.has(b.userId)) continue;
+    seen.add(b.userId);
+    list.push({
+      userId: b.userId,
+      displayName: b.displayName,
+      rankIcon: b.rankIcon || '⚔️',
+      isOnline: true,
+      isBot: true,
+    });
+  }
+  return list.slice(0, 18);
+});
+
+function showToast(msg) {
+  toastMsg.value = msg;
+  setTimeout(() => {
+    if (toastMsg.value === msg) toastMsg.value = '';
+  }, 2600);
+}
 
 function scrollToBottom() {
   nextTick(() => {
@@ -32,9 +193,37 @@ function toggleOpen() {
   mp.worldChatOpen = !mp.worldChatOpen;
   if (mp.worldChatOpen) {
     mp.worldChatUnread = 0;
+    if (activeTab.value === 'DM') mp.dmUnread = 0;
+    if (activeTab.value === 'GROUP') mp.groupUnread = 0;
     if (!mp.worldChatMessages.length) mp.joinWorldChat();
+    loadFriends();
     scrollToBottom();
+  } else {
+    selectedPerson.value = null;
   }
+}
+
+function switchTab(tab) {
+  activeTab.value = tab;
+  selectedPerson.value = null;
+  errMsg.value = '';
+  if (tab === 'WORLD') mp.worldChatUnread = 0;
+  if (tab === 'DM') {
+    mp.dmUnread = 0;
+    if (!activeDmPeer.value && mp.dmThreads.length) {
+      openDmWith(mp.dmThreads[0].peer);
+    }
+  }
+  if (tab === 'GROUP') {
+    mp.groupUnread = 0;
+    if (!activeGroupId.value && mp.chatGroups.length) {
+      selectGroup(mp.chatGroups[0].id);
+    }
+  }
+  if (tab === 'FRIENDS') {
+    loadFriends();
+  }
+  scrollToBottom();
 }
 
 function formatClock(iso) {
@@ -45,13 +234,249 @@ function formatClock(iso) {
   }
 }
 
+// ====== DỊCH TIN NHẮN ======
+async function handleTranslate(msg) {
+  if (!msg?.id || !msg?.text) return;
+  const current = translations.value[msg.id];
+  if (current && !current.loading && current.targetLang === targetLang.value) {
+    translations.value[msg.id] = { ...current, hidden: !current.hidden };
+    return;
+  }
+  translations.value[msg.id] = { loading: true, hidden: false, text: '', targetLang: targetLang.value };
+  const res = await mp.translateChatText(msg.text, targetLang.value);
+  if (res?.ok) {
+    translations.value[msg.id] = {
+      loading: false,
+      hidden: false,
+      text: res.translatedText,
+      targetLang: targetLang.value,
+      detectedLang: res.detectedLang || msg.lang || 'auto',
+    };
+  } else {
+    translations.value[msg.id] = {
+      loading: false,
+      hidden: false,
+      error: res?.error || 'Không dịch được.',
+      targetLang: targetLang.value,
+    };
+  }
+}
+
+// ====== BẠN BÈ ======
+async function loadFriends() {
+  if (friendsLoading.value) return;
+  friendsLoading.value = true;
+  try {
+    const { data } = await api.get('/friends');
+    realFriends.value = Array.isArray(data?.friends) ? data.friends : [];
+    incomingRequests.value = Array.isArray(data?.incomingRequests) ? data.incomingRequests : [];
+  } catch { /* ignore */ } finally {
+    friendsLoading.value = false;
+  }
+}
+
+async function handleSearchPlayers() {
+  const q = searchQuery.value.trim();
+  searching.value = true;
+  try {
+    const { data } = await api.get('/friends/search', { params: { q, limit: 12 } });
+    searchResults.value = Array.isArray(data?.results) ? data.results : [];
+  } catch {
+    searchResults.value = [];
+  } finally {
+    searching.value = false;
+  }
+}
+
+function isAlreadyFriend(userId) {
+  return allFriends.value.some((f) => f.userId === userId);
+}
+
+async function handleAddFriend(person) {
+  const uid = person?.userId || person?.id;
+  if (!uid || uid === auth.user?.id || uid === 'system') return;
+  selectedPerson.value = null;
+
+  // Nếu là AI Persona của Kênh Thế Giới -> kết bạn ngay để nhắn riêng & kéo vào nhóm
+  const isChatBot = String(uid).startsWith('u_') || (mp.worldChatBots || []).some((b) => b.userId === uid);
+  if (isChatBot) {
+    if (!localBotFriends.value.some((b) => b.userId === uid)) {
+      saveBotFriends([
+        { userId: uid, displayName: person.displayName || 'Lãnh Chúa', rankIcon: person.rankIcon || '⚔️' },
+        ...localBotFriends.value,
+      ]);
+    }
+    showToast(`Đã kết bạn với ${person.displayName}!`);
+    return;
+  }
+
+  try {
+    const { data } = await api.post('/friends/request', { targetUserId: uid });
+    showToast(data?.message || `Đã gửi lời mời kết bạn tới ${person.displayName}!`);
+    loadFriends();
+    if (searchResults.value.length) handleSearchPlayers();
+  } catch (err) {
+    errMsg.value = err?.response?.data?.message || 'Không gửi được lời mời kết bạn.';
+  }
+}
+
+async function respondFriendRequest(friendshipId, action) {
+  try {
+    await api.post(`/friends/${friendshipId}/respond`, { action });
+    showToast(action === 'accept' ? 'Đã chấp nhận kết bạn!' : 'Đã từ chối lời mời.');
+    loadFriends();
+  } catch {
+    errMsg.value = 'Không thể xử lý lời mời kết bạn.';
+  }
+}
+
+// ====== TƯƠNG TÁC NGƯỜI CHƠI TRÊN CHAT ======
+function openPersonMenu(msg) {
+  const uid = msg.userId || msg.fromUserId;
+  if (!uid || uid === auth.user?.id || uid === 'system') return;
+  if (selectedPerson.value?.userId === uid) {
+    selectedPerson.value = null;
+    return;
+  }
+  selectedPerson.value = {
+    userId: uid,
+    displayName: msg.displayName || msg.fromName || 'Lãnh Chúa',
+    rankIcon: msg.rankIcon || msg.fromIcon || '⚔️',
+  };
+}
+
+async function openDmWith(person) {
+  const pid = person?.id || person?.userId;
+  if (!pid || pid === auth.user?.id) return;
+  selectedPerson.value = null;
+  activeDmPeer.value = {
+    id: pid,
+    displayName: person.displayName || person.username || 'Lãnh Chúa',
+    rankIcon: person.rankIcon || '⚔️',
+    isBot: Boolean(person.isBot || String(pid).startsWith('u_')),
+  };
+  activeTab.value = 'DM';
+  mp.dmUnread = 0;
+  const thread = mp.dmThreads.find((t) => t.peer?.id === pid);
+  if (thread) thread.unread = 0;
+  await mp.fetchDmHistory(pid);
+  scrollToBottom();
+}
+
+// ====== NHÓM CHAT ======
+async function selectGroup(groupId) {
+  activeGroupId.value = groupId;
+  showCreateGroup.value = false;
+  await mp.fetchGroupHistory(groupId);
+  scrollToBottom();
+}
+
+function toggleInvitePick(uid) {
+  const idx = selectedInviteIds.value.indexOf(uid);
+  if (idx >= 0) selectedInviteIds.value.splice(idx, 1);
+  else selectedInviteIds.value.push(uid);
+}
+
+async function handleCreateGroup() {
+  const name = newGroupName.value.trim();
+  if (name.length < 2) {
+    errMsg.value = 'Tên nhóm cần ít nhất 2 ký tự.';
+    return;
+  }
+  errMsg.value = '';
+  const members = inviteCandidateList.value.filter((c) => selectedInviteIds.value.includes(c.userId));
+  const res = await mp.createChatGroup({ name, initialMembers: members });
+  if (!res?.ok) {
+    errMsg.value = res?.error || 'Không tạo được nhóm.';
+    return;
+  }
+  newGroupName.value = '';
+  selectedInviteIds.value = [];
+  showCreateGroup.value = false;
+  if (res.group?.id) {
+    await selectGroup(res.group.id);
+    showToast(`Đã lập nhóm "${res.group.name}" (Mã: ${res.group.code})`);
+  }
+}
+
+async function handleJoinGroup() {
+  const code = joinGroupCode.value.trim().toUpperCase();
+  if (!code) return;
+  errMsg.value = '';
+  const res = await mp.joinChatGroup(code);
+  if (!res?.ok) {
+    errMsg.value = res?.error || 'Không tìm thấy mã nhóm.';
+    return;
+  }
+  joinGroupCode.value = '';
+  if (res.group?.id) {
+    await selectGroup(res.group.id);
+    showToast(`Đã tham gia nhóm "${res.group.name}"!`);
+  }
+}
+
+async function handleInvitePersonToActiveGroup(person) {
+  selectedPerson.value = null;
+  if (!mp.chatGroups.length) {
+    // Tạo nhanh nhóm với người đó
+    const res = await mp.createChatGroup({
+      name: `Hội Chiến ${person.displayName}`,
+      initialMembers: [person],
+    });
+    if (res?.ok && res.group?.id) {
+      activeTab.value = 'GROUP';
+      await selectGroup(res.group.id);
+      showToast(`Đã tạo nhóm cùng ${person.displayName}!`);
+    }
+    return;
+  }
+  const targetGroupId = activeGroupId.value || mp.chatGroups[0].id;
+  const res = await mp.inviteToChatGroup({
+    groupId: targetGroupId,
+    targetId: person.userId || person.id,
+    targetName: person.displayName,
+    targetIcon: person.rankIcon || '⚔️',
+  });
+  if (res?.ok) {
+    activeTab.value = 'GROUP';
+    await selectGroup(targetGroupId);
+    showToast(`Đã mời ${person.displayName} vào nhóm!`);
+  }
+}
+
+async function handleLeaveGroup() {
+  if (!activeGroupId.value) return;
+  const gid = activeGroupId.value;
+  await mp.leaveChatGroup(gid);
+  activeGroupId.value = mp.chatGroups[0]?.id || '';
+  showToast('Đã rời nhóm chat.');
+}
+
+// ====== GỬI TIN NHẮN (WORLD / DM / GROUP) ======
 async function handleSend(customText = null, invite = null) {
   const txt = String(customText ?? inputText.value).trim();
   if (!txt || sending.value) return;
   sending.value = true;
   errMsg.value = '';
   try {
-    const res = await mp.sendWorldChat(txt, invite);
+    let res = null;
+    if (activeTab.value === 'WORLD') {
+      res = await mp.sendWorldChat(txt, invite);
+    } else if (activeTab.value === 'DM' && activeDmPeer.value?.id) {
+      res = await mp.sendDmMessage({
+        peerId: activeDmPeer.value.id,
+        peerName: activeDmPeer.value.displayName,
+        peerIcon: activeDmPeer.value.rankIcon,
+        text: txt,
+        invite,
+      });
+    } else if (activeTab.value === 'GROUP' && activeGroupId.value) {
+      res = await mp.sendGroupMessage({
+        groupId: activeGroupId.value,
+        text: txt,
+        invite,
+      });
+    }
     if (!res?.ok) {
       errMsg.value = res?.error || 'Không gửi được tin nhắn.';
     } else if (customText === null) {
@@ -89,9 +514,16 @@ async function handleAcceptInvite(inv) {
   }
 }
 
-watch(() => mp.worldChatMessages.length, () => {
-  if (mp.worldChatOpen) scrollToBottom();
-});
+watch(
+  () => [
+    mp.worldChatMessages.length,
+    activeDmMessages.value.length,
+    activeGroupMessages.value.length,
+  ],
+  () => {
+    if (mp.worldChatOpen) scrollToBottom();
+  },
+);
 
 watch(() => mp.connected, (ok) => {
   if (ok && !mp.worldChatMessages.length) {
@@ -106,93 +538,526 @@ onMounted(() => {
 
 <template>
   <div class="wchat-root">
-    <!-- Nút nổi siêu gọn khi thu lại (0 tốn DOM/FPS) -->
+    <!-- Nút nổi siêu gọn khi thu lại -->
     <button
       v-if="!mp.worldChatOpen"
       type="button"
       class="wchat-fab"
-      title="Mở Kênh Chat Thế Giới"
+      title="Mở Trung Tâm Chat & Bạn Bè"
       @click="toggleOpen"
     >
       <MessageCircle :size="18" />
-      <span>Kênh Thế Giới</span>
-      <em v-if="mp.worldChatUnread > 0" class="wchat-unread">{{ mp.worldChatUnread }}</em>
+      <span>Chat · Bạn Bè</span>
+      <em v-if="totalUnread > 0" class="wchat-unread">{{ totalUnread }}</em>
     </button>
 
-    <!-- Khung Chat Thế Giới tinh tế, không blur nặng -->
+    <!-- Khung Social Chat Hub mở rộng (Thế Giới · Nhắn Riêng · Nhóm · Bạn Bè · Dịch) -->
     <Transition name="modal-pop">
-      <section v-if="mp.worldChatOpen" class="wchat-drawer panel" aria-label="Kênh Chat Thế Giới">
+      <section
+        v-if="mp.worldChatOpen"
+        class="wchat-drawer panel"
+        :class="{ expanded: isExpanded }"
+        aria-label="Trung Tâm Chat & Kết Bạn"
+      >
+        <!-- HEADER -->
         <header class="wchat-head">
           <div class="wchat-title">
             <span class="wchat-dot" :class="{ on: mp.connected }" />
-            <b>Kênh Thế Giới</b>
+            <b>Giao Lưu Thiên Hạ</b>
             <small>{{ mp.connected ? 'Trực tuyến' : 'Đang nối lại' }}</small>
           </div>
           <div class="wchat-head-acts">
+            <label class="wchat-lang-box" title="Chọn ngôn ngữ đích để dịch tin nhắn">
+              <Languages :size="13" />
+              <select v-model="targetLang" aria-label="Ngôn ngữ dịch">
+                <option v-for="l in LANG_OPTIONS" :key="l.code" :value="l.code">{{ l.label }}</option>
+              </select>
+            </label>
             <button
-              v-if="mp.activeWorld?.id && mp.activeWorld.status === 'ACTIVE'"
+              v-if="mp.activeWorld?.id && mp.activeWorld.status === 'ACTIVE' && activeTab !== 'FRIENDS'"
               type="button"
               class="wchat-invite-btn"
-              title="Rủ người chơi vào Map bạn đang mở"
+              title="Gửi thẻ rủ vào Map đang mở"
               @click="shareCurrentWorldInvite"
             >
               📣 Rủ Map #{{ String(mp.activeWorld.worldNumber || 1).padStart(2, '0') }}
             </button>
-            <button type="button" class="wchat-close" title="Thu gọn" @click="toggleOpen">
+            <button
+              type="button"
+              class="wchat-icon-btn"
+              :title="isExpanded ? 'Thu nhỏ khung chat' : 'Phóng to khung chat'"
+              @click="isExpanded = !isExpanded"
+            >
+              <Minimize2 v-if="isExpanded" :size="15" />
+              <Maximize2 v-else :size="15" />
+            </button>
+            <button type="button" class="wchat-icon-btn" title="Đóng" @click="toggleOpen">
               <X :size="16" />
             </button>
           </div>
         </header>
 
-        <div ref="listEl" class="wchat-list">
-          <div v-if="!mp.worldChatMessages.length" class="wchat-empty">
-            Chưa có tin nhắn nào — hãy chào anh em một câu nhé!
-          </div>
-          <article
-            v-for="m in mp.worldChatMessages"
-            :key="m.id"
-            class="wchat-msg"
-            :class="{ mine: m.userId === auth.user?.id }"
-          >
-            <div class="wchat-meta">
-              <b>{{ m.rankIcon || '⚔️' }} {{ m.displayName }}</b>
-              <small>{{ formatClock(m.createdAt) }}</small>
-            </div>
-            <p>{{ m.text }}</p>
-            <button
-              v-if="m.invite?.kind === 'WORLD_JOIN' && m.invite?.worldId"
-              type="button"
-              class="wchat-join-card"
-              :disabled="joiningInviteId === m.invite.worldId"
-              @click="handleAcceptInvite(m.invite)"
-            >
-              <Swords :size="13" />
-              <span>{{ joiningInviteId === m.invite.worldId ? 'Đang vào...' : (m.invite.label || 'Vào Map Chung') }}</span>
-            </button>
-          </article>
-        </div>
-
-        <div class="wchat-quick">
+        <!-- 4 TAB CHÍNH -->
+        <nav class="wchat-tabs" aria-label="Kênh trò chuyện">
           <button
-            v-for="q in QUICK_CHIPS"
-            :key="q"
             type="button"
-            class="wchat-chip"
-            :disabled="sending"
-            @click="handleSend(q)"
+            class="wchat-tab tab-world"
+            :class="{ active: activeTab === 'WORLD' }"
+            @click="switchTab('WORLD')"
           >
-            {{ q }}
+            <Globe :size="14" />
+            <span>Thế Giới</span>
+            <em v-if="mp.worldChatUnread > 0">{{ mp.worldChatUnread }}</em>
           </button>
+          <button
+            type="button"
+            class="wchat-tab tab-dm"
+            :class="{ active: activeTab === 'DM' }"
+            @click="switchTab('DM')"
+          >
+            <MessageSquare :size="14" />
+            <span>Nhắn Riêng</span>
+            <em v-if="mp.dmUnread > 0">{{ mp.dmUnread }}</em>
+          </button>
+          <button
+            type="button"
+            class="wchat-tab tab-group"
+            :class="{ active: activeTab === 'GROUP' }"
+            @click="switchTab('GROUP')"
+          >
+            <Users :size="14" />
+            <span>Nhóm ({{ mp.chatGroups.length }})</span>
+            <em v-if="mp.groupUnread > 0">{{ mp.groupUnread }}</em>
+          </button>
+          <button
+            type="button"
+            class="wchat-tab tab-friends"
+            :class="{ active: activeTab === 'FRIENDS' }"
+            @click="switchTab('FRIENDS')"
+          >
+            <UserPlus :size="14" />
+            <span>Bạn Bè</span>
+            <em v-if="incomingRequests.length > 0">{{ incomingRequests.length }}</em>
+          </button>
+        </nav>
+
+        <!-- TOAST THÔNG BÁO NHANH -->
+        <div v-if="toastMsg" class="wchat-toast">{{ toastMsg }}</div>
+
+        <!-- POPOVER TƯƠNG TÁC NHANH KHI BẤM VÀO TÊN NGƯỜI CHƠI -->
+        <div v-if="selectedPerson" class="wchat-person-bar">
+          <div class="wpb-info">
+            <b>{{ selectedPerson.rankIcon }} {{ selectedPerson.displayName }}</b>
+            <small>{{ isAlreadyFriend(selectedPerson.userId) ? 'Đã là bạn bè' : 'Người chơi trực tuyến' }}</small>
+          </div>
+          <div class="wpb-acts">
+            <button
+              v-if="!isAlreadyFriend(selectedPerson.userId)"
+              type="button"
+              class="wpb-btn add"
+              @click="handleAddFriend(selectedPerson)"
+            >
+              <UserPlus :size="13" /> Kết bạn
+            </button>
+            <button type="button" class="wpb-btn dm" @click="openDmWith(selectedPerson)">
+              <MessageSquare :size="13" /> Nhắn riêng
+            </button>
+            <button type="button" class="wpb-btn grp" @click="handleInvitePersonToActiveGroup(selectedPerson)">
+              <Users :size="13" /> Mời nhóm
+            </button>
+            <button type="button" class="wpb-close" @click="selectedPerson = null">
+              <X :size="13" />
+            </button>
+          </div>
         </div>
 
+        <!-- ==================== TAB 1: KÊNH THẾ GIỚI ==================== -->
+        <template v-if="activeTab === 'WORLD'">
+          <div ref="listEl" class="wchat-list">
+            <div v-if="!mp.worldChatMessages.length" class="wchat-empty">
+              Chưa có tin nhắn nào — bấm vào tên người chơi để kết bạn hoặc nhắn riêng!
+            </div>
+            <article
+              v-for="m in mp.worldChatMessages"
+              :key="m.id"
+              class="wchat-msg"
+              :class="{ mine: m.userId === auth.user?.id }"
+            >
+              <div class="wchat-meta">
+                <button
+                  type="button"
+                  class="wchat-author-btn"
+                  :disabled="m.userId === auth.user?.id"
+                  :title="m.userId === auth.user?.id ? 'Bạn' : 'Bấm để Kết bạn / Nhắn riêng / Mời nhóm'"
+                  @click="openPersonMenu(m)"
+                >
+                  <span>{{ m.rankIcon || '⚔️' }} {{ m.displayName }}</span>
+                  <span v-if="m.lang && m.lang !== targetLang" class="wchat-lang-tag">
+                    {{ LANG_FLAG[m.lang] || m.lang.toUpperCase() }}
+                  </span>
+                </button>
+                <div class="wchat-meta-right">
+                  <button
+                    type="button"
+                    class="wchat-tr-btn"
+                    :class="{ foreign: m.lang && m.lang !== targetLang }"
+                    title="Dịch tin nhắn này"
+                    @click="handleTranslate(m)"
+                  >
+                    <Languages :size="11" />
+                    <span>{{ translations[m.id]?.loading ? '...' : (translations[m.id] && !translations[m.id].hidden ? 'Ẩn dịch' : 'Dịch') }}</span>
+                  </button>
+                  <small>{{ formatClock(m.createdAt) }}</small>
+                </div>
+              </div>
+              <p>{{ m.text }}</p>
+              <div v-if="translations[m.id] && !translations[m.id].hidden && !translations[m.id].loading" class="wchat-tr-box">
+                <span v-if="translations[m.id].error" class="wchat-tr-err">{{ translations[m.id].error }}</span>
+                <template v-else>
+                  <small>🌐 Dịch ({{ targetLang.toUpperCase() }}):</small>
+                  <span>{{ translations[m.id].text }}</span>
+                </template>
+              </div>
+              <button
+                v-if="m.invite?.kind === 'WORLD_JOIN' && m.invite?.worldId"
+                type="button"
+                class="wchat-join-card"
+                :disabled="joiningInviteId === m.invite.worldId"
+                @click="handleAcceptInvite(m.invite)"
+              >
+                <Swords :size="13" />
+                <span>{{ joiningInviteId === m.invite.worldId ? 'Đang vào...' : (m.invite.label || 'Vào Map Chung') }}</span>
+              </button>
+            </article>
+          </div>
+
+          <div class="wchat-quick">
+            <button
+              v-for="q in QUICK_CHIPS"
+              :key="q"
+              type="button"
+              class="wchat-chip"
+              :disabled="sending"
+              @click="handleSend(q)"
+            >
+              {{ q }}
+            </button>
+          </div>
+        </template>
+
+        <!-- ==================== TAB 2: NHẮN RIÊNG (DM) ==================== -->
+        <template v-else-if="activeTab === 'DM'">
+          <div class="wchat-split">
+            <aside class="wchat-sidebar">
+              <div class="wsb-label">Hội thoại ({{ mp.dmThreads.length }})</div>
+              <div v-if="!mp.dmThreads.length" class="wsb-empty">
+                Bấm vào tên ai đó ở <b>Thế Giới</b> hoặc <b>Bạn Bè</b> để nhắn riêng!
+              </div>
+              <button
+                v-for="th in mp.dmThreads"
+                :key="th.threadId"
+                type="button"
+                class="wsb-item"
+                :class="{ active: activeDmPeer?.id === th.peer?.id }"
+                @click="openDmWith(th.peer)"
+              >
+                <span class="wsb-name">{{ th.peer?.rankIcon || '⚔️' }} {{ th.peer?.displayName }}</span>
+                <small class="wsb-preview">{{ th.lastMessage?.text || 'Bắt đầu trò chuyện' }}</small>
+                <em v-if="th.unread > 0" class="wsb-badge">{{ th.unread }}</em>
+              </button>
+            </aside>
+
+            <div class="wchat-thread-pane">
+              <div v-if="!activeDmPeer" class="wchat-empty">
+                Chọn 1 người bạn bên trái (hoặc bấm vào tên bất kỳ trên Kênh Thế Giới) để nhắn tin riêng!
+              </div>
+              <template v-else>
+                <div class="wtp-head">
+                  <b>{{ activeDmPeer.rankIcon }} {{ activeDmPeer.displayName }}</b>
+                  <button
+                    v-if="!isAlreadyFriend(activeDmPeer.id)"
+                    type="button"
+                    class="wpb-btn add"
+                    @click="handleAddFriend({ userId: activeDmPeer.id, displayName: activeDmPeer.displayName, rankIcon: activeDmPeer.rankIcon })"
+                  >
+                    <UserPlus :size="12" /> Kết bạn
+                  </button>
+                </div>
+                <div ref="listEl" class="wchat-list">
+                  <div v-if="!activeDmMessages.length" class="wchat-empty">
+                    Gửi lời chào tới {{ activeDmPeer.displayName }} nào!
+                  </div>
+                  <article
+                    v-for="m in activeDmMessages"
+                    :key="m.id"
+                    class="wchat-msg"
+                    :class="{ mine: m.fromUserId === auth.user?.id }"
+                  >
+                    <div class="wchat-meta">
+                      <b>{{ m.fromIcon || '⚔️' }} {{ m.fromName }}</b>
+                      <div class="wchat-meta-right">
+                        <button
+                          type="button"
+                          class="wchat-tr-btn"
+                          :class="{ foreign: m.lang && m.lang !== targetLang }"
+                          @click="handleTranslate(m)"
+                        >
+                          <Languages :size="11" />
+                          <span>{{ translations[m.id]?.loading ? '...' : (translations[m.id] && !translations[m.id].hidden ? 'Ẩn' : 'Dịch') }}</span>
+                        </button>
+                        <small>{{ formatClock(m.createdAt) }}</small>
+                      </div>
+                    </div>
+                    <p>{{ m.text }}</p>
+                    <div v-if="translations[m.id] && !translations[m.id].hidden && !translations[m.id].loading" class="wchat-tr-box">
+                      <span v-if="translations[m.id].error" class="wchat-tr-err">{{ translations[m.id].error }}</span>
+                      <template v-else>
+                        <small>🌐 Dịch:</small>
+                        <span>{{ translations[m.id].text }}</span>
+                      </template>
+                    </div>
+                    <button
+                      v-if="m.invite?.kind === 'WORLD_JOIN' && m.invite?.worldId"
+                      type="button"
+                      class="wchat-join-card"
+                      @click="handleAcceptInvite(m.invite)"
+                    >
+                      <Swords :size="13" />
+                      <span>{{ m.invite.label || 'Vào Map Chung' }}</span>
+                    </button>
+                  </article>
+                </div>
+              </template>
+            </div>
+          </div>
+        </template>
+
+        <!-- ==================== TAB 3: NHÓM CHAT (GROUP) ==================== -->
+        <template v-else-if="activeTab === 'GROUP'">
+          <div class="wchat-split">
+            <aside class="wchat-sidebar">
+              <div class="wsb-actions">
+                <button type="button" class="wsb-create-btn" @click="showCreateGroup = !showCreateGroup">
+                  <Plus :size="13" /> Tạo nhóm
+                </button>
+              </div>
+              <form class="wsb-join-form" @submit.prevent="handleJoinGroup">
+                <input v-model="joinGroupCode" type="text" maxlength="10" placeholder="Mã nhóm (NH...)" />
+                <button type="submit" :disabled="!joinGroupCode.trim()">Vào</button>
+              </form>
+              <div class="wsb-label">Nhóm của bạn ({{ mp.chatGroups.length }})</div>
+              <div v-if="!mp.chatGroups.length" class="wsb-empty">Chưa có nhóm nào. Bấm "Tạo nhóm" nhé!</div>
+              <button
+                v-for="g in mp.chatGroups"
+                :key="g.id"
+                type="button"
+                class="wsb-item"
+                :class="{ active: activeGroupId === g.id && !showCreateGroup }"
+                @click="selectGroup(g.id)"
+              >
+                <span class="wsb-name">👥 {{ g.name }}</span>
+                <small class="wsb-preview">Mã: {{ g.code }} · {{ g.members?.length || 1 }} TV</small>
+              </button>
+            </aside>
+
+            <div class="wchat-thread-pane">
+              <!-- Form tạo nhóm mới -->
+              <div v-if="showCreateGroup" class="wgrp-create">
+                <h4>Tạo Nhóm Trò Chuyện Mới</h4>
+                <input
+                  v-model="newGroupName"
+                  type="text"
+                  maxlength="48"
+                  placeholder="Đặt tên nhóm (VD: Hội Đánh Kinh Châu)..."
+                  class="wgrp-input"
+                />
+                <div class="wgrp-pick-label">Chọn thành viên mời vào nhóm ({{ selectedInviteIds.length }}):</div>
+                <div class="wgrp-pick-grid">
+                  <button
+                    v-for="c in inviteCandidateList"
+                    :key="c.userId"
+                    type="button"
+                    class="wgrp-pick-chip"
+                    :class="{ picked: selectedInviteIds.includes(c.userId) }"
+                    @click="toggleInvitePick(c.userId)"
+                  >
+                    <span>{{ c.rankIcon }} {{ c.displayName }}</span>
+                    <Check v-if="selectedInviteIds.includes(c.userId)" :size="12" />
+                  </button>
+                </div>
+                <div class="wgrp-create-acts">
+                  <button type="button" class="wpb-btn dm" @click="handleCreateGroup">
+                    <Users :size="13" /> Lập Nhóm Ngay
+                  </button>
+                  <button type="button" class="wpb-close-txt" @click="showCreateGroup = false">Hủy</button>
+                </div>
+              </div>
+
+              <!-- Khung chat nhóm đang mở -->
+              <template v-else-if="activeGroup">
+                <div class="wtp-head">
+                  <div>
+                    <b>👥 {{ activeGroup.name }}</b>
+                    <small class="wtp-sub">Mã mời: <code>{{ activeGroup.code }}</code> · {{ activeGroup.members?.length || 1 }} thành viên</small>
+                  </div>
+                  <button type="button" class="wpb-leave" title="Rời nhóm" @click="handleLeaveGroup">
+                    <LogOut :size="12" /> Rời
+                  </button>
+                </div>
+                <div ref="listEl" class="wchat-list">
+                  <article
+                    v-for="m in activeGroupMessages"
+                    :key="m.id"
+                    class="wchat-msg"
+                    :class="{ mine: m.userId === auth.user?.id, sys: m.userId === 'system' }"
+                  >
+                    <div class="wchat-meta">
+                      <button
+                        type="button"
+                        class="wchat-author-btn"
+                        :disabled="m.userId === auth.user?.id || m.userId === 'system'"
+                        @click="openPersonMenu(m)"
+                      >
+                        {{ m.rankIcon || '⚔️' }} {{ m.displayName }}
+                      </button>
+                      <div class="wchat-meta-right">
+                        <button
+                          v-if="m.userId !== 'system'"
+                          type="button"
+                          class="wchat-tr-btn"
+                          :class="{ foreign: m.lang && m.lang !== targetLang }"
+                          @click="handleTranslate(m)"
+                        >
+                          <Languages :size="11" />
+                          <span>{{ translations[m.id]?.loading ? '...' : (translations[m.id] && !translations[m.id].hidden ? 'Ẩn' : 'Dịch') }}</span>
+                        </button>
+                        <small>{{ formatClock(m.createdAt) }}</small>
+                      </div>
+                    </div>
+                    <p>{{ m.text }}</p>
+                    <div v-if="translations[m.id] && !translations[m.id].hidden && !translations[m.id].loading" class="wchat-tr-box">
+                      <span v-if="translations[m.id].error" class="wchat-tr-err">{{ translations[m.id].error }}</span>
+                      <template v-else>
+                        <small>🌐 Dịch:</small>
+                        <span>{{ translations[m.id].text }}</span>
+                      </template>
+                    </div>
+                    <button
+                      v-if="m.invite?.kind === 'WORLD_JOIN' && m.invite?.worldId"
+                      type="button"
+                      class="wchat-join-card"
+                      @click="handleAcceptInvite(m.invite)"
+                    >
+                      <Swords :size="13" />
+                      <span>{{ m.invite.label || 'Vào Map Chung' }}</span>
+                    </button>
+                  </article>
+                </div>
+              </template>
+
+              <div v-else class="wchat-empty">
+                Tạo nhóm chat mới hoặc nhập mã nhóm (VD: <code>NH1A2B</code>) để bàn chiến thuật cùng anh em!
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- ==================== TAB 4: BẠN BÈ & KẾT BẠN ==================== -->
+        <template v-else-if="activeTab === 'FRIENDS'">
+          <div class="wfriends-pane">
+            <form class="wfriends-search" @submit.prevent="handleSearchPlayers">
+              <Search :size="14" />
+              <input v-model="searchQuery" type="text" placeholder="Tìm người chơi theo tên hoặc @username..." />
+              <button type="submit" :disabled="searching">{{ searching ? '...' : 'Tìm' }}</button>
+            </form>
+
+            <!-- Kết quả tìm kiếm -->
+            <div v-if="searchResults.length" class="wf-section">
+              <div class="wf-sec-title">Kết quả tìm kiếm ({{ searchResults.length }})</div>
+              <div v-for="u in searchResults" :key="u.userId" class="wf-row">
+                <div class="wf-info">
+                  <span class="wf-dot" :class="{ on: u.isOnline }" />
+                  <b>{{ u.rankIcon || '⚔️' }} {{ u.displayName }}</b>
+                  <small>@{{ u.username }}</small>
+                </div>
+                <div class="wf-acts">
+                  <button
+                    v-if="u.relation === 'none'"
+                    type="button"
+                    class="wpb-btn add"
+                    @click="handleAddFriend(u)"
+                  >
+                    <UserPlus :size="12" /> Kết bạn
+                  </button>
+                  <span v-else-if="u.relation === 'pending_out'" class="wf-tag">Đã gửi</span>
+                  <button type="button" class="wpb-btn dm" @click="openDmWith(u)">
+                    <MessageSquare :size="12" /> Nhắn
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Lời mời kết bạn đến -->
+            <div v-if="incomingRequests.length" class="wf-section">
+              <div class="wf-sec-title">Lời mời kết bạn ({{ incomingRequests.length }})</div>
+              <div v-for="r in incomingRequests" :key="r.friendshipId" class="wf-row">
+                <div class="wf-info">
+                  <b>{{ r.rankIcon || '⚔️' }} {{ r.displayName }}</b>
+                  <small>muốn kết bạn</small>
+                </div>
+                <div class="wf-acts">
+                  <button type="button" class="wpb-btn add" @click="respondFriendRequest(r.friendshipId, 'accept')">
+                    ✓ Đồng ý
+                  </button>
+                  <button type="button" class="wpb-leave" @click="respondFriendRequest(r.friendshipId, 'reject')">
+                    ✕
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Danh sách bạn bè hiện tại -->
+            <div class="wf-section">
+              <div class="wf-sec-title">Bạn bè của bạn ({{ allFriends.length }})</div>
+              <div v-if="!allFriends.length" class="wchat-empty">
+                Chưa có bạn bè nào. Tìm ở trên hoặc bấm vào tên bất kỳ người chơi nào trên Kênh Thế Giới để kết bạn!
+              </div>
+              <div v-for="f in allFriends" :key="f.userId" class="wf-row">
+                <div class="wf-info">
+                  <span class="wf-dot" :class="{ on: f.isOnline }" />
+                  <b>{{ f.rankIcon }} {{ f.displayName }}</b>
+                  <small>{{ f.isOnline ? 'Trực tuyến' : 'Ngoại tuyến' }}</small>
+                </div>
+                <div class="wf-acts">
+                  <button type="button" class="wpb-btn dm" @click="openDmWith(f)">
+                    <MessageSquare :size="12" /> Nhắn riêng
+                  </button>
+                  <button type="button" class="wpb-btn grp" @click="handleInvitePersonToActiveGroup(f)">
+                    <Users :size="12" /> Mời nhóm
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- LỖI & FORM NHẬP TIN NHẮN (HIỆN Ở WORLD / DM / GROUP) -->
         <small v-if="errMsg" class="wchat-err">{{ errMsg }}</small>
 
-        <form class="wchat-form" @submit.prevent="handleSend()">
+        <form
+          v-if="activeTab === 'WORLD' || (activeTab === 'DM' && activeDmPeer) || (activeTab === 'GROUP' && activeGroup && !showCreateGroup)"
+          class="wchat-form"
+          @submit.prevent="handleSend()"
+        >
           <input
             v-model="inputText"
             type="text"
-            maxlength="220"
-            placeholder="Nhắn kênh thế giới hoặc rủ chơi..."
+            maxlength="260"
+            :placeholder="activeTab === 'WORLD'
+              ? 'Nhắn kênh thế giới (bấm vào tên để kết bạn / nhắn riêng)...'
+              : activeTab === 'DM'
+                ? `Nhắn riêng cho ${activeDmPeer?.displayName}...`
+                : `Nhắn vào nhóm ${activeGroup?.name}...`"
           />
           <button type="submit" class="wchat-send" :disabled="sending || !inputText.trim()">
             <Send :size="15" />
@@ -215,8 +1080,8 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 42px;
-  padding: 0 15px;
+  min-height: 44px;
+  padding: 0 16px;
   border-radius: 3px 12px 3px 12px;
   border: 1.5px solid var(--gold, #e6b85c);
   background: linear-gradient(120deg, #1b5c4e, #1d3c6e);
@@ -245,16 +1110,22 @@ onMounted(() => {
   place-items: center;
 }
 
+/* KHUNG CHAT MỞ RỘNG TO RÕ RÀNG, KHÔNG BLUR NẶNG */
 .wchat-drawer {
-  width: min(350px, calc(100vw - 24px));
-  height: min(430px, calc(100dvh - 88px));
-  display: grid;
-  grid-template-rows: auto 1fr auto auto auto;
+  width: min(560px, calc(100vw - 20px));
+  height: min(600px, calc(100dvh - 74px));
+  display: flex;
+  flex-direction: column;
   padding: 12px;
   gap: 8px;
-  background: var(--modal-surface, #141925);
+  background: var(--modal-surface, #131824);
   border: 1.5px solid var(--gold, #e6b85c);
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.68);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.72);
+  transition: width 180ms ease, height 180ms ease;
+}
+.wchat-drawer.expanded {
+  width: min(760px, calc(100vw - 24px));
+  height: min(720px, calc(100dvh - 48px));
 }
 
 .wchat-head {
@@ -264,6 +1135,7 @@ onMounted(() => {
   gap: 8px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
 }
 .wchat-title {
   display: flex;
@@ -281,11 +1153,11 @@ onMounted(() => {
 }
 .wchat-title b {
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: 16px;
   color: var(--gold-light);
 }
 .wchat-title small {
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--muted);
 }
 
@@ -294,11 +1166,35 @@ onMounted(() => {
   align-items: center;
   gap: 6px;
 }
+.wchat-lang-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 7px;
+  border: 1px solid rgba(125, 211, 252, 0.4);
+  background: rgba(24, 52, 86, 0.45);
+  color: #bfe6ff;
+  font-size: 11px;
+}
+.wchat-lang-box select {
+  background: transparent;
+  border: 0;
+  color: #eef7ff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  outline: 0;
+}
+.wchat-lang-box option {
+  background: #141925;
+  color: #fff;
+}
 .wchat-invite-btn {
-  padding: 4px 8px;
-  border-radius: 6px;
+  padding: 4px 9px;
+  border-radius: 7px;
   border: 1px solid rgba(230, 184, 92, 0.55);
-  background: linear-gradient(120deg, rgba(196, 62, 38, 0.45), rgba(212, 146, 38, 0.4));
+  background: linear-gradient(120deg, rgba(196, 62, 38, 0.55), rgba(212, 146, 38, 0.5));
   color: #fff6de;
   font-size: 11px;
   font-weight: 800;
@@ -307,7 +1203,7 @@ onMounted(() => {
 .wchat-invite-btn:hover {
   filter: brightness(1.12);
 }
-.wchat-close {
+.wchat-icon-btn {
   width: 28px;
   height: 28px;
   border-radius: 7px;
@@ -318,63 +1214,270 @@ onMounted(() => {
   place-items: center;
   cursor: pointer;
 }
-.wchat-close:hover {
+.wchat-icon-btn:hover {
   color: #fff;
   border-color: var(--gold);
 }
 
+/* 4 TAB CHUYỂN SẮC LIÊN TỤC */
+.wchat-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.wchat-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #cfc4b0;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 150ms ease, filter 150ms ease;
+}
+.wchat-tab:hover {
+  color: #fff;
+  filter: brightness(1.08);
+}
+.wchat-tab.active {
+  color: #fff;
+  border-color: rgba(255, 240, 200, 0.65);
+}
+.wchat-tab.tab-world.active { background: linear-gradient(110deg, #b8332a, #d87a20); }
+.wchat-tab.tab-dm.active { background: linear-gradient(110deg, #d87a20, #239660); }
+.wchat-tab.tab-group.active { background: linear-gradient(110deg, #239660, #286ec8); }
+.wchat-tab.tab-friends.active { background: linear-gradient(110deg, #286ec8, #8b3dc7); }
+.wchat-tab em {
+  font-style: normal;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: #e11d48;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  display: inline-grid;
+  place-items: center;
+}
+
+.wchat-toast {
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: rgba(34, 139, 94, 0.25);
+  border: 1px solid rgba(74, 222, 128, 0.5);
+  color: #bbf7d0;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+/* POPOVER TƯƠNG TÁC NGƯỜI CHƠI */
+.wchat-person-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(230, 184, 92, 0.12);
+  border: 1px solid rgba(230, 184, 92, 0.45);
+}
+.wpb-info {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.wpb-info b {
+  color: var(--gold-light);
+  font-size: 12.5px;
+}
+.wpb-info small {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.wpb-acts {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.wpb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.wpb-btn.add { background: linear-gradient(110deg, #1b7a52, #239660); }
+.wpb-btn.dm { background: linear-gradient(110deg, #2157a8, #3576d6); }
+.wpb-btn.grp { background: linear-gradient(110deg, #7434b5, #9a42d6); }
+.wpb-btn:hover { filter: brightness(1.12); }
+.wpb-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.wpb-leave {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(185, 28, 28, 0.28);
+  color: #fecaca;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* DANH SÁCH TIN NHẮN */
 .wchat-list {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding-right: 3px;
+  gap: 8px;
+  padding-right: 4px;
 }
 .wchat-empty {
   margin: auto;
-  font-size: 12px;
+  padding: 18px 12px;
+  font-size: 12.5px;
   color: var(--muted);
   text-align: center;
+  line-height: 1.5;
 }
 .wchat-msg {
-  padding: 7px 10px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.035);
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(224, 188, 114, 0.14);
   display: grid;
-  gap: 3px;
+  gap: 4px;
 }
 .wchat-msg.mine {
   background: rgba(230, 184, 92, 0.12);
-  border-color: rgba(230, 184, 92, 0.4);
+  border-color: rgba(230, 184, 92, 0.42);
+}
+.wchat-msg.sys {
+  background: rgba(59, 130, 246, 0.1);
+  border-color: rgba(96, 165, 250, 0.28);
 }
 .wchat-meta {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 6px;
+  font-size: 11.5px;
+}
+.wchat-author-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--gold-light);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  text-align: left;
+}
+.wchat-author-btn:hover:not(:disabled) {
+  text-decoration: underline;
+  color: #fff;
+}
+.wchat-author-btn:disabled {
+  cursor: default;
+}
+.wchat-lang-tag {
   font-size: 11px;
 }
-.wchat-meta b {
-  color: var(--gold-light);
+.wchat-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .wchat-meta small {
   color: var(--muted);
   font-size: 10px;
 }
+.wchat-tr-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #a9b8cf;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.wchat-tr-btn.foreign {
+  border-color: rgba(96, 165, 250, 0.55);
+  background: rgba(37, 99, 235, 0.25);
+  color: #dbeafe;
+}
+.wchat-tr-btn:hover {
+  border-color: var(--gold);
+  color: #fff;
+}
 .wchat-msg p {
   margin: 0;
-  font-size: 12.5px;
-  line-height: 1.4;
+  font-size: 13px;
+  line-height: 1.45;
   color: var(--ink);
   word-break: break-word;
 }
+.wchat-tr-box {
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(30, 64, 115, 0.28);
+  border-left: 2px solid #60a5fa;
+  font-size: 12px;
+  color: #dbeafe;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  line-height: 1.4;
+}
+.wchat-tr-box small {
+  color: #93c5fd;
+  font-weight: 800;
+}
+.wchat-tr-err {
+  color: #fca5a5;
+  font-size: 11px;
+}
+
 .wchat-join-card {
   margin-top: 3px;
   justify-self: start;
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 10px;
+  padding: 5px 11px;
   border-radius: 6px;
   border: 1px solid rgba(132, 240, 202, 0.65);
   background: linear-gradient(120deg, #1b6656, #2864b8);
@@ -387,6 +1490,320 @@ onMounted(() => {
   filter: brightness(1.1);
 }
 
+/* BỐ CỤC 2 CỘT CHO DM & NHÓM CHAT */
+.wchat-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 165px 1fr;
+  gap: 8px;
+}
+.wchat-sidebar {
+  border-right: 1px solid var(--line);
+  padding-right: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+}
+.wsb-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.wsb-empty {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.wsb-item {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 7px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--ink);
+  cursor: pointer;
+}
+.wsb-item.active {
+  background: rgba(230, 184, 92, 0.16);
+  border-color: var(--gold);
+}
+.wsb-name {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--gold-light);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wsb-preview {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wsb-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  font-style: normal;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: #e11d48;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+}
+.wsb-create-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid rgba(132, 240, 202, 0.55);
+  background: linear-gradient(110deg, #1b6656, #2864b8);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.wsb-join-form {
+  display: flex;
+  gap: 4px;
+}
+.wsb-join-form input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: rgba(8, 11, 18, 0.72);
+  color: #fff;
+  font-size: 11px;
+}
+.wsb-join-form button {
+  padding: 0 8px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--gold);
+  background: rgba(230, 184, 92, 0.2);
+  color: var(--gold-light);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.wchat-thread-pane {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wtp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+}
+.wtp-head b {
+  display: block;
+  font-size: 12.5px;
+  color: var(--gold-light);
+}
+.wtp-sub {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.wtp-sub code {
+  color: #93c5fd;
+  font-weight: 800;
+}
+
+/* FORM TẠO NHÓM */
+.wgrp-create {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px;
+}
+.wgrp-create h4 {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--gold-light);
+}
+.wgrp-input {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: rgba(8, 11, 18, 0.75);
+  color: #fff;
+  font-size: 12.5px;
+}
+.wgrp-pick-label {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.wgrp-pick-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.wgrp-pick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: #dfd2b8;
+  font-size: 11px;
+  cursor: pointer;
+}
+.wgrp-pick-chip.picked {
+  border-color: #4ade80;
+  background: rgba(34, 139, 94, 0.28);
+  color: #fff;
+}
+.wgrp-create-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.wpb-close-txt {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+/* TAB BẠN BÈ */
+.wfriends-pane {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 3px;
+}
+.wfriends-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(8, 11, 18, 0.72);
+  color: var(--muted);
+}
+.wfriends-search input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 12px;
+  outline: 0;
+}
+.wfriends-search button {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--gold);
+  background: linear-gradient(110deg, #b8332a, #d87a20);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.wf-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.wf-sec-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--gold-light);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.wf-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.wf-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.wf-info b {
+  font-size: 12.5px;
+  color: #f3e6cc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wf-info small {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.wf-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #64748b;
+  flex: 0 0 auto;
+}
+.wf-dot.on {
+  background: #4ade80;
+}
+.wf-acts {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+.wf-tag {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 2px 6px;
+}
+
+/* CHIP NHANH & FORM GỬI */
 .wchat-quick {
   display: flex;
   gap: 5px;
@@ -397,12 +1814,12 @@ onMounted(() => {
 .wchat-quick::-webkit-scrollbar { display: none; }
 .wchat-chip {
   flex: 0 0 auto;
-  padding: 4px 9px;
+  padding: 4px 10px;
   border-radius: 99px;
   border: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.04);
   color: #dfd2b8;
-  font-size: 11px;
+  font-size: 11.5px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -413,7 +1830,7 @@ onMounted(() => {
 
 .wchat-err {
   color: #f6b7b2;
-  font-size: 11px;
+  font-size: 11.5px;
 }
 
 .wchat-form {
@@ -423,21 +1840,21 @@ onMounted(() => {
 .wchat-form input {
   flex: 1;
   min-width: 0;
-  height: 36px;
-  padding: 0 10px;
+  height: 38px;
+  padding: 0 11px;
   border-radius: 8px;
   border: 1px solid var(--line);
-  background: rgba(8, 11, 18, 0.72);
+  background: rgba(8, 11, 18, 0.78);
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .wchat-form input:focus-visible {
   border-color: var(--gold);
   outline: 0;
 }
 .wchat-send {
-  width: 38px;
-  height: 36px;
+  width: 42px;
+  height: 38px;
   border-radius: 8px;
   border: 1px solid var(--gold);
   background: linear-gradient(120deg, #c93b2b, #d48224);
@@ -449,5 +1866,31 @@ onMounted(() => {
 .wchat-send:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+  .wchat-root {
+    right: 8px;
+    bottom: 8px;
+  }
+  .wchat-drawer,
+  .wchat-drawer.expanded {
+    width: calc(100vw - 16px);
+    height: min(82dvh, 620px);
+  }
+  .wchat-split {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  .wchat-sidebar {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding-right: 0;
+    padding-bottom: 6px;
+    max-height: 130px;
+  }
+  .wchat-tab span {
+    font-size: 11px;
+  }
 }
 </style>
