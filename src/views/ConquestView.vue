@@ -129,9 +129,78 @@ let unsubRoomStart = null;
 let unsubWorldChallenge = null;
 
 const worldBusy = ref(false);
+const loadingWorldId = ref(null);
+const mapRailFilter = ref('ACTIVE'); // 'ACTIVE' | 'RECENT' | 'ARCHIVE'
 const worldJoinCode = ref('');
 const showWorldInvitePanel = ref(false);
 const activeWorldBattleMeta = ref(null); // { worldId, isAiDefense, defenderSeat }
+
+function recentWorldsStorageKey() {
+  return `tts_recent_worlds_v1_${auth.user?.id || 'guest'}`;
+}
+function loadRecentWorldHistory() {
+  try {
+    const raw = localStorage.getItem(recentWorldsStorageKey());
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+const recentWorldHistory = ref(loadRecentWorldHistory());
+
+function trackViewedWorld(w) {
+  if (!w?.id) return;
+  const entry = {
+    id: w.id,
+    worldNumber: w.worldNumber,
+    mode: w.mode,
+    status: w.status,
+    myRegionCode: w.myRegionCode || myWorldSeat.value?.regionCode || null,
+    myRegionName: w.myRegionName || null,
+    topEmpireCode: w.topEmpireCode || null,
+    topEmpireName: w.topEmpireName || null,
+    viewedAt: Date.now(),
+  };
+  const next = [entry, ...recentWorldHistory.value.filter((x) => x.id !== w.id)].slice(0, 10);
+  recentWorldHistory.value = next;
+  try { localStorage.setItem(recentWorldsStorageKey(), JSON.stringify(next)); } catch { /* ignore */ }
+}
+
+const allKnownWorldsById = computed(() => {
+  const map = new Map();
+  for (const w of worldOverview.value?.activeWorlds || []) map.set(w.id, w);
+  for (const w of worldOverview.value?.unifiedWorlds || []) map.set(w.id, w);
+  return map;
+});
+
+const displayedWorldRail = computed(() => {
+  if (mapRailFilter.value === 'ARCHIVE') {
+    return worldOverview.value?.unifiedWorlds || [];
+  }
+  if (mapRailFilter.value === 'RECENT') {
+    return recentWorldHistory.value
+      .map((item) => allKnownWorldsById.value.get(item.id) || item)
+      .filter(Boolean);
+  }
+  return worldOverview.value?.activeWorlds || [];
+});
+
+async function switchWorldOnDemand(w) {
+  if (!w?.id || loadingWorldId.value === w.id || activeWorld.value?.id === w.id) return;
+  loadingWorldId.value = w.id;
+  try {
+    await mp.loadWorld(w.id);
+    trackViewedWorld(w);
+    anchorSlotsToMyWorldSeat();
+    if (w.mode === 'FRIENDS_PRIVATE') loadFreeFriends();
+  } catch (err) {
+    notice.value = err?.response?.data?.message || err?.message || 'Không thể nạp Chiến Khu này.';
+  } finally {
+    loadingWorldId.value = null;
+  }
+}
+
 const outgoingChallengeSecLeft = ref(0);
 const incomingChallengeSecLeft = ref(0);
 let outgoingChallengeTimer = null;
@@ -140,6 +209,10 @@ let incomingChallengeTimer = null;
 const activeWorld = computed(() => mp.activeWorld);
 const worldOverview = computed(() => mp.worldOverview);
 const myWorldSeat = computed(() => mp.myWorldSeat);
+
+watch(() => activeWorld.value?.id, (id) => {
+  if (id && activeWorld.value) trackViewedWorld(activeWorld.value);
+}, { immediate: true });
 const myWorldEmpire = computed(() => {
   const code = myWorldSeat.value?.regionCode;
   if (!code) return null;
@@ -2257,21 +2330,57 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- DANH SÁCH MAP #01, #02... LƯỚT NGANG GỌN NHẸ -->
-      <div v-if="(worldOverview?.activeWorlds?.length || 0) + (worldOverview?.unifiedWorlds?.length || 0) > 1" class="wh-maps-rail">
-        <button
-          v-for="w in [...(worldOverview?.activeWorlds || []), ...(worldOverview?.unifiedWorlds || []).slice(0, 4)]"
-          :key="w.id"
-          type="button"
-          class="wh-map-pill"
-          :class="{ selected: activeWorld?.id === w.id, unified: w.status === 'UNIFIED' }"
-          @click="mp.loadWorld(w.id).then(() => { anchorSlotsToMyWorldSeat(); if (w.mode === 'FRIENDS_PRIVATE') loadFreeFriends(); })"
-        >
-          <b>MAP #{{ String(w.worldNumber).padStart(2, '0') }}</b>
-          <span>{{ w.mode === 'SOLO_BOT' ? '🎯 Luyện' : (w.mode === 'FRIENDS_PRIVATE' ? '🤝 Bạn bè' : '⚔️ Tranh Bá') }}</span>
-          <small v-if="w.mySeatStatus === 'ACTIVE'" class="wmp-mine">· {{ localizeRegion(w.myRegionCode, w.myRegionName) }}</small>
-          <small v-else-if="w.topEmpireCode">· 🏆 {{ localizeRegion(w.topEmpireCode, w.topEmpireName) }}</small>
-        </button>
+      <!-- QUẢN LÝ CHUYỂN MAP THEO NHU CẦU (BẤM TỚI ĐÂU LOAD TỚI ĐÓ, MAP KHÁC CHÌM TỐI ƯU MƯỢT) -->
+      <div v-if="(worldOverview?.activeWorlds?.length || 0) + (worldOverview?.unifiedWorlds?.length || 0) > 0" class="wh-maps-manager">
+        <div class="wh-maps-head">
+          <div class="wh-maps-tabs">
+            <button type="button" :class="{ active: mapRailFilter === 'ACTIVE' }" @click="mapRailFilter = 'ACTIVE'">
+              ⚔️ Đang Chiến ({{ worldOverview?.activeWorlds?.length || 0 }})
+            </button>
+            <button type="button" :class="{ active: mapRailFilter === 'RECENT' }" @click="mapRailFilter = 'RECENT'">
+              🕒 Đã Xem Gần Đây ({{ recentWorldHistory.length }})
+            </button>
+            <button
+              v-if="worldOverview?.unifiedWorlds?.length"
+              type="button"
+              :class="{ active: mapRailFilter === 'ARCHIVE' }"
+              @click="mapRailFilter = 'ARCHIVE'"
+            >
+              🏆 Đã Thống Nhất ({{ worldOverview.unifiedWorlds.length }})
+            </button>
+          </div>
+          <small class="wh-lazy-hint">Bấm để nạp từng Map — các Map khác tự nghỉ giúp siêu mượt</small>
+        </div>
+
+        <Transition name="tab-slide" mode="out-in">
+          <div :key="mapRailFilter" class="wh-maps-rail">
+            <p v-if="!displayedWorldRail.length" class="wh-rail-empty">
+              {{ mapRailFilter === 'RECENT' ? 'Chưa có Map nào trong lịch sử đã xem — hãy bấm vào 1 Map đang chiến.' : 'Hiện chưa có Map nào trong mục này.' }}
+            </p>
+            <button
+              v-for="w in displayedWorldRail"
+              :key="w.id"
+              type="button"
+              class="wh-map-pill"
+              :class="{
+                selected: activeWorld?.id === w.id,
+                dimmed: Boolean(activeWorld?.id) && activeWorld?.id !== w.id,
+                loading: loadingWorldId === w.id,
+                unified: w.status === 'UNIFIED',
+              }"
+              :disabled="loadingWorldId !== null && loadingWorldId !== w.id"
+              @click="switchWorldOnDemand(w)"
+            >
+              <span class="wmp-status-dot" :class="{ on: activeWorld?.id === w.id }" />
+              <b>MAP #{{ String(w.worldNumber || 1).padStart(2, '0') }}</b>
+              <span>{{ w.mode === 'SOLO_BOT' ? '🎯 Luyện' : (w.mode === 'FRIENDS_PRIVATE' ? '🤝 Bạn bè' : '⚔️ Tranh Bá') }}</span>
+              <small v-if="loadingWorldId === w.id" class="wmp-loading">⏳ Đang nạp...</small>
+              <small v-else-if="activeWorld?.id === w.id" class="wmp-live-tag">● Đang mở</small>
+              <small v-else-if="w.mySeatStatus === 'ACTIVE' || w.myRegionCode" class="wmp-mine">· {{ localizeRegion(w.myRegionCode, w.myRegionName) }}</small>
+              <small v-else-if="w.topEmpireCode">· 🏆 {{ localizeRegion(w.topEmpireCode, w.topEmpireName) }}</small>
+            </button>
+          </div>
+        </Transition>
       </div>
     </section>
 
@@ -3496,6 +3605,27 @@ onBeforeUnmount(() => {
 .live-battles-panel{padding:11px 13px;border-radius:12px;background:linear-gradient(145deg,rgba(42,14,22,.42),rgba(10,16,28,.9));border:1px solid rgba(251,113,133,.34);display:grid;gap:9px}
 
 .merit-reward-box{margin-top:12px;padding:12px 14px;border-radius:3px 12px 3px 12px;border:1px solid rgba(230,184,92,.44);background:radial-gradient(circle at 90% 10%,rgba(230,184,92,.14),transparent 46%),linear-gradient(160deg,rgba(22,30,46,.95),rgba(12,16,26,.98));display:grid;gap:9px}
+
+.wh-maps-manager{display:grid;gap:8px;padding-top:6px;border-top:1px solid rgba(224,188,114,.16)}
+.wh-maps-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.wh-maps-tabs{display:inline-flex;flex-wrap:wrap;gap:6px}
+.wh-maps-tabs button{padding:5px 11px;border-radius:3px 9px 3px 9px;border:1px solid rgba(224,188,114,.22);background:rgba(16,22,34,.75);color:#c8bca4;font-size:.73rem;font-weight:750;cursor:pointer;transition:transform .16s ease,border-color .16s ease,color .16s ease,background .16s ease}
+.wh-maps-tabs button:nth-child(1){--m1:#c93b2b;--m2:#d48224}
+.wh-maps-tabs button:nth-child(2){--m1:#1f9b76;--m2:#2e6cc4}
+.wh-maps-tabs button:nth-child(3){--m1:#2e6cc4;--m2:#8846c8}
+.wh-maps-tabs button:hover{color:#fff;border-color:color-mix(in srgb,var(--m2) 65%,#fff)}
+.wh-maps-tabs button.active{color:#fff;border-color:color-mix(in srgb,var(--m2) 60%,#fff5d6);background:linear-gradient(120deg,var(--m1),var(--m2));box-shadow:0 4px 12px color-mix(in srgb,var(--m1) 34%,transparent)}
+.wh-lazy-hint{font-size:.69rem;color:#94a3b8}
+.wh-rail-empty{margin:0;font-size:.74rem;color:#94a3b8;font-style:italic;padding:4px 2px}
+.wh-map-pill{transition:opacity .18s ease,transform .18s ease,border-color .18s ease,box-shadow .18s ease !important}
+.wh-map-pill.dimmed{opacity:.54;filter:saturate(.72)}
+.wh-map-pill.dimmed:hover{opacity:.96;filter:saturate(1);transform:translateY(-1px)}
+.wh-map-pill.selected{opacity:1;border-color:#f5c864 !important;background:linear-gradient(120deg,rgba(196,128,34,.34),rgba(32,126,96,.32)) !important;box-shadow:0 4px 14px rgba(230,184,92,.25);transform:translateY(-1px)}
+.wh-map-pill.loading{opacity:1;border-color:#62ace0 !important}
+.wmp-status-dot{width:7px;height:7px;border-radius:50%;background:#64748b;flex-shrink:0}
+.wmp-status-dot.on{background:#4ade80;box-shadow:0 0 8px rgba(74,222,128,.75)}
+.wmp-live-tag{color:#86efac;font-weight:800}
+.wmp-loading{color:#7dd3fc;font-weight:800}
 .mr-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 .mr-title{display:grid;gap:2px}
 .mr-eyebrow{font-size:10px;font-weight:800;letter-spacing:.12em;color:var(--gold)}
