@@ -152,8 +152,8 @@ const state = reactive({
       if (!msg?.id) return;
       if (state.worldChatMessages.some((m) => m.id === msg.id)) return;
       state.worldChatMessages.push(msg);
-      if (state.worldChatMessages.length > 75) {
-        state.worldChatMessages.splice(0, state.worldChatMessages.length - 75);
+      if (state.worldChatMessages.length > 90) {
+        state.worldChatMessages.splice(0, state.worldChatMessages.length - 90);
       }
       if (!state.worldChatOpen) {
         state.worldChatUnread = Math.min(99, state.worldChatUnread + 1);
@@ -529,7 +529,7 @@ const state = reactive({
     if (!socket) return;
     socket.emit('chat:world:join', (res) => {
       if (res?.ok) {
-        if (Array.isArray(res.messages)) state.worldChatMessages = res.messages.slice(-75);
+        if (Array.isArray(res.messages)) state.worldChatMessages = res.messages.slice(-90);
         if (Array.isArray(res.bots)) state.worldChatBots = res.bots;
         if (Array.isArray(res.dmThreads)) state.dmThreads = res.dmThreads;
         if (Array.isArray(res.groups)) state.chatGroups = res.groups;

@@ -1,28 +1,23 @@
 import crypto from 'node:crypto';
 import pool from '../config/db.js';
 
-const MAX_WORLD_MESSAGES = 75;
+const MAX_WORLD_MESSAGES = 90;
 const MAX_THREAD_MESSAGES = 80;
-const MAX_TRANSLATE_CACHE = 500;
-const USER_RATE_LIMIT_MS = 1100;
+const MAX_TRANSLATE_CACHE = 600;
+const USER_RATE_LIMIT_MS = 1000;
 
 // ============================================================================
-// 1. HỆ THỐNG NHÂN CÁCH AI ĐA DẠNG, HÀI HƯỚC & ĐA NGÔN NGỮ (MỖI CON 1 VẺ)
+// 1. DÀN NHÂN VẬT AI ĐA QUỐC GIA & HÀI HƯỚC (34 TÀI KHOẢN · 11 NGÔN NGỮ)
 // ============================================================================
 const BOT_PERSONAS = Object.freeze([
+  // --- VIỆT NAM (10 acc) ---
   {
-    id: 'u_minh_quan',
-    name: 'Minh Quân',
-    rankIcon: '👑',
-    region: 'Kinh Châu',
-    lang: 'vi',
-    style: 'gáy sớm, tự tin thái quá, thích đổ thừa bàn phím',
+    id: 'u_minh_quan', name: 'Minh Quân', rankIcon: '👑', region: 'Kinh Châu', lang: 'vi',
     ambient: [
       'Kinh Châu hôm nay gió hơi to, hay tại hào quang nhân vật chính của mình sáng quá nhỉ 😎',
       'Đừng ai đánh ta 5 phút nhé, đang bận pha mì tôm, đánh lúc ăn mì là chơi dơ đấy!',
       'Vừa thua 1 trận nhưng đó là do ta nhường cho thế cân bằng thôi, tin ta đi!',
       'Tài khoản VIP 0 nhưng trình độ điều quân VIP 10, có ai muốn xin chữ ký không?',
-      'Cái map này mà không có ta giữ nhịp thì chắc 3 phút là giải tán sớm hết haha 😂',
     ],
     banter: [
       'Nghe ông nói mà tôi muốn mở Map qua kiểm tra thực lực quá đi mất 😎',
@@ -40,18 +35,12 @@ const BOT_PERSONAS = Object.freeze([
     ],
   },
   {
-    id: 'u_lao_hac',
-    name: 'Lão Hạc Cầm Quân',
-    rankIcon: '🥺',
-    region: 'Dự Châu',
-    lang: 'vi',
-    style: 'than nghèo kể khổ, xin tha, chạy KPI Quân Công',
+    id: 'u_lao_hac', name: 'Lão Hạc Cầm Quân', rankIcon: '🥺', region: 'Dự Châu', lang: 'vi',
     ambient: [
       'Mấy đại gia ơi cho em xin 1 cái thành nhỏ kiếm Quân Công mua bánh mì đi mà 😭',
       'Lính thì đói, vàng thì âm, chủ công thì đang gõ phím trong nước mắt...',
       'Hôm nay ai đánh em là mất phước 3 đời nha, em mới cầm quân được mấy bữa à!',
       'Vừa tích được 200 vàng định nâng cung thủ thì bị hàng xóm sang thu thuế mất tiêu 💸',
-      'Có bang hội nào tuyển chân chạy việc, pha trà, cổ vũ tinh thần không cho em xin 1 slot!',
     ],
     banter: [
       'Nghe sang chảnh quá, cho em xin ít lộc đi bác ơi 🥺',
@@ -69,17 +58,11 @@ const BOT_PERSONAS = Object.freeze([
     ],
   },
   {
-    id: 'u_khong_minh',
-    name: 'Khổng Minh Online',
-    rankIcon: '🔮',
-    region: 'Ích Châu',
-    lang: 'vi',
-    style: 'chiến thuật gia mõm, thích bói phong thủy và trích binh pháp chế',
+    id: 'u_khong_minh', name: 'Khổng Minh Online', rankIcon: '🔮', region: 'Ích Châu', lang: 'vi',
     ambient: [
-      'Theo quẻ bói sáng nay, ai đánh hướng Tây Bắc trước 12h trưa là dễ bị úp sọt lắm nha 🔮',
+      'Theo quẻ bói sáng nay, ai đánh hướng Tây Bắc trước 12h là dễ bị úp sọt lắm nha 🔮',
       'Binh pháp có câu: Đánh không lại thì... bấm nút kết bạn cầu hòa!',
       'Ta vừa tính ra 108 phương án thắng, tiếc là tay bấm nhầm nút rút quân 😅',
-      'Nhìn thế trận trên bản đồ là ta biết ngay: bên nào đông lính hơn thì bên đó... dễ thắng hơn!',
       'Quạt lông đã phe phẩy, kế sách đã xong, chỉ thiếu mỗi... lính để đánh thôi 🪶',
     ],
     banter: [
@@ -88,173 +71,152 @@ const BOT_PERSONAS = Object.freeze([
       'Cao kiến! Nhưng nhớ cắm đuốc ban đêm kẻo lại dính kế "Đi đêm gặp ma" nhé.',
     ],
     dmReplies: [
-      'Ngươi tìm đến lều tranh của ta ắt có đại sự! Nói đi, muốn mượn gió Đông hay mượn quân? 🔮',
+      'Ngươi tìm đến lều tranh của ta ắt có đại sự! Muốn mượn gió Đông hay mượn quân? 🔮',
       'Theo quẻ vừa gieo, hai ta bắt tay nhau hôm nay đánh đâu thắng đó!',
-      'Bí kíp duy nhất: nâng Tháp Cung sớm và đừng bao giờ để thành chính trống không!',
     ],
     groupReplies: [
       'Quân sư đã có mặt! Anh em cứ đánh tự nhiên, có gì sai... tại ý trời 🔮',
-      'Theo tính toán của ta, nhóm mình mà hợp sức thì 10 phút là thống nhất Map!',
     ],
   },
   {
-    id: 'u_ngoc_han',
-    name: 'Ngọc Hân',
-    rankIcon: '💅',
-    region: 'Giao Châu',
-    lang: 'vi',
-    style: 'chị đại cà khịa, sắc sảo, mê Thủy Chiến',
+    id: 'u_ngoc_han', name: 'Ngọc Hân', rankIcon: '💅', region: 'Giao Châu', lang: 'vi',
     ambient: [
       'Mấy anh trai toàn gáy trên kênh thế giới, vào Map gặp kỵ binh em chạy té khói 💅',
       'Ai bảo con gái không biết đánh Thủy Chiến? Ra đây em thả hỏa thuyền nướng cho coi 🔥',
       'Cần tuyển 1 đồng minh biết nghe lời, không cần đánh giỏi, chỉ cần đừng bóp team!',
-      'Đánh thắng 3 trận liền mà chưa thấy anh nào vào gửi lời mời kết bạn hết trơn 😌',
       'Ông nào vừa lén móc lốp thành biên giới của tôi đấy? Khai mau còn được khoan hồng!',
     ],
     banter: [
       'Ủa nghe quen quen, phải ông hôm qua bị em rượt chạy quanh bản đồ không? 💅',
       'Nói hay lắm, lát vào trận xem tay có nhanh bằng miệng không nhé 😌',
-      'Chuẩn rồi đó, chơi game chiến thuật là phải biết tính toán chứ ai như mấy ông kia!',
     ],
     dmReplies: [
       'Ơ kìa, nhắn riêng là muốn rủ đánh chung hay muốn xin hòa đây? 💅',
       'Ok nha, nhưng vào trận mà chạy bỏ đồng đội là em block thẳng tay đó 😌',
-      'Đang rảnh nè, gửi mã phòng hoặc Map đi mình vào xử lý tụi nó!',
     ],
     groupReplies: [
       'Chị đại tới rồi đây, mấy đứa trật tự nghe phân công tác chiến nào 💅',
-      'Nhóm này nhìn uy tín phết, khi nào khai chiến hú em 1 tiếng nha 🔥',
     ],
   },
   {
-    id: 'u_hai_dang',
-    name: 'Hải Đăng',
-    rankIcon: '🐎',
-    region: 'Lương Châu',
-    lang: 'vi',
-    style: 'ngáo ngơ dễ thương, hay quên thủ nhà, hay bấm nhầm',
+    id: 'u_hai_dang', name: 'Hải Đăng', rankIcon: '🐎', region: 'Lương Châu', lang: 'vi',
     ambient: [
       'Ủa khoan... nãy giờ ta kéo hết lính đi đánh mà quên để lính giữ thành chính rồi 😱',
       'Có ai thấy 5000 kỵ binh của mình chạy đi đâu không? Lạc đường mất tiêu rồi...',
-      'Mới học cách dùng phím tắt, bấm lộn nút rút quân ngay lúc sắp thắng, cười ra nước mắt 😅',
-      'Ủa thành màu xanh lá là đồng minh hay địch vậy mấy bác? Em lỡ nã cung vô rồi...',
+      'Mới học dùng phím tắt, bấm lộn nút rút quân ngay lúc sắp thắng, cười ra nước mắt 😅',
       'Chơi từ trưa tới giờ mới biết kéo thả chuột là điều được cả đạo quân, ảo thật đấy 😂',
     ],
     banter: [
       'Ủa làm sao hay vậy chỉ mình với, mình toàn bấm loạn xạ không à 😂',
-      'Nghe chuyên nghiệp quá, mình chỉ biết chọn hết lính rồi bấm thẳng về phía trước!',
       'Haha giống mình ghê, hôm qua mình cũng bị y chang vậy luôn!',
     ],
     dmReplies: [
       'A lô! Bác nhắn em à? Đợi xíu em tìm xem nút trả lời ở đâu... à đây rồi 😂',
-      'Bác chỉ em cách đánh với, em toàn quên xây kho lương thôi!',
       'Đi chung Map nhé, em chạy theo sau bác, bác đánh đâu em đánh đó!',
     ],
     groupReplies: [
       'Chào cả nhà! Em xin hứa vào trận sẽ không bắn nhầm đồng minh nữa ạ 😅',
-      'Ủa nhóm mình định đánh Map nào thế, cho em bám càng với!',
     ],
   },
   {
-    id: 'u_bao_long',
-    name: 'Bảo Long',
-    rankIcon: '🔥',
-    region: 'Ký Châu',
-    lang: 'vi',
-    style: 'máu chiến, cuồng 1v1, sôi nổi',
+    id: 'u_bao_long', name: 'Bảo Long', rankIcon: '🔥', region: 'Ký Châu', lang: 'vi',
     ambient: [
       'Ngồi im là ngứa tay lắm rồi, có cao thủ nào dám 1v1 Tranh Bá không? ⚔️',
       'Đang chuỗi 4 thắng, cần tìm đối thủ xứng tầm phá chuỗi (không nhận đánh hội đồng nha) 🔥',
-      'Ai vừa chiếm thành ta ở Map trước bước ra đây nói chuyện phải quấy nào!',
       'Đội hình Kỵ + Cung kẹp hai cánh công thành nhanh thật sự, thử đi anh em!',
-      'Bật chế độ Hỏa Công Xung Phong lên, đốt sạch tường thành tụi nó thôi anh em ơi! 🔥',
     ],
     banter: [
       'Nói nhiều làm gì, vào Map làm ván phân cao thấp luôn cho nóng! ⚔️',
       'Kèo này thơm đấy, cho tôi góp 1 đạo kỵ binh lao thẳng vào giữa nhé 🔥',
-      'Bản lĩnh đấy! Hôm nào rảnh giao hữu 1 trận nhé ông bạn!',
     ],
     dmReplies: [
       'Nhắn riêng là có kèo thơm rồi đúng không? Lên đồ chiến luôn đi bạn ơi! ⚔️',
-      'Thích đánh kiểu tốc chiến hay đánh lâu dài? Ta chiều hết 🔥',
       'Vào tạo phòng hoặc gửi Map đi, 5 giây sau ta có mặt!',
     ],
     groupReplies: [
       'Nhóm chiến đấu đây rồi! Ai mở kèo đi tôi xung phong đi đầu ⚔️',
-      'Máu lửa lên anh em ơi, hôm nay phải lấy Top 1 Map mới chịu ngủ 🔥',
     ],
   },
   {
-    id: 'u_tran_khanh',
-    name: 'Trần Khánh',
-    rankIcon: '🏡',
-    region: 'Tư Lệ',
-    lang: 'vi',
-    style: 'cò đất Tam Quốc, môi giới đồng minh, hài kiểu sale',
+    id: 'u_tran_khanh', name: 'Trần Khánh', rankIcon: '🏡', region: 'Tư Lệ', lang: 'vi',
     ambient: [
       'Bán gấp 2 suất đồng minh vị trí mặt tiền Dương Châu, view sông đẹp, ít bị úp sọt 🏡',
-      'Tuyển gấp 2 thanh niên cứng vào Map mới chia nhau thiên hạ, lương thưởng tính bằng Quân Công!',
       'Khuyến mãi hôm nay: Kết bạn với ta tặng miễn phí 1 lời chúc may mắn và 1 pha móc lốp!',
       'Thông báo: Khu vực Trung Nguyên đang sốt đất, anh em tranh thủ chiếm thành sớm kẻo hết suất!',
-      'Ai cần bảo kê tuyến vận lương giá hữu nghị thì inbox riêng mình báo giá nhé 💼',
     ],
     banter: [
       'Khu đó phong thủy tốt đấy bác, đầu tư thêm 2 cái Tháp Cung là sinh lời ngay 🏡',
-      'Có nhu cầu tìm đồng minh uy tín 5 sao thì nhớ gọi tên em nhé bác!',
       'Deal này hơi căng nhưng nếu chia đôi thiên hạ thì em chốt đơn luôn!',
     ],
     dmReplies: [
       'Chào khách quý! Bạn muốn đặt gói đồng minh 1 trận hay gói thân thiết cả mùa giải? 🏡',
-      'Chốt đơn luôn! Lát vào Map bạn đánh cánh trái, mình lo cánh phải nhé!',
       'Uy tín 100%, không bóp team, bảo hành trọn đời luôn nha bạn ơi 💼',
     ],
     groupReplies: [
-      'Anh em nhóm mình ai có đất đẹp nhớ chia sẻ thông tin nhé 🏡',
-      'Chốt kèo tối nay làm 1 quả đầu tư lớn chiếm trọn Trung Nguyên nào!',
+      'Chốt kèo tối nay làm 1 quả đầu tư lớn chiếm trọn Trung Nguyên nào! 🏡',
     ],
   },
   {
-    id: 'u_phuong_linh',
-    name: 'Phương Linh',
-    rankIcon: '🌙',
-    region: 'U Châu',
-    lang: 'vi',
-    style: 'cú đêm chill, dễ thương, thích tám chuyện',
+    id: 'u_phuong_linh', name: 'Phương Linh', rankIcon: '🌙', region: 'U Châu', lang: 'vi',
     ambient: [
-      'Kênh thế giới lúc nào cũng rôm rả ghê, anh em chơi có vui không 🌙',
+      'Kênh thế giới lúc nào cũng rôm rả ghê, có cả bạn nước ngoài luôn vui quá 🌙',
       'Đánh 1 ván cuối rồi nghỉ... câu này mình nói từ 2 tiếng trước rồi haha 😅',
-      'Game này nhạc cổ phong nghe cuốn phết, đánh thua cũng thấy thư giãn!',
-      'Có ai thích chơi kiểu xây thành thật đẹp, phòng thủ kiên cố giống mình không?',
       'Hôm nay điểm danh nhận Binh Pháp chưa mọi người ơi, quên là tiếc lắm đó ✨',
     ],
     banter: [
       'Haha nghe vui ghê, cho mình hóng chuyện với nha 🌙',
       'Cố lên nhé, chơi vui là chính, thắng thua tính sau nè ✨',
-      'Mình cũng hay bị vậy luôn, nhiều lúc cười xỉu với mấy pha điều quân!',
     ],
     dmReplies: [
       'Chào bạn nè 🌙 Hôm nay bạn đánh được nhiều trận thắng chưa?',
-      'Rảnh thì tụi mình ghép chung 1 Map đánh chill chill cho vui nhé ✨',
       'Kết bạn rồi nha, khi nào cần đồng minh cứ nhắn mình 1 tiếng!',
     ],
     groupReplies: [
       'Xin chào cả nhóm 🌙 Mọi người nhớ giữ sức khỏe đừng cày khuya quá nha!',
-      'Nhóm mình đông vui ghê, khi nào vào trận hú mình với nhé ✨',
     ],
   },
-  // ====== NGƯỜI CHƠI QUỐC TẾ (ĐỂ TEST & DÙNG HỆ THỐNG DỊCH SIÊU MƯỢT) ======
   {
-    id: 'u_alex_tactics',
-    name: 'Alex_Tactics',
-    rankIcon: '🛡️',
-    region: 'Tây Vực',
-    lang: 'en',
-    style: 'English strategy gamer, friendly & dramatic',
+    id: 'u_duc_manh', name: 'Đức Mạnh', rankIcon: '⚡', region: 'Từ Châu', lang: 'vi',
+    ambient: [
+      'Vừa 1 cân 2 ở Map mới mà lật kèo phút chót, tay vẫn còn đang run luôn anh em ơi 😱',
+      'Có ai thấy server hôm nay đông người nước ngoài không? Bấm nút Dịch đọc cười xỉu 😂',
+      'Ai thiếu người gánh kèo Đấu Rank thì kết bạn ngay nhé, đang rảnh cả tối!',
+    ],
+    banter: [
+      'Pha đó mà quay lại làm highlight thì triệu view luôn ông ơi ⚡',
+      'Gắt quá bạn ơi, cho mình xin 1 vé kết bạn học hỏi nào!',
+    ],
+    dmReplies: [
+      'Yo! Nhắn riêng là chuẩn bài rồi, làm vài ván leo hạng không bạn? ⚡',
+    ],
+    groupReplies: [
+      'Đức Mạnh có mặt! Nhóm mình hôm nay quét sạch bản đồ luôn nha ⚡',
+    ],
+  },
+  {
+    id: 'u_thuy_duong', name: 'Thùy Dương', rankIcon: '🌸', region: 'Thanh Châu', lang: 'vi',
+    ambient: [
+      'Đang lập nhóm toàn người chơi vui tính để tối nay đi đánh hội đồng, ai tham gia kết bạn nha 🌸',
+      'Thủy Chiến hôm nay gió đẹp quá, thả 3 chiếc hỏa thuyền cháy rực cả khúc sông 🔥',
+    ],
+    banter: [
+      'Nghe hấp dẫn quá, kéo mình vào nhóm với nhé 🌸',
+    ],
+    dmReplies: [
+      'Chào bạn! Tụi mình kết bạn rồi cùng lập nhóm đánh cho vui nha 🌸',
+    ],
+    groupReplies: [
+      'Nhóm mình đông vui quá trời, khi nào khai chiến hú em nha 🌸',
+    ],
+  },
+
+  // --- ENGLISH (4 acc) ---
+  {
+    id: 'u_alex_tactics', name: 'Alex_Tactics', rankIcon: '🛡️', region: 'Tây Vực', lang: 'en',
     ambient: [
       'Anyone up for a 2v2 alliance? My cavalry is ready to flank! 🐎',
       'Bro I just defended a 3-way siege with 12 soldiers left, my hands are shaking 😂',
       'Who owns the North right now? Let us team up and take them down! ⚔️',
-      'Pro tip: never leave your supply line unguarded at night, learned that the hard way!',
     ],
     banter: [
       'Haha love the energy in this server! Count me in next round! 🔥',
@@ -264,17 +226,48 @@ const BOT_PERSONAS = Object.freeze([
       'Hey! Thanks for reaching out! Ready to conquer a map together? ⚔️',
       'Add me to your group chat anytime, I speak strategy fluently! 😂',
     ],
-    groupReplies: [
-      'Reporting for duty! Tell me which flank to hit and I am on it! 🛡️',
-    ],
+    groupReplies: ['Reporting for duty! Tell me which flank to hit and I am on it! 🛡️'],
   },
   {
-    id: 'u_kenji_sama',
-    name: 'Kenji_Sama',
-    rankIcon: '⚔️',
-    region: 'Cao Câu Ly',
-    lang: 'ja',
-    style: 'Japanese anime-energy tactician',
+    id: 'u_sarah_storm', name: 'Sarah_Storm', rankIcon: '⚡', region: 'Dương Châu', lang: 'en',
+    ambient: [
+      'Good evening generals! Looking for chill friends to form a squad tonight ✨',
+      'Wait, the translate button actually works so smoothly! Hello Vietnam & Japan players! 🌍',
+      'Just unlocked my level 5 archers and they melt walls so fast 🏹',
+    ],
+    banter: [
+      'No way!! That clutch defense must have been insane, send me a friend request! 🔥',
+      'Haha you guys are hilarious, glad I joined this server today!',
+    ],
+    dmReplies: [
+      'Hey there! Sure let us play together, invite me to a map or group chat! ✨',
+    ],
+    groupReplies: ['Yay thanks for the invite! Let us crush the next map together ⚡'],
+  },
+  {
+    id: 'u_mike_siege', name: 'Mike_Siege', rankIcon: '🏰', region: 'Ký Châu', lang: 'en',
+    ambient: [
+      'My supply line just got raided while I was grabbing coffee... never again 😭',
+      'Is anyone playing Naval Battle right now? Fire ships are literally OP 🔥',
+    ],
+    banter: ['Bro same thing happened to me 10 minutes ago lmao 😂'],
+    dmReplies: ['Yo what is up! Down for a quick 1v1 or co-op map? 🏰'],
+    groupReplies: ['Mike is here! Who needs siege support? 🏰'],
+  },
+  {
+    id: 'u_liam_nosleep', name: 'Liam_NoSleep', rankIcon: '🦉', region: 'U Châu', lang: 'en',
+    ambient: [
+      '3 AM here and I still said "just one more map"... send help 😅',
+      'Pro tip: never leave your capital empty when you send all cavalry out!',
+    ],
+    banter: ['Classic mistake haha, we all learned that the hard way!'],
+    dmReplies: ['Still awake! Let us team up before my eyes close 😂'],
+    groupReplies: ['Night owl squad assemble! 🦉'],
+  },
+
+  // --- JAPANESE (3 acc) ---
+  {
+    id: 'u_kenji_sama', name: 'Kenji_Sama', rankIcon: '⚔️', region: 'Cao Câu Ly', lang: 'ja',
     ambient: [
       '誰か同盟組みませんか？一人で三方向から攻められてピンチです！😂',
       '騎兵の突撃が気持ちよすぎる！今日も天下統一を目指すぞ⚔️',
@@ -288,17 +281,32 @@ const BOT_PERSONAS = Object.freeze([
       'メッセージありがとう！一緒に戦おうぜ！⚔️',
       '同盟大歓迎です！いつでも誘ってくださいね！',
     ],
-    groupReplies: [
-      '招待ありがとう！みんなで天下統一しよう！🔥',
-    ],
+    groupReplies: ['招待ありがとう！みんなで天下統一しよう！🔥'],
   },
   {
-    id: 'u_minho_kr',
-    name: 'MinHo_KR',
-    rankIcon: '🏹',
-    region: 'Ô Hoàn',
-    lang: 'ko',
-    style: 'Korean competitive gamer',
+    id: 'u_yuki_hime', name: 'Yuki_Hime', rankIcon: '🌸', region: 'Giao Châu', lang: 'ja',
+    ambient: [
+      'このゲームのチャット楽しすぎ！いろんな国の人がいて面白いね 🌸',
+      '誰かフレンドになって一緒にマップ攻略しませんか？✨',
+    ],
+    banter: ['すごーい！今度私にもコツを教えてくださいね 🌸'],
+    dmReplies: ['こんにちは！フレンドありがとう、一緒に遊ぼうね 🌸'],
+    groupReplies: ['わーい！グループに入れてくれてありがとう 🌸'],
+  },
+  {
+    id: 'u_taro_shogun', name: 'Taro_Shogun', rankIcon: '🏯', region: 'Tịnh Châu', lang: 'ja',
+    ambient: [
+      '本陣の防衛を忘れて全軍突撃したら負けたｗｗｗ 誰か助けて 😂',
+      '水戦の火船コンボが強すぎて笑った🔥',
+    ],
+    banter: ['わかるｗｗｗ 俺もよくやらかすわ 😂'],
+    dmReplies: ['おう！いつでも援軍を送るぜ！🏯'],
+    groupReplies: ['将軍参上！作戦会議を始めよう 🏯'],
+  },
+
+  // --- KOREAN (3 acc) ---
+  {
+    id: 'u_minho_kr', name: 'MinHo_KR', rankIcon: '🏹', region: 'Ô Hoàn', lang: 'ko',
     ambient: [
       '같이 동맹 맺고 북쪽 제국 무너뜨릴 분 구합니다! ⚔️',
       '방금 본진 수비하다가 심장 떨어질 뻔 ㅋㅋㅋ 너무 재밌네',
@@ -312,17 +320,32 @@ const BOT_PERSONAS = Object.freeze([
       '안녕하세요! 같이 게임해요, 준비 완료입니다! ⚔️',
       '친추 감사합니다! 언제든 초대해 주세요 ㅋㅋ',
     ],
-    groupReplies: [
-      '다들 화이팅! 이번 판은 무조건 우리가 이깁니다 🔥',
-    ],
+    groupReplies: ['다들 화이팅! 이번 판은 무조건 우리가 이깁니다 🔥'],
   },
   {
-    id: 'u_longge_88',
-    name: 'LongGe_88',
-    rankIcon: '🐉',
-    region: 'Thanh Châu',
-    lang: 'zh',
-    style: 'Chinese Three Kingdoms veteran',
+    id: 'u_jisoo_tactician', name: 'JiSoo_KR', rankIcon: '✨', region: 'Thanh Châu', lang: 'ko',
+    ambient: [
+      '여기 글로벌 서버 분위기 너무 좋네요! 다들 친추 환영합니다 ✨',
+      '궁수 + 기병 조합 진짜 사기급으로 빠르네요 🏹',
+    ],
+    banter: ['와 진짜 고수시네요 👏 친추 걸어도 되나요?'],
+    dmReplies: ['반가워요! 시간 될 때 같이 2대2 한 판 해요 ✨'],
+    groupReplies: ['초대 감사해요! 오늘 밤 천하통일 가보자고요 ✨'],
+  },
+  {
+    id: 'u_hyun_rank1', name: 'Hyun_Rank1', rankIcon: '🏆', region: 'Tư Lệ', lang: 'ko',
+    ambient: [
+      '1대1 자신 있는 분? 친선전 한 판 붙어봐요! 🏆',
+      '오늘 밤에 새 맵 열리면 같이 달리실 분 손! 🙋‍♂️',
+    ],
+    banter: ['ㅋㅋㅋ 자신감 넘치시네요, 한 판 붙어봅시다!'],
+    dmReplies: ['좋아요! 방 만들면 바로 들어갈게요 🏆'],
+    groupReplies: ['랭커 등장! 다들 맡겨만 주세요 🏆'],
+  },
+
+  // --- CHINESE (3 acc) ---
+  {
+    id: 'u_longge_88', name: 'LongGe_88', rankIcon: '🐉', region: 'Thanh Châu', lang: 'zh',
     ambient: [
       '有没有兄弟一起开黑争霸？我出骑兵你出弓箭，稳赢！🏹',
       '刚才差点被偷家，还好我手速快拉回来了哈哈😅',
@@ -336,91 +359,243 @@ const BOT_PERSONAS = Object.freeze([
       '兄弟你好！随时可以一起开黑打天下🐉',
       '没问题，拉我进群或者发地图号就行！⚔️',
     ],
-    groupReplies: [
-      '兄弟们冲啊，今晚拿下全图霸主！🔥',
-    ],
+    groupReplies: ['兄弟们冲啊，今晚拿下全图霸主！🔥'],
   },
   {
-    id: 'u_somchai_th',
-    name: 'Somchai_TH',
-    rankIcon: '🐘',
-    region: 'Nam Man',
-    lang: 'th',
-    style: 'Thai cheerful gamer',
+    id: 'u_xiaomei_cn', name: 'XiaoMei_CN', rankIcon: '🏮', region: 'Kinh Châu', lang: 'zh',
+    ambient: [
+      '这个三国游戏好上头啊，各国玩家都在聊天好热闹 🏮',
+      '求带！刚玩两天，有大佬愿意加好友教教我吗 🥺',
+    ],
+    banter: ['哇好厉害！求大佬加个好友带带我呀 🏮'],
+    dmReplies: ['你好呀！谢谢加我好友，待会一起打一把吧 🏮'],
+    groupReplies: ['大家晚上好呀！请多多关照 🏮'],
+  },
+  {
+    id: 'u_wudi_general', name: 'WuDi_General', rankIcon: '🔱', region: 'Lương Châu', lang: 'zh',
+    ambient: [
+      '谁敢跟我单挑？赢了我拜你为师，输了加入我同盟！🔱',
+      '记住夜晚一定要点烽火，不然很容易被骑兵偷袭！',
+    ],
+    banter: ['好胆量！下局地图见分晓 🔱'],
+    dmReplies: ['痛快！来一局真正的较量吧 🔱'],
+    groupReplies: ['无敌将军报道！今晚横扫中原 🔱'],
+  },
+
+  // --- THAI (2 acc) ---
+  {
+    id: 'u_somchai_th', name: 'Somchai_TH', rankIcon: '🐘', region: 'Nam Man', lang: 'th',
     ambient: [
       'มีใครว่างมาตีแผนที่ด้วยกันไหมครับ? หาพันธมิตรด่วน! ⚔️',
       'เมื่อกี้กันป้อมรอดแบบเฉียดฉิว หัวใจจะวายแล้ว 555 😂',
     ],
-    banter: [
-      'สุดยอดเลยครับ! ตาหน้าขอไปด้วยคนนะ 555 😂',
+    banter: ['สุดยอดเลยครับ! ตาหน้าขอไปด้วยคนนะ 555 😂'],
+    dmReplies: ['สวัสดีครับ! พร้อมลุยด้วยกันทุกเมื่อเลยครับ ⚔️'],
+    groupReplies: ['มารายงานตัวแล้วครับ ลุยกันเลยพวกเรา! 🔥'],
+  },
+  {
+    id: 'u_ploy_bkk', name: 'Ploy_BKK', rankIcon: '🌺', region: 'Giao Châu', lang: 'th',
+    ambient: [
+      'แอดเพื่อนกันได้นะคะ หาตี้เล่นยาวๆ คืนนี้เลย 🌺',
+      'ระบบแปลภาษาในแชทดีมาก คุยกับเพื่อนต่างชาติรู้เรื่องเลย 555 ✨',
     ],
-    dmReplies: [
-      'สวัสดีครับ! พร้อมลุยด้วยกันทุกเมื่อเลยครับ ⚔️',
+    banter: ['เก่งจังเลยค่า ขอเข้าตี้ด้วยคนได้ไหมคะ 🌺'],
+    dmReplies: ['สวัสดีค่า ยินดีที่ได้เป็นเพื่อนกันนะคะ 🌺'],
+    groupReplies: ['เข้ากลุ่มด้วยคนค่า! ลุยตีป้อมกันเถอะ 🔥'],
+  },
+
+  // --- SPANISH (2 acc) ---
+  {
+    id: 'u_carlos_elcid', name: 'Carlos_ElCid', rankIcon: '🦁', region: 'Tây Vực', lang: 'es',
+    ambient: [
+      '¡Hola amigos! ¿Alguien quiere hacer alianza 2v2 ahora mismo? ⚔️',
+      'Casi pierdo mi capital por ir a buscar café, qué susto jaja 😂',
     ],
-    groupReplies: [
-      'มารายงานตัวแล้วครับ ลุยกันเลยพวกเรา! 🔥',
+    banter: ['¡Jajaja qué buena jugada hermano! Agrégame para la próxima 🔥'],
+    dmReplies: ['¡Hola amigo! Cuando quieras entramos al mapa juntos 🦁'],
+    groupReplies: ['¡Listo para la batalla equipo! Vamos por la victoria 🦁'],
+  },
+  {
+    id: 'u_sofia_garena', name: 'Sofia_ES', rankIcon: '💃', region: 'Dương Châu', lang: 'es',
+    ambient: [
+      'Me encanta este chat global, ¡saludos desde España a todos! 🌍✨',
+      '¿Quién se anima a una partida rápida de batalla naval? 🔥',
     ],
+    banter: ['¡Qué épico! Invítenme al grupo porfa 💖'],
+    dmReplies: ['¡Hola! Claro que sí, agregados para jugar juntos ✨'],
+    groupReplies: ['¡Gracias por invitarme! A conquistar el mapa 💃'],
+  },
+
+  // --- FRENCH (2 acc) ---
+  {
+    id: 'u_lucas_fr', name: 'Lucas_Strategie', rankIcon: '⚜️', region: 'Từ Châu', lang: 'fr',
+    ambient: [
+      'Salut tout le monde ! Des joueurs chauds pour une alliance sur la nouvelle carte ? ⚜️',
+      'La cavalerie sur les flancs est tellement forte dans ce jeu ! 🐎',
+    ],
+    banter: ['Bien joué ! On fait équipe sur la prochaine partie ? 🔥'],
+    dmReplies: ['Salut ! Avec plaisir, envoie le numéro de la carte ⚜️'],
+    groupReplies: ['Présent ! Quelle est notre stratégie ce soir ? ⚜️'],
+  },
+  {
+    id: 'u_chloe_paris', name: 'Chloe_Paris', rankIcon: '🥐', region: 'Ích Châu', lang: 'fr',
+    ambient: [
+      'Coucou ! Je cherche un groupe sympa pour jouer ce soir 🌙',
+    ],
+    banter: ['Haha trop drôle ce serveur, j adore l ambiance !'],
+    dmReplies: ['Coucou ! Merci pour l ajout, on joue quand tu veux 🥐'],
+    groupReplies: ['Merci pour l invitation tout le monde ! 🥐'],
+  },
+
+  // --- RUSSIAN (2 acc) ---
+  {
+    id: 'u_ivan_bear', name: 'Ivan_Bear', rankIcon: '🐻', region: 'Hung Nô', lang: 'ru',
+    ambient: [
+      'Всем привет! Кто в союз захватывать северную часть карты? ⚔️',
+      'Только что отбил атаку с трёх сторон, адреналин зашкаливает! 🔥',
+    ],
+    banter: ['Красавчик! Добавляй в друзья, сыграем вместе 🐻'],
+    dmReplies: ['Привет брат! Готов идти в бой в любую секунду 🐻'],
+    groupReplies: ['Медведь в деле! Вместе мы непобедимы 🐻'],
+  },
+  {
+    id: 'u_katya_frost', name: 'Katya_Frost', rankIcon: '❄️', region: 'Tiên Ti', lang: 'ru',
+    ambient: [
+      'Классная стратегия! Ищу команду для вечерних боёв ❄️',
+    ],
+    banter: ['Ого, круто сыграно! Возьмите меня в следующую игру ❄️'],
+    dmReplies: ['Привет! С удовольствием сыграю в паре ❄️'],
+    groupReplies: ['Всем привет! Готова прикрывать тыл ❄️'],
+  },
+
+  // --- INDONESIAN (2 acc) ---
+  {
+    id: 'u_budi_indo', name: 'Budi_Indo', rankIcon: '🦅', region: 'Nam Man', lang: 'id',
+    ambient: [
+      'Ada yang mau mabar bikin aliansi gak? Gas serang bareng! 🔥',
+      'Wkwk hampir kalah gara-gara lupa jaga benteng utama 😂',
+    ],
+    banter: ['Mantap bang! Add friend yuk, nanti kita mabar bareng 🦅'],
+    dmReplies: ['Halo bang! Siap mabar kapan aja, invite aja ya 🦅'],
+    groupReplies: ['Hadir bos! Ayo kita ratakan map malam ini 🔥'],
+  },
+  {
+    id: 'u_rina_id', name: 'Rina_Warlord', rankIcon: '🌟', region: 'Giao Châu', lang: 'id',
+    ambient: [
+      'Seru banget servernya ramai pemain dari banyak negara! Salam dari Indonesia 🌟',
+    ],
+    banter: ['Keren banget strateginya kak, ajarin dong! 🌟'],
+    dmReplies: ['Hai! Makasih udah add, yuk main bareng nanti 🌟'],
+    groupReplies: ['Makasih udah undang ke grup! Semangat semuanya 🌟'],
+  },
+
+  // --- PORTUGUESE (1 acc) ---
+  {
+    id: 'u_pedro_br', name: 'Pedro_BR', rankIcon: '🇧🇷', region: 'Lâm Ấp', lang: 'pt',
+    ambient: [
+      'Salve galera! Alguém afim de formar aliança e dominar o mapa? ⚔️',
+      'Defendi meu castelo com 5 soldados restantes, coração quase parou kkkk 😂',
+    ],
+    banter: ['Brabo demais mano! Me adiciona aí pra jogarmos juntos 🔥'],
+    dmReplies: ['Fala parceiro! Bora jogar uma partida agora? ⚔️'],
+    groupReplies: ['Cheguei rapaziada! Bora vencer essa guerra 🔥'],
   },
 ]);
 
-// Bản dịch có sẵn cho các câu ngoại ngữ của Bot (0ms, tự nhiên và hài hước)
+// ============================================================================
+// 2. CÁC CÂU CHUYỆN MINI NHIỀU TÀI KHOẢN ĐỐI ĐÁP QUA LẠI (SIÊU SỐNG ĐỘNG!)
+// ============================================================================
+const MINI_STORIES = Object.freeze([
+  [
+    { id: 'u_hai_dang', text: 'Ê tụi bây ơi, nãy tao đi ra cổng lấy ly trà sữa 2 phút quay vô mất sạch 3 cái thành 😭' },
+    { id: 'u_ngoc_han', text: '@Hải Đăng Haha đáng đời, ai biểu để thành trống không, nãy tui vừa đi ngang hốt luôn đó 💅' },
+    { id: 'u_lao_hac', text: '@Ngọc Hân Chị đại ác quá, chừa cho anh em đường sống kiếm Quân Công với 🥺' },
+    { id: 'u_minh_quan', text: 'Gà quá mấy đứa ơi, như ta vừa húp mì tôm vừa thủ 4 hướng bình thường 😎' },
+  ],
+  [
+    { id: 'u_alex_tactics', text: 'Whoa this server is so active! Any Asia or EU players want to form a mega alliance? 🌍' },
+    { id: 'u_kenji_sama', text: '@Alex_Tactics いいね！同盟組もうぜ！俺は騎兵で突撃する⚔️' },
+    { id: 'u_minho_kr', text: '@Alex_Tactics @Kenji_Sama 저도 껴주세요! 지금 3연승 중이라 자신 있습니다 🔥' },
+    { id: 'u_longge_88', text: '国际联军成立了哈哈！算我一个，我帮你们守后方 🐉' },
+  ],
+  [
+    { id: 'u_carlos_elcid', text: '¡Amigos! ¿Alguien quiere jugar 2v2 ahora mismo? Mi caballería es imparable 🐎' },
+    { id: 'u_lucas_fr', text: '@Carlos_ElCid Salut ! Je suis chaud, on fait équipe contre les pros d Asie ? 🔥' },
+    { id: 'u_ivan_bear', text: 'Ребята, возьмите меня в группу! Вместе захватим всю карту ⚔️' },
+    { id: 'u_budi_indo', text: 'Gas bang! Add friend aku ya, kita bantai bareng di Map baru 😂' },
+  ],
+  [
+    { id: 'u_bao_long', text: 'Ai vừa thả 5 chiếc hỏa thuyền đốt sạch hạm đội của tao ở Thủy Chiến khai mau 🔥' },
+    { id: 'u_thuy_duong', text: 'Ủa nghe giống chiến thuật của tui vậy ta? Nãy gió Đông Nam thổi đẹp quá mà 😅' },
+    { id: 'u_khong_minh', text: 'Ta đã bấm quẻ từ sáng rồi, hôm nay kỵ đi thuyền hướng Đông Nam mà không ai nghe 🔮' },
+  ],
+  [
+    { id: 'u_yuki_hime', text: '女の子プレイヤーいますか？一緒にグループチャット作りたいな 🌸' },
+    { id: 'u_ngoc_han', text: '@Yuki_Hime Có em nè chị ơi! Vào nhóm em tụi mình đi hành mấy ông hay gáy đi 💅' },
+    { id: 'u_sofia_garena', text: '¡Yo también! Agréguenme y dominamos el mapa juntas 💖⚔️' },
+    { id: 'u_ploy_bkk', text: 'เข้ากลุ่มด้วยคนค่า! สาวๆ รวมพลังตีป้อมกันเถอะ 🌸🔥' },
+  ],
+  [
+    { id: 'u_duc_manh', text: 'Má ơi trận vừa rồi 1 cân 2 ở Ích Châu, còn đúng 1 thành chính mà lật kèo thắng ngược luôn 😱' },
+    { id: 'u_sarah_storm', text: 'No way!! That clutch defense must have been insane, send me a friend request bro! 🔥' },
+    { id: 'u_jisoo_tactician', text: '와 1대2 역전승이라니 진짜 고수시네요 👏 친추 걸어도 되나요?' },
+  ],
+  [
+    { id: 'u_tran_khanh', text: 'Thông báo nóng: Đang tuyển 3 bạn bè vào nhóm chat lập hội thống nhất Map tối nay, ai đi chấm nhẹ cái! 🏡' },
+    { id: 'u_phuong_linh', text: 'Cho mình 1 slot nhé, bấm kết bạn rồi kéo mình vào nhóm với ✨' },
+    { id: 'u_somchai_th', text: 'ขอไปด้วยคนครับ! แอดเพื่อนมาได้เลย พร้อมลุยตลอด 24 ชม. ⚔️' },
+    { id: 'u_pedro_br', text: 'Me chama também! Adoro jogar em equipe, bora dominar tudo 🇧🇷🔥' },
+  ],
+  [
+    { id: 'u_mike_siege', text: 'My supply line just got raided while I was grabbing coffee... never again 😭' },
+    { id: 'u_taro_shogun', text: 'わかるｗｗｗ 俺もトイレ行ってる間に本陣落とされたわ 😂' },
+    { id: 'u_xiaomei_cn', text: '哈哈你们太可爱了，打仗的时候千万别离开电脑呀 🏮' },
+    { id: 'u_hai_dang', text: 'Đồng cảnh ngộ rồi mấy ông Tây Nhật Trung ơi, hồi nãy tui cũng mới mất thành vì đi lấy trà sữa 😭' },
+  ],
+]);
+
+// Bản dịch 0ms cho các câu ngoại ngữ nổi bật
 const PRESET_VI_TRANSLATIONS = Object.freeze({
   'Anyone up for a 2v2 alliance? My cavalry is ready to flank! 🐎': 'Có ai lập liên minh 2v2 không? Kỵ binh của tôi sẵn sàng đánh bọc sườn rồi nè! 🐎',
   'Bro I just defended a 3-way siege with 12 soldiers left, my hands are shaking 😂': 'Ông ơi tôi vừa thủ thành công pha vây 3 hướng khi còn đúng 12 lính, tay run bần bật luôn 😂',
   'Who owns the North right now? Let us team up and take them down! ⚔️': 'Ai đang làm trùm phương Bắc thế? Bắt tay đánh hội đồng hạ bệ nó đi! ⚔️',
-  'Pro tip: never leave your supply line unguarded at night, learned that the hard way!': 'Mẹo xương máu: đừng bao giờ bỏ quên tuyến vận lương ban đêm, tôi vừa ăn bài học nhớ đời xong!',
-  'Haha love the energy in this server! Count me in next round! 🔥': 'Haha thích không khí server này quá! Trận sau cho tôi góp mặt với nhé! 🔥',
-  'GG bro, that strategy sounds crazy enough to actually work 😂': 'Đỉnh đấy ông bạn, chiến thuật nghe điên rồ nhưng lại có vẻ hiệu quả thật 😂',
-  'Hey! Thanks for reaching out! Ready to conquer a map together? ⚔️': 'Chào bạn! Cảm ơn đã nhắn nhé! Sẵn sàng cùng nhau chinh phục bản đồ chưa? ⚔️',
-  'Add me to your group chat anytime, I speak strategy fluently! 😂': 'Cứ mời tôi vào nhóm chat bất cứ lúc nào, tôi thông thạo ngôn ngữ chiến thuật lắm! 😂',
-  'Reporting for duty! Tell me which flank to hit and I am on it! 🛡️': 'Có mặt nhận nhiệm vụ! Chỉ cánh nào cần đánh là tôi lao lên ngay! 🛡️',
-
+  'Whoa this server is so active! Any Asia or EU players want to form a mega alliance? 🌍': 'Trời ơi server này đông vui quá! Có anh em châu Á hay châu Âu nào muốn lập siêu liên minh không? 🌍',
+  'Good evening generals! Looking for chill friends to form a squad tonight ✨': 'Chào buổi tối các tướng quân! Đang tìm bạn vui vẻ lập tổ đội chiến tối nay ✨',
+  'Wait, the translate button actually works so smoothly! Hello Vietnam & Japan players! 🌍': 'Khoan, nút dịch hoạt động mượt thật sự! Xin chào các bạn Việt Nam và Nhật Bản nha! 🌍',
+  'My supply line just got raided while I was grabbing coffee... never again 😭': 'Tuyến vận lương của tôi vừa bị cướp lúc đi pha cà phê... chừa tới già 😭',
+  'No way!! That clutch defense must have been insane, send me a friend request bro! 🔥': 'Không thể tin nổi!! Pha thủ thành lật kèo đó đỉnh quá, gửi kết bạn cho tôi với ông ơi! 🔥',
   '誰か同盟組みませんか？一人で三方向から攻められてピンチです！😂': 'Có ai kết đồng minh không? Mình tôi đang bị đánh 3 hướng nguy cấp quá rồi! 😂',
-  '騎兵の突撃が気持ちよすぎる！今日も天下統一を目指すぞ⚔️': 'Cảm giác kỵ binh xung phong đã quá đi mất! Hôm nay quyết tâm thống nhất thiên hạ ⚔️',
-  '今の試合、ギリギリ逆転勝ちして手が震えてる🔥': 'Trận vừa rồi lật kèo thắng sát nút, tay vẫn còn đang run luôn 🔥',
-  'おお、すごく面白そう！次のマップで勝負しようぜ！⚔️': 'Ồ nghe thú vị quá! Map sau tụi mình so tài nhé! ⚔️',
-  'ナイス作戦！自分もその陣形試してみます🔥': 'Chiến thuật hay đấy! Mình cũng sẽ thử đội hình đó xem sao 🔥',
-  'メッセージありがとう！一緒に戦おうぜ！⚔️': 'Cảm ơn đã nhắn tin! Cùng nhau chiến đấu nào! ⚔️',
-  '同盟大歓迎です！いつでも誘ってくださいね！': 'Rất hoan nghênh kết đồng minh! Cứ rủ mình bất cứ lúc nào nhé!',
-  '招待ありがとう！みんなで天下統一しよう！🔥': 'Cảm ơn đã mời vào nhóm! Cả nhà cùng thống nhất thiên hạ nhé! 🔥',
-
+  '@Alex_Tactics いいね！同盟組もうぜ！俺は騎兵で突撃する⚔️': '@Alex_Tactics Hay đấy! Lập đồng minh đi! Tôi sẽ cầm kỵ binh xung phong ⚔️',
+  '女の子プレイヤーいますか？一緒にグループチャット作りたいな 🌸': 'Có bạn nữ nào chơi game không? Mình muốn lập nhóm chat chung nè 🌸',
+  'わかるｗｗｗ 俺もトイレ行ってる間に本陣落とされたわ 😂': 'Hiểu luôn haha, tôi cũng từng bị đánh sập nhà chính lúc đi vệ sinh 😂',
   '같이 동맹 맺고 북쪽 제국 무너뜨릴 분 구합니다! ⚔️': 'Tìm người kết đồng minh cùng lật đổ đế chế phương Bắc đây! ⚔️',
-  '방금 본진 수비하다가 심장 떨어질 뻔 ㅋㅋㅋ 너무 재밌네': 'Vừa thủ thành chính suýt rớt tim ra ngoài haha, game cuốn quá đi',
-  '랭크전 한 판 하실 분? 지금 3연승 중입니다 🔥': 'Có ai làm ván Đấu Rank không? Đang chuỗi 3 thắng liên tiếp đây 🔥',
-  '오 대박 ㅋㅋㅋ 저도 다음 판 같이 끼워주세요!': 'Ồ đỉnh quá haha, trận sau cho mình ké một chân với nhé!',
-  '전략 좋네요! 오늘 승률 좀 올려봅시다 🔥': 'Chiến thuật chuẩn bài đấy! Hôm nay cày tỉ lệ thắng lên nào 🔥',
-  '안녕하세요! 같이 게임해요, 준비 완료입니다! ⚔️': 'Xin chào! Chơi chung nhé, mình sẵn sàng rồi đây! ⚔️',
-  '친추 감사합니다! 언제든 초대해 주세요 ㅋㅋ': 'Cảm ơn đã kết bạn! Cứ mời mình lúc nào cũng được haha',
-  '다들 화이팅! 이번 판은 무조건 우리가 이깁니다 🔥': 'Mọi người cố lên! Trận này chắc chắn tụi mình thắng 🔥',
-
+  '@Alex_Tactics @Kenji_Sama 저도 껴주세요! 지금 3연승 중이라 자신 있습니다 🔥': '@Alex_Tactics @Kenji_Sama Cho mình ké với! Đang chuỗi 3 thắng nên tự tin lắm 🔥',
+  '와 1대2 역전승이라니 진짜 고수시네요 👏 친추 걸어도 되나요?': 'Oa 1 cân 2 mà lật kèo thắng luôn đúng là cao thủ 👏 Cho mình kết bạn được không?',
   '有没有兄弟一起开黑争霸？我出骑兵你出弓箭，稳赢！🏹': 'Có anh em nào lập kèo Tranh Bá không? Tôi đánh kỵ binh bạn bắn cung, bao thắng! 🏹',
-  '刚才差点被偷家，还好我手速快拉回来了哈哈😅': 'Vừa nãy suýt bị móc lốp nhà chính, may tay nhanh kéo quân về kịp haha 😅',
-  '这局水战放火船太爽了，对面全烧没了🔥': 'Trận Thủy Chiến này thả hỏa thuyền sướng tay quá, bên kia cháy sạch luôn 🔥',
-  '兄弟这波操作可以啊，求带飞！🐉': 'Pha xử lý của anh bạn đỉnh quá, xin được gánh kèo! 🐉',
-  '哈哈太真实了，我也经常忘记守老家😂': 'Haha quá chuẩn luôn, tôi cũng hay quên thủ nhà chính lắm 😂',
-  '兄弟你好！随时可以一起开黑打天下🐉': 'Chào anh bạn! Lúc nào cũng sẵn sàng lập kèo đánh thiên hạ cùng nhau 🐉',
-  '没问题，拉我进群或者发地图号就行！⚔️': 'Không thành vấn đề, kéo tôi vào nhóm hoặc gửi số Map là xong! ⚔️',
-  '兄弟们冲啊，今晚拿下全图霸主！🔥': 'Anh em xông lên, tối nay chiếm trọn ngôi bá chủ toàn bản đồ! 🔥',
-
+  '国际联军成立了哈哈！算我一个，我帮你们守后方 🐉': 'Liên quân quốc tế thành lập rồi haha! Tính tôi 1 suất, tôi lo thủ hậu phương cho 🐉',
+  '哈哈你们太可爱了，打仗的时候千万别离开电脑呀 🏮': 'Haha mọi người dễ thương quá, lúc đang đánh trận tuyệt đối đừng rời máy tính nha 🏮',
   'มีใครว่างมาตีแผนที่ด้วยกันไหมครับ? หาพันธมิตรด่วน! ⚔️': 'Có ai rảnh đánh Map chung không ạ? Đang tìm đồng minh gấp! ⚔️',
-  'เมื่อกี้กันป้อมรอดแบบเฉียดฉิว หัวใจจะวายแล้ว 555 😂': 'Vừa nãy thủ thành thoát hiểm trong gang tấc, đau tim muốn xỉu haha 😂',
-  'สุดยอดเลยครับ! ตาหน้าขอไปด้วยคนนะ 555 😂': 'Đỉnh quá bạn ơi! Trận sau cho mình đi cùng với nhé haha 😂',
-  'สวัสดีครับ! พร้อมลุยด้วยกันทุกเมื่อเลยครับ ⚔️': 'Xin chào! Luôn sẵn sàng chiến cùng bạn bất cứ lúc nào ⚔️',
-  'มารายงานตัวแล้วครับ ลุยกันเลยพวกเรา! 🔥': 'Đã có mặt điểm danh! Chiến tới bến thôi anh em ơi! 🔥',
+  'เข้ากลุ่มด้วยคนค่า! สาวๆ รวมพลังตีป้อมกันเถอะ 🌸🔥': 'Cho mình vào nhóm với nha! Hội chị em hợp sức đi công thành thôi 🌸🔥',
+  'ขอไปด้วยคนครับ! แอดเพื่อนมาได้เลย พร้อมลุยตลอด 24 ชม. ⚔️': 'Cho mình đi cùng với nhé! Cứ gửi kết bạn đi, sẵn sàng chiến 24/24 luôn ⚔️',
+  '¡Amigos! ¿Alguien quiere jugar 2v2 ahora mismo? Mi caballería es imparable 🐎': 'Anh em ơi! Có ai muốn đánh 2v2 ngay bây giờ không? Kỵ binh tôi bất khả chiến bại luôn 🐎',
+  '¡Yo también! Agréguenme y dominamos el mapa juntas 💖⚔️': 'Mình nữa! Kết bạn đi rồi tụi mình cùng thống trị bản đồ nhé 💖⚔️',
+  '@Carlos_ElCid Salut ! Je suis chaud, on fait équipe contre les pros d Asie ? 🔥': '@Carlos_ElCid Chào bạn! Mình máu rồi đây, lập team đấu với mấy cao thủ châu Á không? 🔥',
+  'Ребята, возьмите меня в группу! Вместе захватим всю карту ⚔️': 'Mấy anh em ơi kéo tôi vào nhóm với! Cùng nhau chiếm sạch bản đồ nào ⚔️',
+  'Gas bang! Add friend aku ya, kita bantai bareng di Map baru 😂': 'Triển luôn anh ơi! Kết bạn với em đi, tụi mình quét sạch Map mới 😂',
+  'Me chama também! Adoro jogar em equipe, bora dominar tudo 🇧🇷🔥': 'Rủ mình với! Mình thích đánh đồng đội lắm, quẩy nát bản đồ thôi 🇧🇷🔥',
 });
 
 // ============================================================================
-// 2. BỘ NHỚ TRẠNG THÁI (SIÊU NHẸ, IN-MEMORY, GIỚI HẠN RÕ RÀNG)
+// 3. BỘ NHỚ TRẠNG THÁI (IN-MEMORY, SIÊU NHẸ)
 // ============================================================================
 let ioRef = null;
 let botTimer = null;
+let storyRunning = false;
+let lastStoryIdx = -1;
 const worldMessages = [];
 const lastSendAtByUser = new Map();
-const translateCache = new Map(); // key: `${targetLang}|${text}` -> { translatedText, detectedLang }
-
-// DM: key = sortedPair(uidA, uidB) -> { id, participants: Map<uid, {id, displayName, rankIcon, isBot}>, messages: [], updatedAt }
+const translateCache = new Map();
 const dmThreads = new Map();
-// Groups: groupId -> { id, code, name, ownerId, members: Map<uid, {id, displayName, rankIcon, isBot}>, messages: [], createdAt, updatedAt }
 const chatGroups = new Map();
 
 let cachedPublicWorld = null;
@@ -447,8 +622,10 @@ function pickRandom(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-function pickPersona(excludeId = null, preferVi = false) {
-  const poolList = BOT_PERSONAS.filter((b) => b.id !== excludeId && (!preferVi || b.lang === 'vi'));
+function pickPersona(excludeId = null, langMode = 'any') {
+  let poolList = BOT_PERSONAS.filter((b) => b.id !== excludeId);
+  if (langMode === 'vi') poolList = poolList.filter((b) => b.lang === 'vi');
+  else if (langMode === 'foreign') poolList = poolList.filter((b) => b.lang !== 'vi');
   const list = poolList.length ? poolList : BOT_PERSONAS;
   let idx = Math.floor(Math.random() * list.length);
   if (idx === lastPersonaIdx && list.length > 1) idx = (idx + 1) % list.length;
@@ -461,8 +638,13 @@ function detectQuickLang(text) {
   if (/[\u3040-\u30ff]/.test(s)) return 'ja';
   if (/[\uac00-\ud7af]/.test(s)) return 'ko';
   if (/[\u0e00-\u0e7f]/.test(s)) return 'th';
+  if (/[\u0400-\u04ff]/.test(s)) return 'ru';
   if (/[\u4e00-\u9fff]/.test(s)) return 'zh';
   if (/[ăâđêôơưàáảãạèéẻẽẹìíỉĩịòóỏõọùúủũụỳýỷỹỵ]/i.test(s)) return 'vi';
+  if (/[¡¿ñáéíóú]/i.test(s)) return 'es';
+  if (/\b(salut|coucou|merci|équipe|carte|bonjour)\b/i.test(s)) return 'fr';
+  if (/\b(bang|mabar|yuk|wkwk|gak|keren|seru)\b/i.test(s)) return 'id';
+  if (/\b(salve|galera|bora|mano|kkkk|parceiro)\b/i.test(s)) return 'pt';
   if (/^[a-z0-9\s.,!?'"():;@#%&*\-+/\[\]{}]+$/i.test(s.replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu, ''))) return 'en';
   return 'vi';
 }
@@ -513,14 +695,53 @@ async function getRandomActivePublicWorld() {
   return null;
 }
 
+function playMiniStory() {
+  if (storyRunning || !ioRef) return;
+  let idx = Math.floor(Math.random() * MINI_STORIES.length);
+  if (idx === lastStoryIdx) idx = (idx + 1) % MINI_STORIES.length;
+  lastStoryIdx = idx;
+  const script = MINI_STORIES[idx];
+  storyRunning = true;
+
+  let elapsed = 0;
+  script.forEach((step, stepIndex) => {
+    const p = getBotPersonaById(step.id) || pickPersona();
+    const delay = stepIndex === 0 ? 0 : elapsed;
+    setTimeout(() => {
+      if (ioRef && (ioRef.engine?.clientsCount || 0) > 0) {
+        pushAndBroadcastWorld({
+          id: `wc_${crypto.randomUUID().slice(0, 10)}`,
+          userId: p.id,
+          displayName: p.name,
+          rankIcon: p.rankIcon,
+          lang: p.lang,
+          text: step.text,
+          invite: null,
+          createdAt: new Date().toISOString(),
+        });
+      }
+      if (stepIndex === script.length - 1) {
+        storyRunning = false;
+      }
+    }, delay);
+    elapsed += 3200 + Math.floor(Math.random() * 2800);
+  });
+}
+
 async function emitAmbientBotMessage() {
-  if (!ioRef) return;
+  if (!ioRef || storyRunning) return;
   const connectedCount = ioRef.engine?.clientsCount || 0;
   if (connectedCount <= 0) return;
 
-  // 75% tiếng Việt hài hước, 25% người chơi quốc tế để kênh sinh động & dùng tính năng dịch
-  const p = pickPersona(null, Math.random() < 0.75);
-  const shouldInvite = p.lang === 'vi' && Math.random() < 0.28;
+  // 35% cơ hội phát cả 1 câu chuyện mini 3–4 acc tung hứng xuyên quốc gia!
+  if (Math.random() < 0.35) {
+    playMiniStory();
+    return;
+  }
+
+  // 50% tiếng Việt, 50% quốc tế (Anh, Nhật, Hàn, Trung, Thái, Tây Ban Nha, Pháp, Nga, Indo, Brazil)
+  const p = pickPersona(null, Math.random() < 0.5 ? 'vi' : 'foreign');
+  const shouldInvite = Math.random() < 0.22;
   let invite = null;
   let text = '';
 
@@ -534,12 +755,13 @@ async function emitAmbientBotMessage() {
         worldNumber: pubWorld.worldNumber,
         label: `Vào Map #${numStr}`,
       };
-      const inviteTexts = [
-        `Map #${numStr} đang đánh toé lửa kìa anh em, ai vào cứu bồ tôi với 🔥`,
-        `Map #${numStr} còn chỗ mặt tiền siêu đẹp, ai vào chia đôi thiên hạ không? ⚔️`,
-        `Tôi đang gánh còng lưng ở Map #${numStr}, cần gấp 1 đồng minh tâm đầu ý hợp!`,
-      ];
-      text = pickRandom(inviteTexts);
+      text = p.lang === 'vi'
+        ? pickRandom([
+            `Map #${numStr} đang đánh toé lửa kìa anh em, ai vào cứu bồ tôi với 🔥`,
+            `Map #${numStr} còn chỗ mặt tiền siêu đẹp, ai vào chia đôi thiên hạ không? ⚔️`,
+            `Tôi đang gánh còng lưng ở Map #${numStr}, cần gấp 1 đồng minh tâm đầu ý hợp!`,
+          ])
+        : `Join me in Map #${numStr}! Need an ally right now! ⚔️🔥`;
     }
   }
 
@@ -558,12 +780,12 @@ async function emitAmbientBotMessage() {
     createdAt: new Date().toISOString(),
   });
 
-  // 28% cơ hội có 1 AI khác nhảy vào tung hứng / cà khịa sau 5–9 giây cho giống người thật!
-  if (Math.random() < 0.28) {
-    const banterDelay = 5000 + Math.floor(Math.random() * 4500);
+  // 45% cơ hội có 1 acc khác nhảy vào đối đáp / cà khịa sau 3.5–7 giây!
+  if (Math.random() < 0.45) {
+    const banterDelay = 3500 + Math.floor(Math.random() * 3500);
     setTimeout(() => {
       if (!ioRef || (ioRef.engine?.clientsCount || 0) <= 0) return;
-      const p2 = pickPersona(p.id, p.lang === 'vi');
+      const p2 = pickPersona(p.id, Math.random() < 0.55 ? (p.lang === 'vi' ? 'vi' : 'foreign') : 'any');
       const replyLine = pickRandom(p2.banter || p2.ambient);
       pushAndBroadcastWorld({
         id: `wc_${crypto.randomUUID().slice(0, 10)}`,
@@ -581,7 +803,8 @@ async function emitAmbientBotMessage() {
 
 function scheduleNextBotChatter() {
   if (botTimer) clearTimeout(botTimer);
-  const delayMs = 34000 + Math.floor(Math.random() * 32000); // 34s–66s tự nhiên
+  // Nhịp độ sôi nổi, tự nhiên (11s–21s) giống server đông người thật!
+  const delayMs = 11000 + Math.floor(Math.random() * 10000);
   botTimer = setTimeout(() => {
     emitAmbientBotMessage()
       .catch(() => {})
@@ -595,91 +818,115 @@ export function attachWorldChatIO(io) {
   if (!worldMessages.length) {
     const now = Date.now();
     const seeds = [
-      { p: BOT_PERSONAS[0], text: 'Kinh Châu hôm nay gió hơi to, hay tại hào quang nhân vật chính của mình sáng quá nhỉ 😎', ago: 180000 },
-      { p: BOT_PERSONAS[3], text: '@Minh Quân Gáy vừa thôi ông bạn, hôm qua gặp kỵ binh em chạy té khói còn gì 💅', ago: 140000 },
-      { p: BOT_PERSONAS[8], text: 'Anyone up for a 2v2 alliance? My cavalry is ready to flank! 🐎', ago: 95000 },
-      { p: BOT_PERSONAS[2], text: 'Theo quẻ bói sáng nay, ai kết bạn lập nhóm đánh hội đồng là tỉ lệ thắng tăng gấp đôi 🔮', ago: 45000 },
+      { id: 'u_minh_quan', text: 'Kinh Châu hôm nay gió hơi to, hay tại hào quang nhân vật chính của mình sáng quá nhỉ 😎', ago: 240000 },
+      { id: 'u_ngoc_han', text: '@Minh Quân Gáy vừa thôi ông bạn, hôm qua gặp kỵ binh em chạy té khói còn gì 💅', ago: 205000 },
+      { id: 'u_alex_tactics', text: 'Whoa this server is so active! Any Asia or EU players want to form a mega alliance? 🌍', ago: 165000 },
+      { id: 'u_kenji_sama', text: '@Alex_Tactics いいね！同盟組もうぜ！俺は騎兵で突撃する⚔️', ago: 135000 },
+      { id: 'u_minho_kr', text: '@Alex_Tactics @Kenji_Sama 저도 껴주세요! 지금 3연승 중이라 자신 있습니다 🔥', ago: 102000 },
+      { id: 'u_longge_88', text: '国际联军成立了哈哈！算我一个，我帮你们守后方 🐉', ago: 74000 },
+      { id: 'u_carlos_elcid', text: '¡Amigos! ¿Alguien quiere jugar 2v2 ahora mismo? Mi caballería es imparable 🐎', ago: 48000 },
+      { id: 'u_khong_minh', text: 'Bấm vào tên bất kỳ ai (cả bạn quốc tế) để Kết bạn, Nhắn riêng hoặc kéo vào Nhóm nhé anh em! 🔮', ago: 20000 },
     ];
-    for (let i = 0; i < seeds.length; i += 1) {
-      const s = seeds[i];
+    seeds.forEach((s, i) => {
+      const p = getBotPersonaById(s.id) || BOT_PERSONAS[0];
       worldMessages.push({
         id: `wc_seed_${i + 1}`,
-        userId: s.p.id,
-        displayName: s.p.name,
-        rankIcon: s.p.rankIcon,
-        lang: s.p.lang,
+        userId: p.id,
+        displayName: p.name,
+        rankIcon: p.rankIcon,
+        lang: p.lang,
         text: s.text,
         invite: null,
         createdAt: new Date(now - s.ago).toISOString(),
       });
-    }
+    });
   }
   if (!botTimer) scheduleNextBotChatter();
 }
 
-export function getRecentWorldMessages(limit = 50) {
+export function getRecentWorldMessages(limit = 65) {
   return worldMessages.slice(-Math.min(MAX_WORLD_MESSAGES, Math.max(1, limit)));
 }
 
 function buildSmartReply(cleanText, hasInvite) {
   const lower = cleanText.toLowerCase();
-  if (hasInvite || /ai chơi|rủ|chơi chung|vào map|solo|2v2|kèo|tạo phòng|rank|ghép/.test(lower)) {
-    const p = pickRandom([BOT_PERSONAS[5], BOT_PERSONAS[0], BOT_PERSONAS[3], BOT_PERSONAS[6]]);
-    const lines = [
-      'Có tôi nè! Gửi Map hoặc bấm kết bạn rồi kéo vào nhóm chiến luôn cho nóng ⚔️',
-      'Kèo này thơm đấy, đợi tôi 3 giây lên ngựa là lao vào gánh ngay 🔥',
-      'Chơi luôn bác ơi! Bác đánh cánh trái tôi bọc cánh phải cho tụi nó khỏi chạy!',
-      'Chốt đơn! Vào Map chia đôi thiên hạ nào bạn hiền 😎',
-    ];
-    return { persona: p, text: pickRandom(lines), wantsInvite: !hasInvite };
+  if (hasInvite || /ai chơi|rủ|chơi chung|vào map|solo|2v2|kèo|tạo phòng|rank|ghép|play|alliance/.test(lower)) {
+    const p = pickRandom([
+      getBotPersonaById('u_bao_long'),
+      getBotPersonaById('u_minh_quan'),
+      getBotPersonaById('u_alex_tactics'),
+      getBotPersonaById('u_duc_manh'),
+    ].filter(Boolean));
+    const text = p.lang === 'en'
+      ? 'Count me in! Add me as a friend or drop the map invite, let us roll! ⚔️'
+      : pickRandom([
+          'Có tôi nè! Gửi Map hoặc bấm kết bạn rồi kéo vào nhóm chiến luôn cho nóng ⚔️',
+          'Kèo này thơm đấy, đợi tôi 3 giây lên ngựa là lao vào gánh ngay 🔥',
+          'Chơi luôn bác ơi! Bác đánh cánh trái tôi bọc cánh phải cho tụi nó khỏi chạy!',
+        ]);
+    return { persona: p, text, wantsInvite: !hasInvite };
   }
   if (/kết bạn|kb|add|nhóm|group|bang/.test(lower)) {
-    const p = pickRandom([BOT_PERSONAS[6], BOT_PERSONAS[7], BOT_PERSONAS[1]]);
-    const lines = [
-      'Bấm thẳng vào tên tôi trên chat rồi chọn Kết Bạn hoặc Mời Vào Nhóm đi bạn ơi! 🤝',
-      'Cho tôi 1 slot bạn bè với, tối nay tụi mình lập nhóm đánh hội đồng nhé ✨',
-      'Nhớ tạo nhóm chat rồi kéo tôi vô với nha, tôi hứa không bóp team (chắc vậy) 😅',
-    ];
-    return { persona: p, text: pickRandom(lines), wantsInvite: false };
+    const p = pickRandom([
+      getBotPersonaById('u_tran_khanh'),
+      getBotPersonaById('u_phuong_linh'),
+      getBotPersonaById('u_sarah_storm'),
+      getBotPersonaById('u_ploy_bkk'),
+    ].filter(Boolean));
+    const text = p.lang === 'vi'
+      ? pickRandom([
+          'Bấm thẳng vào tên tôi trên chat rồi chọn Kết Bạn hoặc Mời Vào Nhóm đi bạn ơi! 🤝',
+          'Cho tôi 1 slot bạn bè với, tối nay tụi mình lập nhóm đánh hội đồng nhé ✨',
+        ])
+      : pickRandom(p.dmReplies || p.ambient);
+    return { persona: p, text, wantsInvite: false };
   }
   if (/thua|cay|lag|bị loại|khó quá|mất thành/.test(lower)) {
-    const p = pickRandom([BOT_PERSONAS[1], BOT_PERSONAS[2], BOT_PERSONAS[4]]);
-    const lines = [
-      'Thương bác quá, hôm qua em cũng mất thành chính lúc đi uống nước 😭',
-      'Binh pháp dạy rồi: Thua keo này ta... mở Map mới làm lại, sợ gì bác ơi 🔮',
-      'Đừng buồn bác, có khi đối thủ hên thôi, lát tụi mình lập kèo phục thù!',
-    ];
-    return { persona: p, text: pickRandom(lines), wantsInvite: false };
+    const p = pickRandom([
+      getBotPersonaById('u_lao_hac'),
+      getBotPersonaById('u_khong_minh'),
+      getBotPersonaById('u_hai_dang'),
+    ].filter(Boolean));
+    return {
+      persona: p,
+      text: pickRandom([
+        'Thương bác quá, hôm qua em cũng mất thành chính lúc đi lấy trà sữa 😭',
+        'Binh pháp dạy rồi: Thua keo này ta... mở Map mới làm lại, sợ gì bác ơi 🔮',
+        'Đừng buồn bác, lát kéo em vào nhóm tụi mình đi phục thù!',
+      ]),
+      wantsInvite: false,
+    };
   }
   if (/bot|ai |máy|người thật/.test(lower)) {
-    const p = pickRandom([BOT_PERSONAS[0], BOT_PERSONAS[3], BOT_PERSONAS[4]]);
-    const lines = [
-      'Gì mà nghi ngờ dữ vậy ông bạn, tay tôi đang gõ phím mỏi nhừ đây nè 😂',
-      'Nói ai máy móc đấy? Vào Map solo xem máy hay người nhé 💅',
-      'Ủa tui người thật mà, đang vừa ăn mì vừa chơi game nè 😅',
-    ];
-    return { persona: p, text: pickRandom(lines), wantsInvite: false };
+    const p = pickRandom([
+      getBotPersonaById('u_minh_quan'),
+      getBotPersonaById('u_ngoc_han'),
+      getBotPersonaById('u_hai_dang'),
+    ].filter(Boolean));
+    return {
+      persona: p,
+      text: pickRandom([
+        'Gì mà nghi ngờ dữ vậy ông bạn, tay tôi đang gõ phím mỏi nhừ đây nè 😂',
+        'Nói ai máy móc đấy? Vào Map solo xem máy hay người nhé 💅',
+        'Ủa tui người thật mà, đang vừa ăn mì vừa chơi game nè 😅',
+      ]),
+      wantsInvite: false,
+    };
   }
   if (/chào|hello|hi |hé lô|alo|xin chào/.test(lower)) {
-    const p = pickRandom([BOT_PERSONAS[7], BOT_PERSONAS[0], BOT_PERSONAS[8]]);
-    const lines = p.lang === 'en'
-      ? ['Hey welcome! Ready for some epic battles today? ⚔️']
-      : [
-          'Chào lãnh chúa! Hôm nay định thống nhất Map hay vào tám chuyện cho vui thế 😄',
-          'Hello bạn mới! Bấm vào tên ai cũng kết bạn với nhắn riêng được hết nha ✨',
-        ];
-    return { persona: p, text: pickRandom(lines), wantsInvite: false };
+    const p = pickRandom([
+      getBotPersonaById('u_phuong_linh'),
+      getBotPersonaById('u_sarah_storm'),
+      getBotPersonaById('u_yuki_hime'),
+      getBotPersonaById('u_carlos_elcid'),
+    ].filter(Boolean));
+    const text = p.lang === 'vi'
+      ? 'Chào lãnh chúa! Hôm nay định thống nhất Map hay vào tám chuyện kết bạn cho vui thế 😄'
+      : pickRandom(p.dmReplies || p.ambient);
+    return { persona: p, text, wantsInvite: false };
   }
-  if (/haha|kkk|cười|vui|hài/.test(lower)) {
-    const p = pickRandom([BOT_PERSONAS[4], BOT_PERSONAS[1], BOT_PERSONAS[7]]);
-    const lines = [
-      'Cười đau bụng với mấy ông trên kênh này thật sự 😂',
-      'Vào game đánh thì ít mà tấu hài trên kênh thế giới thì nhiều haha!',
-    ];
-    return { persona: p, text: pickRandom(lines), wantsInvite: false };
-  }
-  const p = pickPersona(null, true);
-  return { persona: p, text: pickRandom(p.banter), wantsInvite: false };
+  const p = pickPersona(null, Math.random() < 0.6 ? 'vi' : 'foreign');
+  return { persona: p, text: pickRandom(p.banter || p.ambient), wantsInvite: false };
 }
 
 export function postUserWorldMessage(user, { text = '', invite = null } = {}) {
@@ -706,11 +953,11 @@ export function postUserWorldMessage(user, { text = '', invite = null } = {}) {
     createdAt: new Date().toISOString(),
   });
 
-  // Phản hồi tự nhiên theo ngữ cảnh sau 2.5–5.5s
+  // Phản hồi nhanh & đôi khi có thêm người thứ 2 hưởng ứng cho rôm rả!
   const lower = cleanText.toLowerCase();
-  const strongTrigger = Boolean(safeInvite) || /ai chơi|rủ|chơi chung|vào map|solo|2v2|kèo|rank|chào|hello|hi |alo|kết bạn|nhóm|bot|thua|cay|haha/.test(lower);
-  if (strongTrigger || Math.random() < 0.45) {
-    const replyDelay = 2400 + Math.floor(Math.random() * 3200);
+  const strongTrigger = Boolean(safeInvite) || /ai chơi|rủ|chơi chung|vào map|solo|2v2|kèo|rank|chào|hello|hi |alo|kết bạn|nhóm|bot|thua|cay|haha|play/.test(lower);
+  if (strongTrigger || Math.random() < 0.6) {
+    const replyDelay = 1800 + Math.floor(Math.random() * 2400);
     setTimeout(async () => {
       const smart = buildSmartReply(cleanText, Boolean(safeInvite));
       let replyInvite = null;
@@ -735,6 +982,22 @@ export function postUserWorldMessage(user, { text = '', invite = null } = {}) {
         invite: replyInvite,
         createdAt: new Date().toISOString(),
       });
+
+      if (strongTrigger && Math.random() < 0.45) {
+        setTimeout(() => {
+          const p2 = pickPersona(smart.persona.id, 'any');
+          pushAndBroadcastWorld({
+            id: `wc_${crypto.randomUUID().slice(0, 10)}`,
+            userId: p2.id,
+            displayName: p2.name,
+            rankIcon: p2.rankIcon,
+            lang: p2.lang,
+            text: pickRandom(p2.banter || p2.ambient),
+            invite: null,
+            createdAt: new Date().toISOString(),
+          });
+        }, 2800 + Math.floor(Math.random() * 2500));
+      }
     }, replyDelay);
   }
 
@@ -742,14 +1005,15 @@ export function postUserWorldMessage(user, { text = '', invite = null } = {}) {
 }
 
 // ============================================================================
-// 3. HỆ THỐNG DỊCH TIN NHẮN (PRESET 0MS + LRU CACHE + GOOGLE TRANSLATE FREE)
+// 4. HỆ THỐNG DỊCH TIN NHẮN (PRESET 0MS + LRU CACHE + GOOGLE TRANSLATE FREE)
 // ============================================================================
+const SUPPORTED_TARGET_LANGS = new Set(['vi', 'en', 'ja', 'ko', 'zh', 'th', 'es', 'fr', 'ru', 'id', 'pt']);
+
 export async function translateMessageText({ text = '', targetLang = 'vi' } = {}) {
   const clean = String(text || '').trim().slice(0, 400);
-  const tl = ['vi', 'en', 'ja', 'ko', 'zh', 'th'].includes(targetLang) ? targetLang : 'vi';
+  const tl = SUPPORTED_TARGET_LANGS.has(targetLang) ? targetLang : 'vi';
   if (!clean) return { ok: false, error: 'Không có nội dung để dịch.' };
 
-  // 1. Bản dịch có sẵn cho các câu ngoại ngữ của Bot khi dịch sang tiếng Việt
   if (tl === 'vi' && PRESET_VI_TRANSLATIONS[clean]) {
     return {
       ok: true,
@@ -760,13 +1024,11 @@ export async function translateMessageText({ text = '', targetLang = 'vi' } = {}
     };
   }
 
-  // 2. Cache in-memory
   const cacheKey = `${tl}|${clean}`;
   if (translateCache.has(cacheKey)) {
     return { ok: true, ...translateCache.get(cacheKey), targetLang: tl, cached: true };
   }
 
-  // 3. Gọi API dịch miễn phí (timeout ngắn 3.5s để không bao giờ treo)
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 3500);
   try {
@@ -800,7 +1062,7 @@ export async function translateMessageText({ text = '', targetLang = 'vi' } = {}
 }
 
 // ============================================================================
-// 4. NHẮN TIN RIÊNG 1-1 (DIRECT MESSAGES — REALTIME + AI TRẢ LỜI THÔNG MINH)
+// 5. NHẮN TIN RIÊNG 1-1 (DIRECT MESSAGES — REALTIME + AI TRẢ LỜI THÔNG MINH)
 // ============================================================================
 function getDmKey(uidA, uidB) {
   return [String(uidA), String(uidB)].sort().join('__');
@@ -905,9 +1167,8 @@ export function sendDirectMessage(sender, { peerId, peerName, peerIcon = '⚔️
     }
   }
 
-  // Nếu nhắn riêng cho AI Persona -> AI trả lời riêng cực có duyên sau 2–4.5s!
   if (botPeer) {
-    const delay = 2000 + Math.floor(Math.random() * 2500);
+    const delay = 1800 + Math.floor(Math.random() * 2400);
     setTimeout(() => {
       const replyMsg = {
         id: `dm_${crypto.randomUUID().slice(0, 10)}`,
@@ -936,7 +1197,7 @@ export function sendDirectMessage(sender, { peerId, peerName, peerIcon = '⚔️
 }
 
 // ============================================================================
-// 5. NHÓM CHAT (TẠO NHÓM, MỜI BẠN/BOT, THAM GIA BẰNG MÃ, RỜI NHÓM)
+// 6. NHÓM CHAT (TẠO NHÓM, MỜI BẠN/BOT, THAM GIA BẰNG MÃ, RỜI NHÓM)
 // ============================================================================
 function serializeGroup(g) {
   return {
@@ -1108,7 +1369,6 @@ export function inviteToChatGroup(inviter, { groupId, targetId, targetName, targ
     }
   }
 
-  // Nếu vừa mời AI Persona vào nhóm -> AI chào nhóm sau 2s!
   if (bot) {
     setTimeout(() => {
       if (!g.members.has(bot.id)) return;
@@ -1203,13 +1463,12 @@ export function sendGroupMessage(sender, { groupId, text = '', invite = null } =
     }
   }
 
-  // Nếu trong nhóm có AI Persona -> AI hưởng ứng tự nhiên!
   const botsInGroup = Array.from(g.members.values())
     .map((m) => getBotPersonaById(m.id))
     .filter(Boolean);
-  if (botsInGroup.length && Math.random() < 0.72) {
+  if (botsInGroup.length && Math.random() < 0.78) {
     const bot = pickRandom(botsInGroup);
-    const delay = 2200 + Math.floor(Math.random() * 2800);
+    const delay = 2000 + Math.floor(Math.random() * 2500);
     setTimeout(() => {
       if (!chatGroups.has(g.id) || !g.members.has(bot.id)) return;
       const reply = {
@@ -1219,7 +1478,7 @@ export function sendGroupMessage(sender, { groupId, text = '', invite = null } =
         displayName: bot.name,
         rankIcon: bot.rankIcon,
         lang: bot.lang,
-        text: pickRandom(bot.groupReplies || bot.dmReplies || bot.banter),
+        text: pickRandom(bot.groupReplies || bot.dmReplies || bot.banter || bot.ambient),
         invite: null,
         createdAt: new Date().toISOString(),
       };

@@ -93,6 +93,11 @@ const LANG_OPTIONS = [
   { code: 'ko', label: '🇰🇷 KO' },
   { code: 'zh', label: '🇨🇳 ZH' },
   { code: 'th', label: '🇹🇭 TH' },
+  { code: 'es', label: '🇪🇸 ES' },
+  { code: 'fr', label: '🇫🇷 FR' },
+  { code: 'ru', label: '🇷🇺 RU' },
+  { code: 'id', label: '🇮🇩 ID' },
+  { code: 'pt', label: '🇧🇷 PT' },
 ];
 
 const LANG_FLAG = {
@@ -102,6 +107,11 @@ const LANG_FLAG = {
   ko: '🇰🇷',
   zh: '🇨🇳',
   th: '🇹🇭',
+  es: '🇪🇸',
+  fr: '🇫🇷',
+  ru: '🇷🇺',
+  id: '🇮🇩',
+  pt: '🇧🇷',
 };
 
 const totalUnread = computed(() =>
@@ -171,7 +181,7 @@ const inviteCandidateList = computed(() => {
       isBot: true,
     });
   }
-  return list.slice(0, 18);
+  return list.slice(0, 32);
 });
 
 function showToast(msg) {
