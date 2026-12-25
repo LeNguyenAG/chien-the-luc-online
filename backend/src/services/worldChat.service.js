@@ -7,6 +7,11 @@ const RECALL_WINDOW_MS = 120000; // Thu hồi tin nhắn trong vòng 2 phút (12
 const ALLOWED_REACTIONS = new Set(['👍', '😂', '🔥', '❤️', '😮']);
 const MAX_TRANSLATE_CACHE = 600;
 const USER_RATE_LIMIT_MS = 1000;
+const DM_IDLE_TTL_MS = 48 * 3600 * 1000; // Giữ hội thoại DM 48h không hoạt động trước khi dọn nhẹ
+const GROUP_IDLE_TTL_MS = 72 * 3600 * 1000; // Giữ Nhóm Chat 72h không hoạt động
+const MAX_DM_THREADS = 600;
+const MAX_CHAT_GROUPS = 300;
+const CLEANUP_INTERVAL_MS = 30 * 60 * 1000; // Quét dọn nhẹ mỗi 30 phút (<1ms CPU)
 
 // ============================================================================
 // 1. DÀN NHÂN VẬT AI ĐA QUỐC GIA & HÀI HƯỚC (34 TÀI KHOẢN · 11 NGÔN NGỮ)
@@ -593,6 +598,7 @@ const PRESET_VI_TRANSLATIONS = Object.freeze({
 // ============================================================================
 let ioRef = null;
 let botTimer = null;
+let cleanupTimer = null;
 let storyRunning = false;
 let lastStoryIdx = -1;
 const worldMessages = [];
@@ -1433,8 +1439,70 @@ function scheduleNextBotChatter() {
   if (botTimer.unref) botTimer.unref();
 }
 
+function sweepIdleChatMemory() {
+  const now = Date.now();
+  // 1. Dọn rate-limit cũ hơn 5 phút
+  for (const [uid, ts] of lastSendAtByUser.entries()) {
+    if (now - ts > 300000) lastSendAtByUser.delete(uid);
+  }
+  // 2. Dọn hội thoại DM im ắng quá 48h (không bao giờ đụng tới cuộc trò chuyện đang hoạt động!)
+  for (const [key, thread] of dmThreads.entries()) {
+    const lastTs = new Date(thread.updatedAt || 0).getTime();
+    if (now - lastTs > DM_IDLE_TTL_MS) {
+      dmThreads.delete(key);
+      recentRepliesByThread.delete(`dm:${key}`);
+    }
+  }
+  if (dmThreads.size > MAX_DM_THREADS) {
+    const sorted = Array.from(dmThreads.entries())
+      .sort((a, b) => new Date(a[1].updatedAt || 0).getTime() - new Date(b[1].updatedAt || 0).getTime());
+    const removeCount = dmThreads.size - Math.floor(MAX_DM_THREADS * 0.85);
+    for (let i = 0; i < removeCount; i += 1) {
+      dmThreads.delete(sorted[i][0]);
+      recentRepliesByThread.delete(`dm:${sorted[i][0]}`);
+    }
+  }
+  // 3. Dọn Nhóm Chat im ắng quá 72h và không có thành viên nào đang online
+  for (const [gid, g] of chatGroups.entries()) {
+    const lastTs = new Date(g.updatedAt || 0).getTime();
+    if (now - lastTs > GROUP_IDLE_TTL_MS) {
+      let anyOnline = false;
+      if (ioRef) {
+        for (const m of g.members.values()) {
+          if (!m.isBot && (ioRef.sockets?.adapter?.rooms?.get(`user:${m.id}`)?.size || 0) > 0) {
+            anyOnline = true;
+            break;
+          }
+        }
+      }
+      if (!anyOnline) chatGroups.delete(gid);
+    }
+  }
+  if (chatGroups.size > MAX_CHAT_GROUPS) {
+    const sorted = Array.from(chatGroups.entries())
+      .sort((a, b) => new Date(a[1].updatedAt || 0).getTime() - new Date(b[1].updatedAt || 0).getTime());
+    const removeCount = chatGroups.size - Math.floor(MAX_CHAT_GROUPS * 0.85);
+    for (let i = 0; i < removeCount; i += 1) {
+      chatGroups.delete(sorted[i][0]);
+    }
+  }
+  // 4. Giữ recentRepliesByThread gọn gàng
+  if (recentRepliesByThread.size > 600) {
+    let toDrop = recentRepliesByThread.size - 500;
+    for (const k of recentRepliesByThread.keys()) {
+      recentRepliesByThread.delete(k);
+      toDrop -= 1;
+      if (toDrop <= 0) break;
+    }
+  }
+}
+
 export function attachWorldChatIO(io) {
   ioRef = io;
+  if (!cleanupTimer) {
+    cleanupTimer = setInterval(sweepIdleChatMemory, CLEANUP_INTERVAL_MS);
+    if (cleanupTimer.unref) cleanupTimer.unref();
+  }
   if (!worldMessages.length) {
     const now = Date.now();
     const seeds = [
