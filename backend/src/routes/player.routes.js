@@ -232,18 +232,26 @@ async function syncHeroWalletAndUnlocks(userId, clearedStages = []) {
   let changed = false;
 
   for (const stId of stageList) {
-    if (!stId || claimedSet.has(stId)) continue;
-    claimedSet.add(stId);
-    bonusChests += 1;
-    changed = true;
-    // Nếu ải này là mốc mở khóa võ tướng cốt truyện -> tự cấp võ tướng đó ngay!
+    if (!stId) continue;
     const stageHero = GENERAL_HERO_ROSTER.find((h) => h.unlockStageId === stId);
-    if (stageHero) {
+    if (!claimedSet.has(stId)) {
+      claimedSet.add(stId);
+      bonusChests += 1;
+      changed = true;
+      if (stageHero) {
+        await pool.query(
+          `INSERT INTO player_heroes (user_id, hero_id, stars, shards, weapon_lv, armor_lv, relic_lv)
+           VALUES (?, ?, 1, 0, 1, 1, 1)
+           ON DUPLICATE KEY UPDATE shards = shards + ?`,
+          [userId, stageHero.id, HERO_RARITY_META[stageHero.rarity]?.dupShards || 18],
+        );
+      }
+    } else if (stageHero) {
+      // Cấp bù an toàn cho người chơi đã vượt ải trước khi bổ sung tướng mốc ải (không cộng trùng mảnh)
       await pool.query(
-        `INSERT INTO player_heroes (user_id, hero_id, stars, shards, weapon_lv, armor_lv, relic_lv)
-         VALUES (?, ?, 1, 0, 1, 1, 1)
-         ON DUPLICATE KEY UPDATE shards = shards + ?`,
-        [userId, stageHero.id, HERO_RARITY_META[stageHero.rarity]?.dupShards || 15],
+        `INSERT IGNORE INTO player_heroes (user_id, hero_id, stars, shards, weapon_lv, armor_lv, relic_lv)
+         VALUES (?, ?, 1, 0, 1, 1, 1)`,
+        [userId, stageHero.id],
       );
     }
   }
@@ -704,22 +712,29 @@ router.post('/units/:unitId/skills', requireAuth, async (req, res) => {
 // ============================================================================
 // ĐIỂM TƯỚNG ĐÀI: SỰ KIỆN LỆNH CHIÊU MỘ · MỞ RƯƠNG · CHIÊU MỘ GACHA · SAO · TRANG BỊ
 // ============================================================================
-function pickHeroByRarity(rarity) {
+function pickHeroByRarity(rarity, ownedSet = null) {
   const poolList = GENERAL_HERO_ROSTER.filter((h) => h.rarity === rarity);
   const list = poolList.length ? poolList : GENERAL_HERO_ROSTER;
+  // Chống trùng công bằng cho SSR & UR: nếu còn tướng chưa sở hữu cùng bậc -> 70% ưu tiên mở tướng mới
+  if (ownedSet && (rarity === 'SSR' || rarity === 'UR')) {
+    const unowned = list.filter((h) => !ownedSet.has(h.id));
+    if (unowned.length && Math.random() < (GACHA_PITY_RULES.newHeroPriorityChance || 0.7)) {
+      return unowned[Math.floor(Math.random() * unowned.length)];
+    }
+  }
   return list[Math.floor(Math.random() * list.length)];
 }
 
-function rollOneGachaHero(pitySr, pityUr) {
+function rollOneGachaHero(pitySr, pityUr, ownedSet = null) {
   const nextSr = pitySr + 1;
   const nextUr = pityUr + 1;
   let rarity = 'R';
   if (nextUr >= GACHA_PITY_RULES.urGuaranteedAt) {
     rarity = 'UR';
   } else if (nextSr >= GACHA_PITY_RULES.srOrHigherAt) {
-    // Bảo hiểm lượt 10: 65% SSR, 30% SR, 5% UR
+    // Bảo hiểm lượt 10: 68% SSR, 24% SR, 8% UR
     const pr = Math.random() * 100;
-    rarity = pr < 5 ? 'UR' : pr < 70 ? 'SSR' : 'SR';
+    rarity = pr < 8 ? 'UR' : pr < 76 ? 'SSR' : 'SR';
   } else {
     const r = Math.random() * 100;
     if (r < HERO_RARITY_META.UR.rate) rarity = 'UR';
@@ -727,7 +742,7 @@ function rollOneGachaHero(pitySr, pityUr) {
     else if (r < HERO_RARITY_META.UR.rate + HERO_RARITY_META.SSR.rate + HERO_RARITY_META.SR.rate) rarity = 'SR';
     else rarity = 'R';
   }
-  const hero = pickHeroByRarity(rarity);
+  const hero = pickHeroByRarity(rarity, ownedSet);
   return {
     hero,
     rarity,
@@ -835,7 +850,7 @@ router.post('/heroes/recruit', requireAuth, async (req, res) => {
     let totalUniversalGain = 0;
 
     for (let i = 0; i < count; i += 1) {
-      const rolled = rollOneGachaHero(pitySr, pityUr);
+      const rolled = rollOneGachaHero(pitySr, pityUr, ownedSet);
       pitySr = rolled.nextPitySr;
       pityUr = rolled.nextPityUr;
       const hero = rolled.hero;

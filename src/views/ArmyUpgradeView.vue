@@ -94,6 +94,8 @@ const nameDrafts = reactive({});
 const skillPicker = ref(null); // { entityType: 'GENERAL'|'UNIT', entityId, title, equippedIds, replaceSkillId }
 const pickerCategory = ref('ALL');
 const appointPickerRole = ref(null); // role đang mở modal bổ nhiệm võ tướng
+const appointRarityFilter = ref('ALL');
+const vaultRarityFilter = ref('ALL');
 const inspectHeroId = ref(null); // heroId đang mở modal bồi dưỡng (Sao + Trang Bị + Thiên Phú)
 const gachaModalOpen = ref(false);
 const gachaSummoning = ref(false);
@@ -171,6 +173,34 @@ const heroVaultCards = computed(() =>
   }),
 );
 
+const RARITY_FILTER_TABS = Object.freeze([
+  { id: 'ALL', label: 'Tất Cả', color: '#f8fafc' },
+  { id: 'UR', label: 'UR', color: HERO_RARITY_META.UR.color },
+  { id: 'SSR', label: 'SSR', color: HERO_RARITY_META.SSR.color },
+  { id: 'SR', label: 'SR', color: HERO_RARITY_META.SR.color },
+  { id: 'R', label: 'R', color: HERO_RARITY_META.R.color },
+]);
+
+const rarityCountMap = computed(() => {
+  const counts = { ALL: heroVaultCards.value.length, UR: 0, SSR: 0, SR: 0, R: 0 };
+  for (const h of heroVaultCards.value) {
+    if (counts[h.rarity] !== undefined) counts[h.rarity] += 1;
+  }
+  return counts;
+});
+
+const filteredVaultCards = computed(() =>
+  vaultRarityFilter.value === 'ALL'
+    ? heroVaultCards.value
+    : heroVaultCards.value.filter((c) => c.rarity === vaultRarityFilter.value),
+);
+
+const filteredAppointCards = computed(() =>
+  appointRarityFilter.value === 'ALL'
+    ? heroVaultCards.value
+    : heroVaultCards.value.filter((c) => c.rarity === appointRarityFilter.value),
+);
+
 const inspectedHeroCard = computed(() =>
   inspectHeroId.value ? heroVaultCards.value.find((c) => c.id === inspectHeroId.value) || null : null,
 );
@@ -200,6 +230,7 @@ function roleHoldingHero(heroId) {
 
 function openAppointPicker(g) {
   if (!g?.isUnlocked) return;
+  appointRarityFilter.value = 'ALL';
   appointPickerRole.value = g.role;
 }
 
@@ -741,12 +772,12 @@ onMounted(() => {
           <span class="role-tag">🏯 ĐIỂM TƯỚNG ĐÀI TAM QUỐC</span>
           <h3>Chiêu Mộ Danh Tướng — Tụ Nghĩa Thiên Hạ</h3>
           <p>
-            Tỷ lệ minh bạch:
-            <b style="color:#fb7185">UR 2.5%</b> ·
-            <b style="color:#facc15">SSR 12.5%</b> ·
-            <b style="color:#c084fc">SR 35%</b> ·
-            <b style="color:#38bdf8">R 50%</b>.
-            Chiêu mộ trùng tự động hóa <b>Mảnh Tướng + Mảnh Vạn Năng</b> để Đột Phá 5★!
+            Tỷ lệ công bằng (<b>3 UR · 3 SSR · 4 SR · 3 R</b>):
+            <b style="color:#fb7185">UR {{ HERO_RARITY_META.UR.rate }}%</b> ·
+            <b style="color:#facc15">SSR {{ HERO_RARITY_META.SSR.rate }}%</b> ·
+            <b style="color:#c084fc">SR {{ HERO_RARITY_META.SR.rate }}%</b> ·
+            <b style="color:#38bdf8">R {{ HERO_RARITY_META.R.rate }}%</b>.
+            Quay trúng <b>SSR/UR</b> ưu tiên <b>70% tướng chưa có</b>; trùng hóa <b>Mảnh + 💎 Vạn Năng</b> để Đột Phá 5★ (tướng R 5★ đủ sức đấu ngang SSR/UR)!
           </p>
           <div class="rh-pity-bars">
             <div class="rh-pity-item">
@@ -782,15 +813,28 @@ onMounted(() => {
         </div>
       </section>
 
-      <!-- 3. TỦ VÕ TƯỚNG (10 VÕ TƯỚNG: THIÊN PHÚ · SAO · 3 Ô TRANG BỊ) -->
+      <!-- 3. TỦ VÕ TƯỚNG (13 VÕ TƯỚNG CÂN BẰNG 4 PHẨM CHẤT: THIÊN PHÚ · SAO · 3 Ô TRANG BỊ) -->
       <section class="rh-vault">
         <div class="rh-vault-head">
           <h4>📚 Tủ Võ Tướng ({{ army.ownedHeroes.length }}/{{ GENERAL_HERO_ROSTER.length }} Đã Sở Hữu)</h4>
           <small>Bấm vào võ tướng đã sở hữu để <b>Đột Phá Sao (1★–5★)</b> &amp; <b>Rèn 3 Món Trang Bị</b></small>
         </div>
+        <div class="rar-filter-bar">
+          <button
+            v-for="rf in RARITY_FILTER_TABS"
+            :key="rf.id"
+            type="button"
+            class="rar-filter-pill"
+            :class="{ active: vaultRarityFilter === rf.id }"
+            :style="{ '--rfc': rf.color }"
+            @click="vaultRarityFilter = rf.id"
+          >
+            {{ rf.label }} <span>{{ rarityCountMap[rf.id] }}</span>
+          </button>
+        </div>
         <div class="rh-vault-grid">
           <button
-            v-for="hc in heroVaultCards"
+            v-for="hc in filteredVaultCards"
             :key="hc.id"
             type="button"
             class="vault-hero-card"
@@ -1157,9 +1201,22 @@ onMounted(() => {
         <p class="appoint-sub">
           Võ tướng được bổ nhiệm sẽ kế thừa toàn bộ cấp độ, chỉ số &amp; kỹ năng của chức vụ này khi ra trận. Nếu chọn tướng đang giữ chức khác, hệ thống sẽ tự hoán đổi vị trí.
         </p>
+        <div class="rar-filter-bar compact">
+          <button
+            v-for="rf in RARITY_FILTER_TABS"
+            :key="rf.id"
+            type="button"
+            class="rar-filter-pill"
+            :class="{ active: appointRarityFilter === rf.id }"
+            :style="{ '--rfc': rf.color }"
+            @click="appointRarityFilter = rf.id"
+          >
+            {{ rf.label }} <span>{{ rarityCountMap[rf.id] }}</span>
+          </button>
+        </div>
         <div class="hero-roster-grid">
           <button
-            v-for="hc in heroVaultCards"
+            v-for="hc in filteredAppointCards"
             :key="hc.id"
             type="button"
             class="hero-pick-card"
@@ -3243,6 +3300,50 @@ onMounted(() => {
 
 .rh-vault-head h4 { margin: 0; font-size: 15px; color: #fef08a; }
 .rh-vault-head small { font-size: 11.5px; color: #94a3b8; }
+
+.rar-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rar-filter-bar.compact {
+  margin-top: -2px;
+}
+
+.rar-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 99px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 22, 36, 0.85);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.rar-filter-pill span {
+  padding: 0 5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 10px;
+}
+
+.rar-filter-pill.active {
+  color: #0b0f19;
+  border-color: var(--rfc, #facc15);
+  background: var(--rfc, #facc15);
+}
+
+.rar-filter-pill.active span {
+  background: rgba(11, 15, 25, 0.2);
+  color: #0b0f19;
+}
 
 .rh-vault-grid {
   display: grid;
