@@ -282,9 +282,59 @@ let ioRef = null;
 let mmSweepTimer = null;
 const MM_MEMORY_TTL_MS = 2 * 3600 * 1000; // Dọn các cache phụ cũ hơn 2 giờ để chạy 24/7 không phình RAM
 const MM_SWEEP_INTERVAL_MS = 20 * 60 * 1000;
+const WIN_TRADE_WINDOW_MS = 2 * 3600 * 1000; // Cửa sổ chống gặp lặp 1v1 cày Rank (2 giờ)
+const MAX_RANKED_1V1_SAME_PAIR = 2; // Tối đa 1 trận 1v1/2h giữa 2 người chơi thật giống nhau (từ trận thứ 2 chặn ghép lại)
+const recentRankedPairs = new Map(); // key: "uidA::uidB" (sorted) -> number[] timestamps
+
+function pairKey(uidA, uidB) {
+  return [String(uidA), String(uidB)].sort().join('::');
+}
+
+function recordRankedPairMatch(uidA, uidB, now = Date.now()) {
+  if (!uidA || !uidB || uidA === uidB) return;
+  const k = pairKey(uidA, uidB);
+  const list = (recentRankedPairs.get(k) || []).filter((ts) => now - ts < WIN_TRADE_WINDOW_MS);
+  list.push(now);
+  recentRankedPairs.set(k, list);
+  if (recentRankedPairs.size > 3000) {
+    const oldest = recentRankedPairs.keys().next().value;
+    if (oldest) recentRankedPairs.delete(oldest);
+  }
+}
+
+function isPairOver1v1Limit(uidA, uidB, now = Date.now()) {
+  if (!uidA || !uidB || uidA === uidB) return true;
+  const list = (recentRankedPairs.get(pairKey(uidA, uidB)) || []).filter((ts) => now - ts < WIN_TRADE_WINDOW_MS);
+  return list.length >= MAX_RANKED_1V1_SAME_PAIR;
+}
+
+async function areUsersFriends(uidA, uidB) {
+  if (!uidA || !uidB || uidA === uidB) return false;
+  try {
+    const [rows] = await pool.query(
+      `SELECT 1 FROM friendships
+       WHERE status = 'accepted'
+         AND ((requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?))
+       LIMIT 1`,
+      [uidA, uidB, uidB, uidA],
+    );
+    return rows.length > 0;
+  } catch {
+    return false;
+  }
+}
 
 export function sweepMatchmakingMemory(now = Date.now()) {
   let removed = 0;
+  for (const [pk, list] of recentRankedPairs.entries()) {
+    const fresh = list.filter((ts) => now - ts < WIN_TRADE_WINDOW_MS);
+    if (!fresh.length) {
+      recentRankedPairs.delete(pk);
+      removed += 1;
+    } else if (fresh.length !== list.length) {
+      recentRankedPairs.set(pk, fresh);
+    }
+  }
   for (const [k, v] of recordedMatchKeys.entries()) {
     if (now - Number(v?.ts || 0) > MM_MEMORY_TTL_MS) {
       recordedMatchKeys.delete(k);
@@ -390,12 +440,15 @@ export async function joinQueue({ user, socketId, mode = 'solo', teamSize = 2, p
     if (u?.id) leaveQueue(u.id);
   }
 
-  let requestedPlayers = mode === 'solo' ? 2 : Math.max(2, Math.min(6, Math.floor(Number(teamSize) || 2)));
-  // Nếu đi theo tổ đội bạn bè (>=2 người) mà chọn 2P -> tự nâng lên 4P (2v2) để 2 bạn chung đội ghép với người chơi khác (hoặc bot nếu chờ lâu)
-  if (rawUsers.length >= 2 && requestedPlayers <= rawUsers.length) {
-    requestedPlayers = Math.min(6, Math.max(4, rawUsers.length + 1));
+  let requestedPlayers = mode === 'solo' ? 2 : Math.max(4, Math.min(6, Math.floor(Number(teamSize) || 4)));
+  // Nếu đi theo tổ đội bạn bè (>=2 người): BẮT BUỘC đánh Tổ Đội 2v2 (4P) hoặc 3v3 (6P) để cả tổ đội CÙNG 1 PHE chống kẻ địch ngẫu nhiên,
+  // TUYỆT ĐỐI KHÔNG cho bạn bè tự đối đầu nhau để gian lận leo Rank!
+  if (rawUsers.length >= 2) {
+    requestedPlayers = rawUsers.length >= 3 ? 6 : (requestedPlayers >= 6 ? 6 : 4);
+  } else if (mode === 'team') {
+    requestedPlayers = requestedPlayers >= 6 ? 6 : 4;
   }
-  const effectiveMode = rawUsers.length >= 2 || requestedPlayers > 2 ? 'team' : 'solo';
+  const effectiveMode = rawUsers.length >= 2 || requestedPlayers >= 4 ? 'team' : 'solo';
   const { key, mode: safeMode, targetPlayers } = bucketKey(effectiveMode, requestedPlayers);
 
   const members = [];
@@ -528,9 +581,12 @@ async function createMatchedRoom(parties, bots, mode, targetPlayers) {
   const code = `RK${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
   const humans = parties.flatMap((p) => p.members.map((m) => ({ ...m, partyId: p.partyId })));
   const host = humans[0];
+  const useTwoTeams = mode === 'team' && targetPlayers >= 4 && targetPlayers % 2 === 0;
   const roomName = targetPlayers === 2
     ? `Đấu Rank 1v1 #${code}`
-    : `Đấu Rank ${targetPlayers} Người #${code}`;
+    : useTwoTeams
+      ? `Đấu Rank ${targetPlayers / 2}v${targetPlayers / 2} #${code}`
+      : `Đấu Rank ${targetPlayers} Người #${code}`;
 
   await pool.query(
     `INSERT INTO rooms (id, code, name, host_user_id, is_private, password_hash, max_players, status)
@@ -538,8 +594,7 @@ async function createMatchedRoom(parties, bots, mode, targetPlayers) {
     [roomId, code, roomName, host.userId, targetPlayers],
   );
 
-  // Giữ bạn bè chung tổ đội ở CÙNG ĐỘI (TEAM_1 / TEAM_2) khi đánh 4P/6P Team Rank
-  const useTwoTeams = mode === 'team' && targetPlayers >= 4 && targetPlayers % 2 === 0;
+  // Giữ bạn bè chung tổ đội ở CÙNG ĐỘI (TEAM_1 / TEAM_2) khi đánh 2v2 / 3v3 Team Rank
   const halfCap = Math.floor(targetPlayers / 2);
   const team1 = [];
   const team2 = [];
@@ -632,6 +687,9 @@ async function createMatchedRoom(parties, bots, mode, targetPlayers) {
   };
 
   // Lưu danh sách đầy đủ người thật + Bot trong RAM để luôn ghi nhận chính xác khi trận kết thúc
+  if (targetPlayers === 2 && humans.length === 2) {
+    recordRankedPairMatch(humans[0].userId, humans[1].userId);
+  }
   activeMatchedRooms.set(roomId, {
     matchKey: matchPayload.matchKey,
     roomId,
@@ -640,6 +698,7 @@ async function createMatchedRoom(parties, bots, mode, targetPlayers) {
     regionId,
     factionRegions,
     mode: matchPayload.mode,
+    isRanked: true,
     teamSize: matchPayload.teamSize,
     targetPlayers,
     humanCount: humans.length,
@@ -715,10 +774,16 @@ export async function runMatchmakingTick() {
         if (humanTotal >= anchor.targetPlayers) break;
         if (humanTotal + cand.members.length > anchor.targetPlayers) continue;
         const maxGap = Math.max(anchorGap, allowedRankGap(cand, now));
-        if (Math.abs(cand.rankTierIndex - anchor.rankTierIndex) <= maxGap) {
-          selectedParties.push(cand);
-          humanTotal += cand.members.length;
+        if (Math.abs(cand.rankTierIndex - anchor.rankTierIndex) > maxGap) continue;
+        // CHỐNG GIAN LẬN RANK 1v1 (WIN-TRADING / CLONE): không ghép 2 người là bạn bè hoặc đã gặp nhau nhiều lần gần đây vào đối đầu 1v1!
+        if (anchor.targetPlayers === 2 && anchor.members.length === 1 && cand.members.length === 1) {
+          const uidA = anchor.members[0].userId;
+          const uidB = cand.members[0].userId;
+          if (isPairOver1v1Limit(uidA, uidB, now)) continue;
+          if (await areUsersFriends(uidA, uidB)) continue;
         }
+        selectedParties.push(cand);
+        humanTotal += cand.members.length;
       }
 
       const isFullWithHumans = humanTotal >= anchor.targetPlayers;
@@ -962,13 +1027,16 @@ export async function finalizeRankedMatch(userId, payload = {}) {
       || cachedMatch,
     );
     const mode = isMultiplayer ? 'multiplayer' : 'campaign';
-    const isRanked = mode === 'multiplayer' && !payload.stageId && Boolean(
-      payload.isRanked === true
-      || payload.is_ranked === true
-      || payload.mode === 'ranked'
-      || (cachedMatch && cachedMatch.isRanked !== false)
-      || String(roomRaw?.code || '').startsWith('RK'),
+    // CHỐNG GIAN LẬN RANK: Server tự xác thực isRanked — KHÔNG tin cờ payload.isRanked từ client!
+    // Chỉ tính Rank cho trận được ghép ngẫu nhiên từ hệ thống Matchmaking (activeMatchedRooms / activeMatches có isRanked === true)
+    // và phòng chưa bị kết thúc từ trước!
+    const activeSess = matchKey ? activeMatches.get(matchKey) : (roomId ? activeMatches.get(`mm-${roomId}`) : null);
+    const serverVerifiedRanked = Boolean(
+      (cachedMatch && cachedMatch.isRanked === true)
+      || (activeSess && activeSess.isRanked === true),
     );
+    const roomNotClosedBefore = !roomRaw || roomRaw.status === 'PLAYING';
+    const isRanked = mode === 'multiplayer' && !payload.stageId && serverVerifiedRanked && roomNotClosedBefore;
     const result = payload.result === 'win' ? 'win' : payload.result === 'draw' ? 'draw' : 'lose';
     const durationSec = clampStat(payload.durationSec ?? payload.duration_sec, 86400);
     const troopsKilled = clampStat(payload.troopsKilled ?? payload.troops_killed);

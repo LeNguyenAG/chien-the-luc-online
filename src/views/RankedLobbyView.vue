@@ -74,6 +74,9 @@ const joiningRoom = ref(false);
 
 const isSearchingMatch = computed(() => Boolean(mp.mmQueue));
 const isRoomHost = computed(() => mp.currentRoom?.hostUserId === auth.user?.id);
+const isFinishedOrRankedRoom = computed(() => Boolean(
+  mp.currentRoom && (String(mp.currentRoom.code || '').startsWith('RK') || mp.currentRoom.status === 'FINISHED'),
+));
 
 const queueHint = computed(() => {
   if (!isSearchingMatch.value) {
@@ -159,18 +162,20 @@ function toggleFindMatch() {
   }
   waitSeconds.value = 0;
   if (hasPartyRoom) {
-    const pCount = mp.currentRoom.playerCount || 1;
-    let target = matchMode.value === 'solo' ? 2 : teamSize.value;
-    if (pCount >= 2 && target <= pCount) {
-      target = Math.min(6, Math.max(4, pCount + 1));
-      matchMode.value = 'team';
-      teamSize.value = target;
+    if (String(mp.currentRoom.code || '').startsWith('RK')) {
+      localError.value = 'Phòng Đấu Rank đã kết thúc. Vui lòng rời phòng để ghép trận ngẫu nhiên mới!';
+      return;
     }
-    const qMode = pCount >= 2 || target > 2 ? 'team' : 'solo';
-    mp.joinMatchmaking(qMode, target, mp.currentRoom.id);
+    const pCount = mp.currentRoom.playerCount || 1;
+    // Tổ đội bạn bè (>=2 người) luôn đánh 2v2 (4P) hoặc 3v3 (6P) CÙNG 1 PHE chống kẻ địch ngẫu nhiên!
+    const target = pCount >= 3 ? 6 : (teamSize.value >= 6 ? 6 : 4);
+    matchMode.value = 'team';
+    teamSize.value = target;
+    mp.joinMatchmaking('team', target, mp.currentRoom.id);
     return;
   }
-  mp.joinMatchmaking(matchMode.value, matchMode.value === 'solo' ? 2 : teamSize.value, null);
+  const soloOrTeamTarget = matchMode.value === 'solo' ? 2 : (teamSize.value >= 6 ? 6 : 4);
+  mp.joinMatchmaking(matchMode.value, soloOrTeamTarget, null);
 }
 
 async function inviteFriendToPlay(friend) {
@@ -413,22 +418,27 @@ onBeforeUnmount(() => {
               <h3>{{ mp.currentRoom.name }}</h3>
             </div>
             <div class="pk-head-btns">
+              <span v-if="isFinishedOrRankedRoom" class="pk-tag">
+                🏆 Trận Rank đã đóng — Rời phòng để ghép mới
+              </span>
               <button
-                v-if="isRoomHost"
+                v-if="isRoomHost && !isFinishedOrRankedRoom"
                 type="button"
                 class="button button-primary"
+                title="Ghép cả tổ đội CÙNG 1 PHE (2v2 / 3v3) đối đầu kẻ địch ngẫu nhiên để tính điểm Rank"
                 @click="toggleFindMatch"
               >
                 <Swords :size="15" /> {{ isSearchingMatch ? t('ranked.cancelFind') : t('ranked.queuePartyBtn') }}
               </button>
               <button
-                v-if="isRoomHost"
+                v-if="isRoomHost && !isFinishedOrRankedRoom"
                 type="button"
                 class="button button-secondary"
                 :disabled="isSearchingMatch"
+                title="Đấu giao hữu tự đối đầu trong phòng (KHÔNG cộng/trừ sao Rank)"
                 @click="mp.startRoom()"
               >
-                <Play :size="15" /> {{ t('ranked.startPkBtn') }}
+                <Play :size="15" /> Giao Hữu (0 Rank)
               </button>
               <button type="button" class="button button-ghost" @click="mp.leaveRoom()">{{ t('ranked.leave') }}</button>
             </div>

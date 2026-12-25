@@ -238,7 +238,15 @@ function goHome() {
   joinTargetRoom.value = null;
 }
 
+const isRankedLockedRoom = computed(() => Boolean(
+  mp.currentRoom && (String(mp.currentRoom.code || '').startsWith('RK') || mp.currentRoom.status === 'FINISHED'),
+));
+
 function handleStartRoom() {
+  if (isRankedLockedRoom.value) {
+    error.value = 'Phòng Đấu Rank chỉ ghép ngẫu nhiên 1 trận duy nhất, không thể bắt đầu lại để chống gian lận Rank.';
+    return;
+  }
   mp.startRoom();
 }
 
@@ -343,8 +351,11 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="room-actions">
+            <span v-if="isRankedLockedRoom" class="ranked-closed-note">
+              🏆 Phòng Đấu Rank đã kết thúc — Vui lòng rời phòng để ghép trận ngẫu nhiên mới (không tái đấu phòng cũ)
+            </span>
             <button
-              v-if="isHost"
+              v-else-if="isHost"
               class="button button-primary"
               :disabled="!allReady && mp.currentRoom.playerCount > 1"
               @click="handleStartRoom"
@@ -362,7 +373,7 @@ onBeforeUnmount(() => {
               {{ myPlayer?.isReady ? t('lobby.unready') : t('lobby.ready') }}
             </button>
 
-            <button v-if="isHost" class="button button-danger" @click="handleDeleteRoom">
+            <button v-if="isHost && !String(mp.currentRoom.code || '').startsWith('RK')" class="button button-danger" @click="handleDeleteRoom">
               <Trash2 :size="15" /> {{ t('lobby.disband') }}
             </button>
             <button class="button button-ghost" @click="handleLeaveRoom">
@@ -940,6 +951,16 @@ onBeforeUnmount(() => {
   color: #fde68a;
   background: rgba(15, 23, 42, 0.78);
   border: 1px solid rgba(230, 184, 92, 0.45);
+}
+
+.ranked-closed-note {
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: rgba(230, 184, 92, 0.14);
+  border: 1px solid rgba(230, 184, 92, 0.42);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .naval-hub-panel {

@@ -96,6 +96,9 @@ router.post('/:id/join', requireAuth, async (req, res) => {
       return res.json({ room });
     }
 
+    if (String(raw.code || '').startsWith('RK')) {
+      return res.status(403).json({ message: 'Phòng Đấu Rank chỉ ghép ngẫu nhiên qua hàng đợi, không thể tự tham gia bằng mã phòng.' });
+    }
     if (raw.status !== 'WAITING') {
       return res.status(409).json({ message: 'Phòng này đã bắt đầu trận đấu hoặc đã kết thúc.' });
     }

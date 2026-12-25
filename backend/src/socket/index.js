@@ -726,10 +726,20 @@ export function setupSocket(io) {
         const raw = await getRoomRawById(roomId);
         if (!raw) return;
         if (raw.host_user_id !== socket.user.id && socket.user.systemRole !== 'ADMIN') return;
+        const isRankedCode = String(raw.code || '').startsWith('RK');
+        if (isRankedCode) {
+          socket.emit('room:error', { message: 'Phòng Đấu Rank chỉ ghép ngẫu nhiên 1 trận duy nhất, không thể tái đấu để chống gian lận Rank.' });
+          return;
+        }
+        if (raw.status === 'FINISHED') {
+          socket.emit('room:error', { message: 'Phòng này đã kết thúc. Vui lòng rời phòng để tạo phòng Giao Hữu mới hoặc ghép Đấu Rank ngẫu nhiên.' });
+          return;
+        }
         await pool.query("UPDATE rooms SET status = 'PLAYING' WHERE id = ?", [roomId]);
         const room = await getRoomById(roomId);
         if (room) {
-          const isRankedRoom = String(room.code || '').startsWith('RK');
+          // Phòng tự tạo / phòng PK thủ công LUÔN là Giao Hữu (Unranked), tuyệt đối không tính sao Rank!
+          const isRankedRoom = false;
           const playerCnt = Math.min(6, Math.max(2, Number(reqCount || room.players?.length || room.maxPlayers || 2)));
           const humanIds = (room.players || []).map((p) => p.userId);
           let regionId;
