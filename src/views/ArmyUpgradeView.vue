@@ -650,23 +650,6 @@ onMounted(() => {
             ✨ Mở Nhanh ×5
           </button>
         </div>
-
-        <div v-if="chestRevealDrops?.length" class="rh-drop-banner">
-          <div class="rh-drop-head">
-            <b>🎁 Phần Thưởng Vừa Mở Rương:</b>
-            <button type="button" class="rh-mini-x" @click="chestRevealDrops = null">×</button>
-          </div>
-          <div class="rh-drop-list">
-            <span
-              v-for="(d, di) in chestRevealDrops"
-              :key="di"
-              class="rh-drop-chip"
-              :style="{ borderColor: HERO_RARITY_META[d.rarity]?.border || '#e6b85c', color: HERO_RARITY_META[d.rarity]?.color || '#fef08a' }"
-            >
-              {{ d.icon }} {{ d.label }}
-            </span>
-          </div>
-        </div>
       </section>
 
       <!-- 2. ĐÀI CHIÊU MỘ CỔ PHONG (GACHA + BẢO HIỂM) -->
@@ -713,29 +696,6 @@ onMounted(() => {
             <span>🔥 Chiêu Mộ ×10</span>
             <small>10 Lệnh · Chắc chắn SR+/SSR</small>
           </button>
-        </div>
-      </section>
-
-      <!-- KẾT QUẢ MỞ THẺ CHIÊU MỘ (HIỆU ỨNG PHÁT SÁNG MƯỢT GPU) -->
-      <section v-if="gachaRevealResults?.length" class="rh-reveal-box">
-        <header class="rh-reveal-head">
-          <b>✨ Kết Quả Chiêu Mộ ({{ gachaRevealResults.length }} Lượt)</b>
-          <button type="button" class="button button-ghost sm" @click="gachaRevealResults = null">Đóng</button>
-        </header>
-        <div class="rh-reveal-grid">
-          <div
-            v-for="(r, ri) in gachaRevealResults"
-            :key="`${r.heroId}_${ri}`"
-            class="rh-reveal-card"
-            :class="`rar-${r.rarity.toLowerCase()}`"
-            :style="{ '--rc': HERO_RARITY_META[r.rarity]?.color || '#e6b85c', '--rg': HERO_RARITY_META[r.rarity]?.glow || 'rgba(230,184,92,.35)' }"
-          >
-            <span class="rrc-rarity">{{ r.rarity }}</span>
-            <img :src="r.portrait" :alt="r.name" class="rrc-img" />
-            <b>{{ r.name }}</b>
-            <small v-if="r.isNew" class="rrc-new">✨ TƯỚNG MỚI!</small>
-            <small v-else class="rrc-dup">+{{ r.shardsGained }} Mảnh · +{{ r.universalGained }}💎</small>
-          </div>
         </div>
       </section>
 
@@ -1097,11 +1057,12 @@ onMounted(() => {
     </div>
     </Transition>
 
-    <!-- MODAL BỔ NHIỆM VÕ TƯỚNG TỪ DÀN 10 VÕ TƯỚNG MỚI -->
-    <Transition name="modal-fade">
-    <div v-if="appointPickerRole" class="skill-modal-backdrop" @click.self="appointPickerRole = null">
-      <div class="skill-modal appoint-modal">
-        <header class="modal-head">
+    <!-- MODAL BỔ NHIỆM VÕ TƯỚNG (NỔI NHẸ NGAY GIỮA MÀN HÌNH · 0 KHỰNG) -->
+    <Teleport to="body">
+    <Transition name="float-pop">
+    <div v-if="appointPickerRole" class="army-float-backdrop" @click.self="appointPickerRole = null">
+      <div class="army-float-modal appoint-modal">
+        <header class="afm-head">
           <div>
             <span class="role-tag">BỔ NHIỆM CHỨC VỤ</span>
             <h3>Chọn Võ Tướng đảm nhiệm {{ localizeGeneralRole(appointPickerRole, 'barracks', appointPickerRole) }}</h3>
@@ -1125,7 +1086,7 @@ onMounted(() => {
             @click="handleSelectHeroForRole(hc)"
           >
             <div class="hpc-ava-box">
-              <img :src="hc.portrait" :alt="hc.name" class="hpc-img" loading="lazy" />
+              <img :src="hc.portrait" :alt="hc.name" class="hpc-img" decoding="async" />
               <span class="hpc-rar-tag" :style="{ background: hc.rMeta.color }">{{ hc.rarity }}</span>
             </div>
             <div class="hpc-info">
@@ -1143,14 +1104,16 @@ onMounted(() => {
       </div>
     </div>
     </Transition>
+    </Teleport>
 
     <!-- MODAL BỒI DƯỠNG VÕ TƯỚNG: THIÊN PHÚ · ĐỘT PHÁ SAO (1★-5★) · RÈN 3 Ô TRANG BỊ -->
-    <Transition name="modal-fade">
-    <div v-if="inspectedHeroCard" class="skill-modal-backdrop" @click.self="inspectHeroId = null">
-      <div class="skill-modal hero-detail-modal">
-        <header class="modal-head">
+    <Teleport to="body">
+    <Transition name="float-pop">
+    <div v-if="inspectedHeroCard" class="army-float-backdrop" @click.self="inspectHeroId = null">
+      <div class="army-float-modal hero-detail-modal">
+        <header class="afm-head">
           <div class="hdm-head-left">
-            <img :src="inspectedHeroCard.portrait" :alt="inspectedHeroCard.name" class="hdm-ava" :style="{ borderColor: inspectedHeroCard.rMeta.color }" />
+            <img :src="inspectedHeroCard.portrait" :alt="inspectedHeroCard.name" class="hdm-ava" decoding="async" :style="{ borderColor: inspectedHeroCard.rMeta.color }" />
             <div>
               <div class="hdm-badges">
                 <span class="rarity-mini-pill" :style="{ color: inspectedHeroCard.rMeta.color, borderColor: inspectedHeroCard.rMeta.border, background: inspectedHeroCard.rMeta.bg }">{{ inspectedHeroCard.rarity }} · {{ inspectedHeroCard.rMeta.label }}</span>
@@ -1239,6 +1202,105 @@ onMounted(() => {
       </div>
     </div>
     </Transition>
+    </Teleport>
+
+    <!-- POPUP KẾT QUẢ CHIÊU MỘ (HIỆN NỔI NHẸ NGAY TRÊN MẶT MÀN HÌNH · 0 PHẢI CUỘN XUỐNG) -->
+    <Teleport to="body">
+    <Transition name="float-pop">
+    <div v-if="gachaRevealResults?.length" class="army-float-backdrop" @click.self="gachaRevealResults = null">
+      <div class="army-float-modal gacha-reveal-modal">
+        <header class="afm-head">
+          <div>
+            <span class="role-tag">🏯 ĐIỂM TƯỚNG ĐÀI</span>
+            <h3>✨ Kết Quả Chiêu Mộ ({{ gachaRevealResults.length }} Lượt)</h3>
+          </div>
+          <button type="button" class="icon-button" @click="gachaRevealResults = null"><X :size="16" /></button>
+        </header>
+        <div class="rh-reveal-grid">
+          <div
+            v-for="(r, ri) in gachaRevealResults"
+            :key="`${r.heroId}_${ri}`"
+            class="rh-reveal-card"
+            :class="`rar-${r.rarity.toLowerCase()}`"
+            :style="{ '--rc': HERO_RARITY_META[r.rarity]?.color || '#e6b85c', '--rg': HERO_RARITY_META[r.rarity]?.glow || 'rgba(230,184,92,.35)' }"
+          >
+            <span class="rrc-rarity">{{ r.rarity }}</span>
+            <img :src="r.portrait" :alt="r.name" class="rrc-img" decoding="async" />
+            <b>{{ r.name }}</b>
+            <small v-if="r.isNew" class="rrc-new">✨ TƯỚNG MỚI!</small>
+            <small v-else class="rrc-dup">+{{ r.shardsGained }} Mảnh · +{{ r.universalGained }}💎</small>
+          </div>
+        </div>
+        <footer class="grm-foot">
+          <span class="grm-left">🎟️ Còn lại: <b>{{ army.heroWallet.recruitOrders }}</b> Lệnh Chiêu Mộ</span>
+          <div class="grm-btns">
+            <button
+              v-if="army.heroWallet.recruitOrders >= 1"
+              type="button"
+              class="button button-secondary sm"
+              :disabled="army.busy"
+              @click="handleRecruit(1)"
+            >
+              ✨ Chiêu Mộ ×1 Tiếp
+            </button>
+            <button
+              v-if="army.heroWallet.recruitOrders >= 10"
+              type="button"
+              class="button button-primary sm"
+              :disabled="army.busy"
+              @click="handleRecruit(10)"
+            >
+              🔥 Chiêu Mộ ×10 Tiếp
+            </button>
+            <button type="button" class="button button-ghost sm" @click="gachaRevealResults = null">Đóng</button>
+          </div>
+        </footer>
+      </div>
+    </div>
+    </Transition>
+    </Teleport>
+
+    <!-- POPUP KẾT QUẢ MỞ RƯƠNG (HIỆN NỔI NHẸ NGAY GIỮA MÀN HÌNH) -->
+    <Teleport to="body">
+    <Transition name="float-pop">
+    <div v-if="chestRevealDrops?.length" class="army-float-backdrop" @click.self="chestRevealDrops = null">
+      <div class="army-float-modal chest-reveal-modal">
+        <header class="afm-head">
+          <div>
+            <span class="role-tag">🎁 RƯƠNG CHIẾN LỢI PHẨM</span>
+            <h3>Phần Thưởng Vừa Mở ({{ chestRevealDrops.length }} Rương)</h3>
+          </div>
+          <button type="button" class="icon-button" @click="chestRevealDrops = null"><X :size="16" /></button>
+        </header>
+        <div class="rh-drop-list modal-drops">
+          <span
+            v-for="(d, di) in chestRevealDrops"
+            :key="di"
+            class="rh-drop-chip big"
+            :style="{ borderColor: HERO_RARITY_META[d.rarity]?.border || '#e6b85c', color: HERO_RARITY_META[d.rarity]?.color || '#fef08a' }"
+          >
+            {{ d.icon }} {{ d.label }}
+          </span>
+        </div>
+        <footer class="grm-foot">
+          <span class="grm-left">🎁 Còn lại: <b>{{ army.heroWallet.chests }}</b> Rương</span>
+          <div class="grm-btns">
+            <button
+              v-if="army.heroWallet.chests >= 1"
+              type="button"
+              class="button button-primary sm"
+              :disabled="army.busy"
+              @click="handleOpenChest(1)"
+            >
+              🎁 Mở Tiếp ×1
+            </button>
+            <button type="button" class="button button-ghost sm" @click="chestRevealDrops = null">Đóng</button>
+          </div>
+        </footer>
+      </div>
+    </div>
+    </Transition>
+    </Teleport>
   </section>
 </template>
 
@@ -3256,5 +3318,110 @@ onMounted(() => {
 @media (max-width: 720px) {
   .rh-summon-stage { grid-template-columns: 1fr; }
   .rh-pity-bars { grid-template-columns: 1fr; }
+}
+
+/* ====== OVERLAY NỔI GIỮA MÀN HÌNH (SIÊU MƯỢT GPU · 0 BLUR LAG · 0 PHẢI CUỘN) ====== */
+.army-float-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9600;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(5, 8, 15, 0.78);
+}
+
+.army-float-modal {
+  width: min(760px, 96vw);
+  max-height: min(86dvh, 720px);
+  overflow-y: auto;
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(230, 184, 92, 0.52);
+  background: linear-gradient(160deg, #161d2f 0%, #0d121f 100%);
+  color: #f4ebd6;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.78);
+  will-change: transform, opacity;
+}
+
+.gacha-reveal-modal {
+  width: min(720px, 96vw);
+  border-color: rgba(250, 204, 21, 0.68);
+}
+
+.chest-reveal-modal {
+  width: min(520px, 95vw);
+  border-color: rgba(56, 189, 248, 0.58);
+}
+
+.afm-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(230, 184, 92, 0.2);
+}
+
+.afm-head h3 {
+  margin: 4px 0 0;
+  font-size: 18px;
+  color: #fef08a;
+  font-family: var(--font-display);
+}
+
+.modal-drops {
+  padding: 10px 4px;
+  justify-content: center;
+}
+
+.rh-drop-chip.big {
+  padding: 7px 14px;
+  font-size: 13px;
+}
+
+.grm-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(230, 184, 92, 0.2);
+}
+
+.grm-left {
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+.grm-left b {
+  color: #fef08a;
+}
+
+.grm-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.float-pop-enter-active {
+  transition: opacity 0.16s ease;
+}
+.float-pop-leave-active {
+  transition: opacity 0.12s ease;
+}
+.float-pop-enter-active .army-float-modal {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
+}
+.float-pop-enter-from,
+.float-pop-leave-to {
+  opacity: 0;
+}
+.float-pop-enter-from .army-float-modal {
+  transform: scale(0.94) translateY(8px);
+  opacity: 0;
 }
 </style>
