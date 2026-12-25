@@ -1,7 +1,14 @@
 import pool from '../config/db.js';
 
 const DEFAULT_REGIONS = ['TU_LE', 'KINH_CHAU', 'DUONG_CHAU', 'KY_CHAU', 'ICH_CHAU', 'LUONG_CHAU'];
+const OPEN_ROOMS_CACHE_TTL_MS = 2000; // Chống bão query khi 200–400 client kết nối lại cùng lúc
+const BROADCAST_ROOMS_COOLDOWN_MS = 1500; // Gom nhịp phát danh sách phòng tối đa 1 lần / 1.5s
 let lastStaleCleanupMs = 0;
+let openRoomsCache = null; // { expiresAt, rooms }
+let openRoomsInFlight = null;
+let lastBroadcastRoomsAt = 0;
+let broadcastRoomsTimer = null;
+let broadcastRoomsTargetIO = null;
 
 /**
  * Tự động đóng các phòng kẹt / zombie để không bao giờ còn phòng "Đang giao chiến" hàng giờ mà không vào được:
@@ -59,73 +66,97 @@ export async function touchRoomActivity(roomId) {
   } catch { /* ignore */ }
 }
 
-export async function listOpenRooms() {
-  await cleanupStaleRooms();
-  const [rooms] = await pool.query(`
-    SELECT
-      r.id, r.code, r.name, r.host_user_id, r.is_private,
-      r.max_players, r.status, r.created_at, r.updated_at,
-      u.username AS host_username, u.display_name AS host_display_name
-    FROM rooms r
-    JOIN users u ON u.id = r.host_user_id
-    WHERE r.status = 'WAITING'
-       OR (r.status = 'PLAYING' AND COALESCE(r.updated_at, r.created_at) >= DATE_SUB(NOW(), INTERVAL 40 MINUTE))
-    ORDER BY r.created_at DESC
-    LIMIT 60
-  `);
-
-  if (!rooms.length) return [];
-
-  const roomIds = rooms.map((r) => r.id);
-  const placeholders = roomIds.map(() => '?').join(',');
-  const [players] = await pool.query(
-    `
-    SELECT
-      rp.room_id, rp.user_id, rp.slot_index, rp.region_code, rp.team_id, rp.is_ready, rp.joined_at,
-      u.username, u.display_name, u.avatar_url, u.system_role
-    FROM room_players rp
-    JOIN users u ON u.id = rp.user_id
-    WHERE rp.room_id IN (${placeholders})
-    ORDER BY rp.slot_index ASC, rp.joined_at ASC
-    `,
-    roomIds,
-  );
-
-  const byRoom = new Map();
-  for (const p of players) {
-    if (!byRoom.has(p.room_id)) byRoom.set(p.room_id, []);
-    byRoom.get(p.room_id).push({
-      userId: p.user_id,
-      username: p.username,
-      displayName: p.display_name,
-      avatarUrl: p.avatar_url || null,
-      systemRole: p.system_role,
-      slotIndex: Number(p.slot_index),
-      regionCode: p.region_code,
-      teamId: p.team_id || 'FFA',
-      isReady: Boolean(p.is_ready),
-      joinedAt: p.joined_at,
-    });
+export async function listOpenRooms({ bypassCache = false } = {}) {
+  const now = Date.now();
+  if (!bypassCache && openRoomsCache && now < openRoomsCache.expiresAt) {
+    return openRoomsCache.rooms;
+  }
+  if (!bypassCache && openRoomsInFlight) {
+    return openRoomsInFlight;
   }
 
-  return rooms.map((r) => {
-    const list = byRoom.get(r.id) || [];
-    return {
-      id: r.id,
-      code: r.code,
-      name: r.name,
-      hostUserId: r.host_user_id,
-      hostUsername: r.host_username,
-      hostDisplayName: r.host_display_name,
-      isPrivate: Boolean(r.is_private),
-      maxPlayers: Number(r.max_players),
-      playerCount: list.length,
-      status: r.status,
-      players: list,
-      createdAt: r.created_at,
-      updatedAt: r.updated_at,
-    };
-  });
+  const run = (async () => {
+    await cleanupStaleRooms();
+    const [rooms] = await pool.query(`
+      SELECT
+        r.id, r.code, r.name, r.host_user_id, r.is_private,
+        r.max_players, r.status, r.created_at, r.updated_at,
+        u.username AS host_username, u.display_name AS host_display_name
+      FROM rooms r
+      JOIN users u ON u.id = r.host_user_id
+      WHERE r.status = 'WAITING'
+         OR (r.status = 'PLAYING' AND COALESCE(r.updated_at, r.created_at) >= DATE_SUB(NOW(), INTERVAL 40 MINUTE))
+      ORDER BY r.created_at DESC
+      LIMIT 60
+    `);
+
+    if (!rooms.length) {
+      openRoomsCache = { expiresAt: Date.now() + OPEN_ROOMS_CACHE_TTL_MS, rooms: [] };
+      return [];
+    }
+
+    const roomIds = rooms.map((r) => r.id);
+    const placeholders = roomIds.map(() => '?').join(',');
+    const [players] = await pool.query(
+      `
+      SELECT
+        rp.room_id, rp.user_id, rp.slot_index, rp.region_code, rp.team_id, rp.is_ready, rp.joined_at,
+        u.username, u.display_name, u.avatar_url, u.system_role
+      FROM room_players rp
+      JOIN users u ON u.id = rp.user_id
+      WHERE rp.room_id IN (${placeholders})
+      ORDER BY rp.slot_index ASC, rp.joined_at ASC
+      `,
+      roomIds,
+    );
+
+    const byRoom = new Map();
+    for (const p of players) {
+      if (!byRoom.has(p.room_id)) byRoom.set(p.room_id, []);
+      byRoom.get(p.room_id).push({
+        userId: p.user_id,
+        username: p.username,
+        displayName: p.display_name,
+        avatarUrl: p.avatar_url || null,
+        systemRole: p.system_role,
+        slotIndex: Number(p.slot_index),
+        regionCode: p.region_code,
+        teamId: p.team_id || 'FFA',
+        isReady: Boolean(p.is_ready),
+        joinedAt: p.joined_at,
+      });
+    }
+
+    const result = rooms.map((r) => {
+      const list = byRoom.get(r.id) || [];
+      return {
+        id: r.id,
+        code: r.code,
+        name: r.name,
+        hostUserId: r.host_user_id,
+        hostUsername: r.host_username,
+        hostDisplayName: r.host_display_name,
+        isPrivate: Boolean(r.is_private),
+        maxPlayers: Number(r.max_players),
+        playerCount: list.length,
+        status: r.status,
+        players: list,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      };
+    });
+
+    openRoomsCache = { expiresAt: Date.now() + OPEN_ROOMS_CACHE_TTL_MS, rooms: result };
+    return result;
+  })();
+
+  if (!bypassCache) {
+    openRoomsInFlight = run.finally(() => {
+      openRoomsInFlight = null;
+    });
+    return openRoomsInFlight;
+  }
+  return run;
 }
 
 export async function getRoomById(roomId) {
@@ -204,10 +235,42 @@ export async function pickNextSlot(roomId, maxPlayers = 6) {
   return { slotIndex, regionCode };
 }
 
+async function flushBroadcastRooms() {
+  const io = broadcastRoomsTargetIO;
+  if (!io) return;
+  if (io.engine && Number(io.engine.clientsCount || 0) <= 0) return;
+  lastBroadcastRoomsAt = Date.now();
+  try {
+    const rooms = await listOpenRooms({ bypassCache: true });
+    io.emit('rooms:updated', { rooms });
+  } catch (err) {
+    console.warn('[BROADCAST ROOMS]', err?.message || err);
+  }
+}
+
 export async function broadcastRooms(io) {
   if (!io) return;
-  const rooms = await listOpenRooms();
-  io.emit('rooms:updated', { rooms });
+  openRoomsCache = null; // Xóa cache ngay để gọi trực tiếp listOpenRooms() luôn thấy dữ liệu mới
+  broadcastRoomsTargetIO = io;
+  if (io.engine && Number(io.engine.clientsCount || 0) <= 0) return;
+
+  const now = Date.now();
+  const elapsed = now - lastBroadcastRoomsAt;
+  if (elapsed >= BROADCAST_ROOMS_COOLDOWN_MS && !broadcastRoomsTimer) {
+    // Đang rảnh -> phát ngay lập tức (0ms độ trễ)
+    await flushBroadcastRooms();
+    return;
+  }
+
+  // Đang trong cửa sổ 1.5s có nhiều phòng đổi liên tiếp -> gom thành đúng 1 lần phát cuối cửa sổ!
+  if (!broadcastRoomsTimer) {
+    const waitMs = Math.max(80, BROADCAST_ROOMS_COOLDOWN_MS - elapsed);
+    broadcastRoomsTimer = setTimeout(() => {
+      broadcastRoomsTimer = null;
+      flushBroadcastRooms().catch(() => {});
+    }, waitMs);
+    if (broadcastRoomsTimer.unref) broadcastRoomsTimer.unref();
+  }
 }
 
 export async function broadcastRoom(io, roomId) {

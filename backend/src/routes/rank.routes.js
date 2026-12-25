@@ -13,6 +13,202 @@ import { getGlobalChatLeaderboardEntries } from '../services/worldChat.service.j
 
 const router = Router();
 
+const LEADERBOARD_CACHE_TTL_MS = 45000; // Cache 45s trong RAM -> giảm ~95% tải GROUP BY trên TiDB/MySQL
+const LEADERBOARD_MAX_LIMIT = 60;
+let leaderboardCache = null; // { expiresAt, topRank, topKills, fastestCapture, topStrategist }
+let leaderboardInFlight = null; // Single-flight stampede guard: 100 request cùng lúc chỉ chạy 1 batch DB!
+
+export function invalidateLeaderboardCache() {
+  leaderboardCache = null;
+}
+
+async function loadLeaderboardSnapshot() {
+  const now = Date.now();
+  if (leaderboardCache && now < leaderboardCache.expiresAt) {
+    return leaderboardCache;
+  }
+  if (leaderboardInFlight) {
+    return leaderboardInFlight;
+  }
+
+  leaderboardInFlight = (async () => {
+    const [topRankRows, topKillsRows, fastestRows, strategistRows] = await Promise.all([
+      pool.query(
+        `SELECT u.id AS user_id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online, u.last_seen,
+                r.rank_tier, r.rank_tier_index, r.rank_stars, r.rank_points, r.peak_rank
+         FROM user_ranks r
+         JOIN users u ON u.id = r.user_id
+         WHERE u.is_active = 1
+         ORDER BY r.rank_tier_index DESC, r.rank_stars DESC, r.rank_points DESC
+         LIMIT ?`,
+        [LEADERBOARD_MAX_LIMIT],
+      ).then(([rows]) => rows),
+      pool.query(
+        `SELECT u.id AS user_id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online,
+                COALESCE(r.rank_tier, 'SAT') AS rank_tier,
+                SUM(m.troops_killed) AS total_kills,
+                MAX(m.troops_killed) AS max_kills_in_match,
+                SUM(m.siege_killed) AS total_siege_killed,
+                COUNT(*) AS total_matches
+         FROM match_history m
+         JOIN users u ON u.id = m.user_id
+         LEFT JOIN user_ranks r ON r.user_id = u.id
+         GROUP BY u.id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online, r.rank_tier
+         ORDER BY total_kills DESC, max_kills_in_match DESC
+         LIMIT ?`,
+        [LEADERBOARD_MAX_LIMIT],
+      ).then(([rows]) => rows),
+      pool.query(
+        `SELECT u.id AS user_id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online,
+                COALESCE(r.rank_tier, 'SAT') AS rank_tier,
+                MAX(m.cities_captured / GREATEST(1, m.duration_sec / 60.0)) AS cities_per_min,
+                MIN(m.duration_sec) AS best_duration_sec,
+                MAX(m.cities_captured) AS max_cities
+         FROM match_history m
+         JOIN users u ON u.id = m.user_id
+         LEFT JOIN user_ranks r ON r.user_id = u.id
+         WHERE m.result = 'win' AND m.cities_captured >= 2 AND m.duration_sec > 0
+         GROUP BY u.id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online, r.rank_tier
+         ORDER BY cities_per_min DESC, best_duration_sec ASC
+         LIMIT ?`,
+        [LEADERBOARD_MAX_LIMIT],
+      ).then(([rows]) => rows),
+      pool.query(
+        `SELECT u.id AS user_id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online,
+                COALESCE(r.rank_tier, 'SAT') AS rank_tier,
+                SUM(CASE WHEN m.performance_grade IN ('S','SS','SSS') THEN 1 ELSE 0 END) AS high_grade_count,
+                SUM(CASE WHEN m.performance_grade = 'SSS' THEN 1 ELSE 0 END) AS sss_count,
+                SUM(CASE WHEN m.performance_grade = 'SS' THEN 1 ELSE 0 END) AS ss_count,
+                SUM(CASE WHEN m.performance_grade = 'S' THEN 1 ELSE 0 END) AS s_count,
+                ROUND(AVG(m.performance_score)) AS avg_score
+         FROM match_history m
+         JOIN users u ON u.id = m.user_id
+         LEFT JOIN user_ranks r ON r.user_id = u.id
+         GROUP BY u.id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online, r.rank_tier
+         HAVING high_grade_count > 0
+         ORDER BY high_grade_count DESC, sss_count DESC, avg_score DESC
+         LIMIT ?`,
+        [LEADERBOARD_MAX_LIMIT],
+      ).then(([rows]) => rows),
+    ]);
+
+    const globalEntries = getGlobalChatLeaderboardEntries();
+    const mergeUnique = (dbRows, extraRows, sortFn) => {
+      const seen = new Set();
+      const merged = [];
+      for (const r of dbRows || []) {
+        const key = String(r.user_id || r.display_name);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(r);
+      }
+      for (const r of extraRows || []) {
+        const key = String(r.user_id || r.display_name);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(r);
+      }
+      merged.sort(sortFn);
+      return merged.slice(0, LEADERBOARD_MAX_LIMIT);
+    };
+
+    const mergedTopRank = mergeUnique(topRankRows, globalEntries, (a, b) =>
+      (Number(b.rank_tier_index || 0) - Number(a.rank_tier_index || 0))
+      || (Number(b.rank_stars || 0) - Number(a.rank_stars || 0))
+      || (Number(b.rank_points || 0) - Number(a.rank_points || 0)));
+
+    const mergedTopKills = mergeUnique(topKillsRows, globalEntries, (a, b) =>
+      (Number(b.total_kills || 0) - Number(a.total_kills || 0))
+      || (Number(b.max_kills_in_match || 0) - Number(a.max_kills_in_match || 0)));
+
+    const mergedFastest = mergeUnique(fastestRows, globalEntries, (a, b) =>
+      (Number(b.cities_per_min || 0) - Number(a.cities_per_min || 0))
+      || (Number(a.best_duration_sec || 9999) - Number(b.best_duration_sec || 9999)));
+
+    const mergedStrategist = mergeUnique(strategistRows, globalEntries, (a, b) =>
+      (Number(b.high_grade_count || 0) - Number(a.high_grade_count || 0))
+      || (Number(b.sss_count || 0) - Number(a.sss_count || 0))
+      || (Number(b.avg_score || 0) - Number(a.avg_score || 0)));
+
+    leaderboardCache = {
+      expiresAt: Date.now() + LEADERBOARD_CACHE_TTL_MS,
+      topRank: mergedTopRank.map((r, idx) => ({
+        position: idx + 1,
+        userId: r.user_id,
+        username: r.username,
+        displayName: r.display_name,
+        avatarUrl: r.avatar_url || null,
+        isBot: Boolean(r.is_bot),
+        isOnline: Boolean(r.is_online),
+        lastSeen: r.last_seen || null,
+        ...serializeRank(r),
+      })),
+      topKills: mergedTopKills.map((r, idx) => {
+        const t = getRankTier(r.rank_tier);
+        return {
+          position: idx + 1,
+          userId: r.user_id,
+          username: r.username,
+          displayName: r.display_name,
+          avatarUrl: r.avatar_url || null,
+          isBot: Boolean(r.is_bot),
+          isOnline: Boolean(r.is_online),
+          rankTier: t.code,
+          rankName: t.name,
+          rankIcon: t.icon,
+          totalKills: Number(r.total_kills || 0),
+          maxKillsInMatch: Number(r.max_kills_in_match || 0),
+          totalSiegeKilled: Number(r.total_siege_killed || 0),
+          totalMatches: Number(r.total_matches || 0),
+        };
+      }),
+      fastestCapture: mergedFastest.map((r, idx) => {
+        const t = getRankTier(r.rank_tier);
+        return {
+          position: idx + 1,
+          userId: r.user_id,
+          username: r.username,
+          displayName: r.display_name,
+          avatarUrl: r.avatar_url || null,
+          isBot: Boolean(r.is_bot),
+          isOnline: Boolean(r.is_online),
+          rankTier: t.code,
+          rankName: t.name,
+          rankIcon: t.icon,
+          citiesPerMin: Number(Number(r.cities_per_min || 0).toFixed(2)),
+          bestDurationSec: Number(r.best_duration_sec || 0),
+          maxCities: Number(r.max_cities || 0),
+        };
+      }),
+      topStrategist: mergedStrategist.map((r, idx) => {
+        const t = getRankTier(r.rank_tier);
+        return {
+          position: idx + 1,
+          userId: r.user_id,
+          username: r.username,
+          displayName: r.display_name,
+          avatarUrl: r.avatar_url || null,
+          isBot: Boolean(r.is_bot),
+          isOnline: Boolean(r.is_online),
+          rankTier: t.code,
+          rankName: t.name,
+          rankIcon: t.icon,
+          highGradeCount: Number(r.high_grade_count || 0),
+          sssCount: Number(r.sss_count || 0),
+          ssCount: Number(r.ss_count || 0),
+          sCount: Number(r.s_count || 0),
+          avgScore: Number(r.avg_score || 0),
+        };
+      }),
+    };
+    return leaderboardCache;
+  })().finally(() => {
+    leaderboardInFlight = null;
+  });
+
+  return leaderboardInFlight;
+}
+
 async function ensureUserRank(userId) {
   await pool.query(
     `INSERT IGNORE INTO user_ranks (user_id, rank_tier, rank_tier_index, rank_stars, rank_points, peak_rank)
@@ -199,186 +395,20 @@ router.get('/me', requireAuth, async (req, res) => {
   }
 });
 
-// GET /api/rank/leaderboard — Bảng xếp hạng Thế giới đa hạng mục
+// GET /api/rank/leaderboard — Bảng xếp hạng Thế giới đa hạng mục (có cache 45s + chống stampede)
 router.get('/leaderboard', requireAuth, async (req, res) => {
   try {
-    const limit = Math.max(5, Math.min(60, Math.floor(Number(req.query.limit) || 35)));
-    await ensureUserRank(req.user.id);
-
-    // 1. Top Rank (Thiên Đế / Top Server)
-    const [topRankRows] = await pool.query(
-      `SELECT u.id AS user_id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online,
-              r.rank_tier, r.rank_tier_index, r.rank_stars, r.rank_points, r.peak_rank
-       FROM user_ranks r
-       JOIN users u ON u.id = r.user_id
-       WHERE u.is_active = 1
-       ORDER BY r.rank_tier_index DESC, r.rank_stars DESC, r.rank_points DESC
-       LIMIT ?`,
-      [limit],
-    );
-
-    // 2. Diệt nhiều lính nhất (tổng + max 1 trận)
-    const [topKillsRows] = await pool.query(
-      `SELECT u.id AS user_id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online,
-              COALESCE(r.rank_tier, 'SAT') AS rank_tier,
-              SUM(m.troops_killed) AS total_kills,
-              MAX(m.troops_killed) AS max_kills_in_match,
-              SUM(m.siege_killed) AS total_siege_killed,
-              COUNT(*) AS total_matches
-       FROM match_history m
-       JOIN users u ON u.id = m.user_id
-       LEFT JOIN user_ranks r ON r.user_id = u.id
-       GROUP BY u.id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online, r.rank_tier
-       ORDER BY total_kills DESC, max_kills_in_match DESC
-       LIMIT ?`,
-      [limit],
-    );
-
-    // 3. Chiếm thành nhanh nhất (tốc độ thành/phút cao nhất trong 1 trận thắng có >= 2 thành)
-    const [fastestRows] = await pool.query(
-      `SELECT u.id AS user_id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online,
-              COALESCE(r.rank_tier, 'SAT') AS rank_tier,
-              MAX(m.cities_captured / GREATEST(1, m.duration_sec / 60.0)) AS cities_per_min,
-              MIN(m.duration_sec) AS best_duration_sec,
-              MAX(m.cities_captured) AS max_cities
-       FROM match_history m
-       JOIN users u ON u.id = m.user_id
-       LEFT JOIN user_ranks r ON r.user_id = u.id
-       WHERE m.result = 'win' AND m.cities_captured >= 2 AND m.duration_sec > 0
-       GROUP BY u.id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online, r.rank_tier
-       ORDER BY cities_per_min DESC, best_duration_sec ASC
-       LIMIT ?`,
-      [limit],
-    );
-
-    // 4. Chiến thuật gia tài ba (nhiều S/SS/SSS nhất)
-    const [strategistRows] = await pool.query(
-      `SELECT u.id AS user_id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online,
-              COALESCE(r.rank_tier, 'SAT') AS rank_tier,
-              SUM(CASE WHEN m.performance_grade IN ('S','SS','SSS') THEN 1 ELSE 0 END) AS high_grade_count,
-              SUM(CASE WHEN m.performance_grade = 'SSS' THEN 1 ELSE 0 END) AS sss_count,
-              SUM(CASE WHEN m.performance_grade = 'SS' THEN 1 ELSE 0 END) AS ss_count,
-              SUM(CASE WHEN m.performance_grade = 'S' THEN 1 ELSE 0 END) AS s_count,
-              ROUND(AVG(m.performance_score)) AS avg_score
-       FROM match_history m
-       JOIN users u ON u.id = m.user_id
-       LEFT JOIN user_ranks r ON r.user_id = u.id
-       GROUP BY u.id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online, r.rank_tier
-       HAVING high_grade_count > 0
-       ORDER BY high_grade_count DESC, sss_count DESC, avg_score DESC
-       LIMIT ?`,
-      [limit],
-    );
-
-    const myRankRow = await ensureUserRank(req.user.id);
-    const globalEntries = getGlobalChatLeaderboardEntries();
-
-    const mergeUnique = (dbRows, extraRows, sortFn) => {
-      const seen = new Set();
-      const merged = [];
-      for (const r of dbRows || []) {
-        const key = String(r.user_id || r.display_name);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        merged.push(r);
-      }
-      for (const r of extraRows || []) {
-        const key = String(r.user_id || r.display_name);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        merged.push(r);
-      }
-      merged.sort(sortFn);
-      return merged.slice(0, limit);
-    };
-
-    const mergedTopRank = mergeUnique(topRankRows, globalEntries, (a, b) =>
-      (Number(b.rank_tier_index || 0) - Number(a.rank_tier_index || 0))
-      || (Number(b.rank_stars || 0) - Number(a.rank_stars || 0))
-      || (Number(b.rank_points || 0) - Number(a.rank_points || 0)));
-
-    const mergedTopKills = mergeUnique(topKillsRows, globalEntries, (a, b) =>
-      (Number(b.total_kills || 0) - Number(a.total_kills || 0))
-      || (Number(b.max_kills_in_match || 0) - Number(a.max_kills_in_match || 0)));
-
-    const mergedFastest = mergeUnique(fastestRows, globalEntries, (a, b) =>
-      (Number(b.cities_per_min || 0) - Number(a.cities_per_min || 0))
-      || (Number(a.best_duration_sec || 9999) - Number(b.best_duration_sec || 9999)));
-
-    const mergedStrategist = mergeUnique(strategistRows, globalEntries, (a, b) =>
-      (Number(b.high_grade_count || 0) - Number(a.high_grade_count || 0))
-      || (Number(b.sss_count || 0) - Number(a.sss_count || 0))
-      || (Number(b.avg_score || 0) - Number(a.avg_score || 0)));
+    const limit = Math.max(5, Math.min(LEADERBOARD_MAX_LIMIT, Math.floor(Number(req.query.limit) || 35)));
+    const [myRankRow, snap] = await Promise.all([
+      ensureUserRank(req.user.id),
+      loadLeaderboardSnapshot(),
+    ]);
 
     return res.json({
-      topRank: mergedTopRank.map((r, idx) => ({
-        position: idx + 1,
-        userId: r.user_id,
-        username: r.username,
-        displayName: r.display_name,
-        avatarUrl: r.avatar_url || null,
-        isBot: Boolean(r.is_bot),
-        isOnline: Boolean(r.is_online),
-        lastSeen: r.last_seen || null,
-        ...serializeRank(r),
-      })),
-      topKills: mergedTopKills.map((r, idx) => {
-        const t = getRankTier(r.rank_tier);
-        return {
-          position: idx + 1,
-          userId: r.user_id,
-          username: r.username,
-          displayName: r.display_name,
-          avatarUrl: r.avatar_url || null,
-          isBot: Boolean(r.is_bot),
-          isOnline: Boolean(r.is_online),
-          rankTier: t.code,
-          rankName: t.name,
-          rankIcon: t.icon,
-          totalKills: Number(r.total_kills || 0),
-          maxKillsInMatch: Number(r.max_kills_in_match || 0),
-          totalSiegeKilled: Number(r.total_siege_killed || 0),
-          totalMatches: Number(r.total_matches || 0),
-        };
-      }),
-      fastestCapture: mergedFastest.map((r, idx) => {
-        const t = getRankTier(r.rank_tier);
-        return {
-          position: idx + 1,
-          userId: r.user_id,
-          username: r.username,
-          displayName: r.display_name,
-          avatarUrl: r.avatar_url || null,
-          isBot: Boolean(r.is_bot),
-          isOnline: Boolean(r.is_online),
-          rankTier: t.code,
-          rankName: t.name,
-          rankIcon: t.icon,
-          citiesPerMin: Number(Number(r.cities_per_min || 0).toFixed(2)),
-          bestDurationSec: Number(r.best_duration_sec || 0),
-          maxCities: Number(r.max_cities || 0),
-        };
-      }),
-      topStrategist: mergedStrategist.map((r, idx) => {
-        const t = getRankTier(r.rank_tier);
-        return {
-          position: idx + 1,
-          userId: r.user_id,
-          username: r.username,
-          displayName: r.display_name,
-          avatarUrl: r.avatar_url || null,
-          isBot: Boolean(r.is_bot),
-          isOnline: Boolean(r.is_online),
-          rankTier: t.code,
-          rankName: t.name,
-          rankIcon: t.icon,
-          highGradeCount: Number(r.high_grade_count || 0),
-          sssCount: Number(r.sss_count || 0),
-          ssCount: Number(r.ss_count || 0),
-          sCount: Number(r.s_count || 0),
-          avgScore: Number(r.avg_score || 0),
-        };
-      }),
+      topRank: snap.topRank.slice(0, limit),
+      topKills: snap.topKills.slice(0, limit),
+      fastestCapture: snap.fastestCapture.slice(0, limit),
+      topStrategist: snap.topStrategist.slice(0, limit),
       myRank: serializeRank(myRankRow),
     });
   } catch (err) {

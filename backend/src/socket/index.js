@@ -64,6 +64,10 @@ import {
 } from '../services/worldChat.service.js';
 
 const roomSnapshots = new Map();
+const ROOM_SNAPSHOT_TTL_MS = 2 * 3600 * 1000; // Tự dọn snapshot phòng PvP treo quá 2 giờ
+const ROOM_SNAPSHOT_MAX_ENTRIES = 300;
+const SOCKET_SWEEP_INTERVAL_MS = 15 * 60 * 1000; // Quét dọn nhẹ mỗi 15 phút (<1ms)
+let socketSweepTimer = null;
 const disconnectGraceTimers = new Map(); // userId -> timeout handle
 const worldBattleGraceTimers = new Map(); // userId -> timeout handle (chờ 90s trước khi bàn giao trận World sang AI)
 const DISCONNECT_FORFEIT_MS = 90000; // 90s chờ kết nối lại trước khi xử thua bỏ trận Online/Rank
@@ -77,6 +81,28 @@ function cleanupExpiredInvites() {
   for (const [id, inv] of pendingInvites.entries()) {
     if (now - inv.createdAt > INVITE_TTL_MS) pendingInvites.delete(id);
   }
+}
+
+export function sweepStaleRoomSnapshots(now = Date.now()) {
+  let removed = 0;
+  for (const [rid, snap] of roomSnapshots.entries()) {
+    const ts = Number(snap?.ts || snap?.relayTs || 0);
+    if (!ts || now - ts > ROOM_SNAPSHOT_TTL_MS) {
+      roomSnapshots.delete(rid);
+      removed += 1;
+    }
+  }
+  if (roomSnapshots.size > ROOM_SNAPSHOT_MAX_ENTRIES) {
+    const oldest = Array.from(roomSnapshots.entries())
+      .sort((a, b) => Number(a[1]?.ts || 0) - Number(b[1]?.ts || 0));
+    const dropCount = roomSnapshots.size - Math.floor(ROOM_SNAPSHOT_MAX_ENTRIES * 0.85);
+    for (let i = 0; i < dropCount; i += 1) {
+      roomSnapshots.delete(oldest[i][0]);
+      removed += 1;
+    }
+  }
+  cleanupExpiredInvites();
+  return removed;
 }
 
 async function notifyFriendsPresence(io, userId, isOnline) {
@@ -97,6 +123,12 @@ export function setupSocket(io) {
   attachMatchmakingIO(io);
   attachWorldChatIO(io);
   attachLiveSnapshotGetter((rid) => roomSnapshots.get(rid) || null);
+  if (!socketSweepTimer) {
+    socketSweepTimer = setInterval(() => {
+      sweepStaleRoomSnapshots();
+    }, SOCKET_SWEEP_INTERVAL_MS);
+    if (socketSweepTimer.unref) socketSweepTimer.unref();
+  }
 
   function hasPendingChallengeForUser(userId) {
     if (!userId) return false;
@@ -782,19 +814,20 @@ export function setupSocket(io) {
           return;
         }
         const prevSaveTs = prev?.saveTs || 0;
+        const prevTouchTs = prev?.touchTs || 0;
         const shouldSave = !prev || now - prevSaveTs >= 5000;
+        const shouldTouch = shouldSave && (!prev || now - prevTouchTs >= 60000);
         roomSnapshots.set(roomId, {
           kind: 'CONQUEST',
           data: payload.snapshot,
           ts: now,
           relayTs: now,
           saveTs: shouldSave ? now : prevSaveTs,
+          touchTs: shouldTouch ? now : prevTouchTs,
         });
         if (shouldSave) {
           saveActiveMatchSnapshot(socket.user.id, { roomId, snapshot: payload.snapshot });
-          if (!prev || now - (prev.touchTs || 0) >= 60000) {
-            const curSnap = roomSnapshots.get(roomId);
-            if (curSnap) curSnap.touchTs = now;
+          if (shouldTouch) {
             touchRoomActivity(roomId);
           }
         }
