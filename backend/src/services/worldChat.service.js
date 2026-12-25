@@ -1025,8 +1025,9 @@ async function tryLlmReply(persona, historyMessages, userText) {
     }
   }
 
-  // 2. Google Gemini API (hỗ trợ cả khóa mới AQ. và AIza., tắt thinkingBudget để phản hồi <0.6s & không tốn token ẩn!)
+  // 2. Google Gemini API: tự nhận diện khóa Vertex AI Express Mode (`AQ.`) vs AI Studio (`AIza`)!
   if (geminiKey) {
+    const isVertexExpressKey = geminiKey.startsWith('AQ.');
     // Hợp nhất các turn liên tiếp cùng role theo chuẩn Gemini API
     const geminiContents = [];
     for (const t of turns) {
@@ -1051,22 +1052,22 @@ async function tryLlmReply(persona, historyMessages, userText) {
       try {
         const genConfig = { maxOutputTokens: 180, temperature: 0.85 };
         if (m.noThink) genConfig.thinkingConfig = { thinkingBudget: 0 };
-        const resp = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${m.id}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': geminiKey,
-            },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: systemPrompt }] },
-              contents: geminiContents,
-              generationConfig: genConfig,
-            }),
-            signal: controller.signal,
+        const endpoint = isVertexExpressKey
+          ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${m.id}:generateContent?key=${encodeURIComponent(geminiKey)}`
+          : `https://generativelanguage.googleapis.com/v1beta/models/${m.id}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': geminiKey,
           },
-        );
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: geminiContents,
+            generationConfig: genConfig,
+          }),
+          signal: controller.signal,
+        });
         if (resp.ok) {
           const data = await resp.json();
           const parts = data?.candidates?.[0]?.content?.parts || [];
@@ -1080,7 +1081,7 @@ async function tryLlmReply(persona, historyMessages, userText) {
           if (out) return out;
         } else {
           const errTxt = await resp.text().catch(() => '');
-          console.warn('[CHAT GEMINI ERR]', m.id, resp.status, errTxt.slice(0, 200));
+          console.warn('[CHAT GEMINI ERR]', isVertexExpressKey ? 'vertex' : 'aistudio', m.id, resp.status, errTxt.slice(0, 200));
         }
       } catch (e) {
         console.warn('[CHAT GEMINI EXC]', m.id, e?.message || e);
