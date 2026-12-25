@@ -2170,41 +2170,133 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
     unproject: unprojectToAtlas,
   };
 
-  // Chiếu đa giác lãnh thổ cố định từ bản đồ chính & đặt nhãn nhẹ gọn "Tên Vùng (Chủ Kiểm Soát)" cho MỌI vùng!
-  const territoryPolygons = allRegionEntries
-    .map((re) => {
-      const poly = MAP_PROVINCE_BY_CODE[re.regionCode];
-      if (!poly?.points?.length) return null;
-      const pts = poly.points.map(([px, py]) => projectGeo(px, py));
-      const regNodes = nodes.filter((n) => n.originRegionCode === re.regionCode);
-      let lx;
-      let ly;
-      if (regNodes.length) {
-        lx = regNodes.reduce((s, n) => s + n.x, 0) / regNodes.length;
-        ly = Math.min(...regNodes.map((n) => n.y)) - 108;
-      } else {
-        const lbl = projectGeo(poly.label[0], poly.label[1]);
-        lx = lbl.x;
-        ly = lbl.y;
-      }
-      const cleanOwner = String(re.ownerName || '').replace(/\s*\([^)]*\)\s*$/g, '').trim();
-      const sameOwner = !cleanOwner || cleanOwner.toLowerCase() === String(re.regionName || '').toLowerCase();
+  // Đảm bảo MỌI vùng có thành thật trên bản đồ đều có entry trong danh sách nhãn vùng (không bỏ sót vùng trực thuộc nào!)
+  const entryCodeSet = new Set(allRegionEntries.map((r) => r.regionCode));
+  const factionByIdQuick = new Map(selectedFactions.map((f) => [f.id, f]));
+  for (const n of nodes) {
+    if (!n?.isDbCity || !n.originRegionCode || entryCodeSet.has(n.originRegionCode)) continue;
+    entryCodeSet.add(n.originRegionCode);
+    const exReg = regionsByCode[n.originRegionCode];
+    const exPoly = MAP_PROVINCE_BY_CODE[n.originRegionCode];
+    const fObj = factionByIdQuick.get(n.ownerId);
+    const cleanOwner = String(fObj?.empireName || fObj?.regionName || fObj?.baseName || fObj?.name || '')
+      .replace(/\s*\([^)]*\)\s*$/g, '')
+      .trim();
+    allRegionEntries.push({
+      regionCode: n.originRegionCode,
+      regionName: exReg?.name || exPoly?.name || n.originRegionName || n.originRegionCode,
+      regionShort: exReg?.short || exPoly?.short || n.originRegionCode,
+      ownerFactionId: fObj?.id || null,
+      ownerName: cleanOwner || exReg?.name || n.originRegionCode,
+      ownerColor: fObj?.color || '#c9a65a',
+      isSubordinate: true,
+      share: 100,
+    });
+  }
+
+  // Tìm điểm đặt nhãn tối ưu quanh trọng tâm cụm thành (nằm ngay giữa vùng đất, né thành trì, không bị kéo lệch lên đỉnh!)
+  const pickBestLabelPos = (clusterNodes, fallbackX, fallbackY) => {
+    if (!clusterNodes.length) {
       return {
-        regionCode: re.regionCode,
-        regionName: re.regionName,
-        regionShort: re.regionShort,
-        ownerFactionId: re.ownerFactionId,
-        ownerName: cleanOwner || re.regionName,
-        ownerColor: re.ownerColor,
-        isSubordinate: re.isSubordinate,
-        share: re.share,
-        points: pts,
-        labelX: Math.round(Math.max(240, Math.min(W - 240, lx))),
-        labelY: Math.round(Math.max(92, Math.min(H - 92, ly))),
-        bannerText: sameOwner ? re.regionName : `${re.regionName} (${cleanOwner})`,
+        x: Math.round(Math.max(240, Math.min(W - 240, fallbackX))),
+        y: Math.round(Math.max(92, Math.min(H - 92, fallbackY))),
       };
-    })
-    .filter(Boolean);
+    }
+    const cx = clusterNodes.reduce((s, n) => s + n.x, 0) / clusterNodes.length;
+    const cy = clusterNodes.reduce((s, n) => s + n.y, 0) / clusterNodes.length;
+    const offsets = [
+      [0, -96], [0, 96], [0, 0],
+      [-145, -70], [145, -70], [-145, 70], [145, 70],
+      [-180, 0], [180, 0], [0, -145], [0, 145],
+    ];
+    let best = { x: cx, y: cy - 96 };
+    let bestScore = -Infinity;
+    for (let oi = 0; oi < offsets.length; oi += 1) {
+      const tx = Math.max(240, Math.min(W - 240, cx + offsets[oi][0]));
+      const ty = Math.max(92, Math.min(H - 92, cy + offsets[oi][1]));
+      let minDist = Infinity;
+      for (let ni = 0; ni < nodes.length; ni += 1) {
+        const d = Math.hypot(nodes[ni].x - tx, nodes[ni].y - ty);
+        if (d < minDist) minDist = d;
+      }
+      // Ưu tiên điểm cách xa thành gần nhất (tối đa tới 220px) nhưng vẫn gần trọng tâm vùng đất
+      const distFromCenter = Math.hypot(tx - cx, ty - cy);
+      const score = Math.min(220, minDist) - distFromCenter * 0.22;
+      if (score > bestScore) {
+        bestScore = score;
+        best = { x: tx, y: ty };
+      }
+    }
+    return { x: Math.round(best.x), y: Math.round(best.y) };
+  };
+
+  // Chiếu đa giác lãnh thổ cố định từ bản đồ chính & đặt nhãn nhẹ gọn "Tên Vùng (Chủ Kiểm Soát)" cho MỌI vùng!
+  const territoryPolygons = [];
+  for (const re of allRegionEntries) {
+    const poly = MAP_PROVINCE_BY_CODE[re.regionCode];
+    const pts = poly?.points?.length ? poly.points.map(([px, py]) => projectGeo(px, py)) : [];
+    const regNodes = nodes.filter((n) => n.isDbCity && (n.originRegionCode === re.regionCode || n.regionCode === re.regionCode));
+    if (!pts.length && !regNodes.length) continue;
+
+    const lblFallback = poly?.label ? projectGeo(poly.label[0], poly.label[1]) : { x: W / 2, y: H / 2 };
+    const cleanOwner = String(re.ownerName || '').replace(/\s*\([^)]*\)\s*$/g, '').trim();
+    const sameOwner = !cleanOwner || cleanOwner.toLowerCase() === String(re.regionName || '').toLowerCase();
+    const bannerText = sameOwner ? re.regionName : `${re.regionName} (${cleanOwner})`;
+
+    // Nếu 1 vùng bị chia thành 2 cụm thành cách xa nhau trên bản đồ lớn (>1500px), đặt nhãn tại cả cụm chính lẫn cụm phụ để không bị trống vùng!
+    let extraLabelAnchors = [];
+    let mainPos = pickBestLabelPos(regNodes, lblFallback.x, lblFallback.y);
+    if (regNodes.length >= 4) {
+      let farA = regNodes[0];
+      let farB = regNodes[0];
+      let maxPairDist = 0;
+      for (let i = 0; i < regNodes.length; i += 1) {
+        for (let j = i + 1; j < regNodes.length; j += 1) {
+          const d = Math.hypot(regNodes[i].x - regNodes[j].x, regNodes[i].y - regNodes[j].y);
+          if (d > maxPairDist) {
+            maxPairDist = d;
+            farA = regNodes[i];
+            farB = regNodes[j];
+          }
+        }
+      }
+      if (maxPairDist > 1550) {
+        const groupA = [];
+        const groupB = [];
+        for (const rn of regNodes) {
+          const dA = Math.hypot(rn.x - farA.x, rn.y - farA.y);
+          const dB = Math.hypot(rn.x - farB.x, rn.y - farB.y);
+          if (dA <= dB) groupA.push(rn);
+          else groupB.push(rn);
+        }
+        const bigger = groupA.length >= groupB.length ? groupA : groupB;
+        const smaller = groupA.length >= groupB.length ? groupB : groupA;
+        mainPos = pickBestLabelPos(bigger, lblFallback.x, lblFallback.y);
+        if (smaller.length >= 2) {
+          const subPos = pickBestLabelPos(smaller, lblFallback.x, lblFallback.y);
+          if (Math.hypot(subPos.x - mainPos.x, subPos.y - mainPos.y) > 950) {
+            extraLabelAnchors = [subPos];
+          }
+        }
+      }
+    }
+
+    territoryPolygons.push({
+      regionCode: re.regionCode,
+      regionName: re.regionName,
+      regionShort: re.regionShort,
+      ownerFactionId: re.ownerFactionId,
+      ownerName: cleanOwner || re.regionName,
+      ownerColor: re.ownerColor,
+      isSubordinate: re.isSubordinate,
+      share: re.share,
+      points: pts,
+      labelX: mainPos.x,
+      labelY: mainPos.y,
+      extraLabelAnchors,
+      bannerText,
+    });
+  }
 
   // Chống đè nhãn nhẹ giữa các khu vực gần nhau để MỌI vùng đều đọc rõ ràng
   for (let i = 0; i < territoryPolygons.length; i += 1) {
@@ -2212,7 +2304,7 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
       const a = territoryPolygons[i];
       const b = territoryPolygons[j];
       if (Math.abs(a.labelX - b.labelX) < 380 && Math.abs(a.labelY - b.labelY) < 62) {
-        const shift = Math.ceil((64 - Math.abs(a.labelY - b.labelY)) / 2);
+        const shift = Math.ceil((66 - Math.abs(a.labelY - b.labelY)) / 2);
         if (a.labelY <= b.labelY) {
           a.labelY = Math.max(76, a.labelY - shift);
           b.labelY = Math.min(H - 76, b.labelY + shift);

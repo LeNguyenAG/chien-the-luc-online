@@ -3126,12 +3126,12 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
   // 0. Không phủ màu đục hay lưới ô vuông đè lên bản đồ gốc Đại Hán — giữ nguyên địa hình sắc nét, không trộn màu hay tối đen 4 góc!
 
   // 0b. Đường biên giới & vùng lãnh thổ ĐỒNG BỘ MÀU TRỰC TIẾP KHI CHIẾM THÀNH (toàn vùng hoặc chia 2 màu tỷ lệ!)
+  // Gom nhãn vùng vào `pendingRegionLabels` để vẽ ở CUỐI CÙNG (TRÊN núi, sông, rừng, cửa ải -> 0% bị che khuất!)
+  const pendingRegionLabels = [];
   if (terrainFeatures.territoryPolygons?.length) {
     ctx.save();
     ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
     for (const tp of terrainFeatures.territoryPolygons) {
-      if (!tp.points?.length) continue;
-
       // Tính màu chủ quản THỰC TẾ của vùng đất này dựa trên các thành đang chiếm trong trận!
       let fillStyle = tp.ownerColor || '#c9a65a';
       let strokeColor = tp.ownerColor || '#e2c47a';
@@ -3175,76 +3175,67 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
           } else if (ranked.length >= 2) {
             isLiveSplit = true;
             strokeColor = ranked[0].color;
-            let minX = Infinity; let maxX = -Infinity;
-            for (let pi = 0; pi < tp.points.length; pi += 1) {
-              if (tp.points[pi].x < minX) minX = tp.points[pi].x;
-              if (tp.points[pi].x > maxX) maxX = tp.points[pi].x;
+            if (tp.points?.length) {
+              let minX = Infinity; let maxX = -Infinity;
+              for (let pi = 0; pi < tp.points.length; pi += 1) {
+                if (tp.points[pi].x < minX) minX = tp.points[pi].x;
+                if (tp.points[pi].x > maxX) maxX = tp.points[pi].x;
+              }
+              const grad = ctx.createLinearGradient(minX, 0, Math.max(minX + 10, maxX), 0);
+              let cursor = 0;
+              ranked.forEach((sh, si) => {
+                const start = Math.max(0, Math.min(1, cursor));
+                const end = si === ranked.length - 1 ? 1 : Math.max(start, Math.min(1, cursor + sh.cnt / regCities.length));
+                grad.addColorStop(start, sh.color);
+                grad.addColorStop(Math.max(start, end - 0.015), sh.color);
+                cursor = end;
+              });
+              fillStyle = grad;
             }
-            const grad = ctx.createLinearGradient(minX, 0, Math.max(minX + 10, maxX), 0);
-            let cursor = 0;
-            ranked.forEach((sh, si) => {
-              const start = Math.max(0, Math.min(1, cursor));
-              const end = si === ranked.length - 1 ? 1 : Math.max(start, Math.min(1, cursor + sh.cnt / regCities.length));
-              grad.addColorStop(start, sh.color);
-              grad.addColorStop(Math.max(start, end - 0.015), sh.color);
-              cursor = end;
-            });
-            fillStyle = grad;
             liveBanner = `${baseRegionTitle} (${ranked.slice(0, 2).map((s) => `${s.pct}% ${s.short}`).join(' · ')})`;
           }
         }
       }
 
-      ctx.beginPath();
-      ctx.moveTo(tp.points[0].x, tp.points[0].y);
-      for (let i = 1; i < tp.points.length; i += 1) ctx.lineTo(tp.points[i].x, tp.points[i].y);
-      ctx.closePath();
+      if (tp.points?.length) {
+        ctx.beginPath();
+        ctx.moveTo(tp.points[0].x, tp.points[0].y);
+        for (let i = 1; i < tp.points.length; i += 1) ctx.lineTo(tp.points[i].x, tp.points[i].y);
+        ctx.closePath();
 
-      ctx.globalAlpha = isLiveSplit ? 0.14 : (tp.isSubordinate ? 0.12 : 0.1);
-      ctx.fillStyle = fillStyle;
-      ctx.fill();
+        ctx.globalAlpha = isLiveSplit ? 0.14 : (tp.isSubordinate ? 0.12 : 0.1);
+        ctx.fillStyle = fillStyle;
+        ctx.fill();
 
-      ctx.globalAlpha = tp.isSubordinate ? 0.72 : 0.65;
-      ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = tp.isSubordinate ? 5.6 : 4.6;
-      if (tp.isSubordinate || isLiveSplit) ctx.setLineDash([22, 12]);
-      else ctx.setLineDash([14, 9]);
-      ctx.stroke();
-      ctx.setLineDash([]);
+        ctx.globalAlpha = tp.isSubordinate ? 0.72 : 0.65;
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = tp.isSubordinate ? 5.6 : 4.6;
+        if (tp.isSubordinate || isLiveSplit) ctx.setLineDash([22, 12]);
+        else ctx.setLineDash([14, 9]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
-      // Nhãn địa danh viết nhẹ, rõ ràng cho MỌI khu vực trên bản đồ (luôn kẹp trong khung, không bao giờ mất tên!)
-      ctx.globalAlpha = 0.86;
-      ctx.font = (tp.isSubordinate || isLiveSplit)
-        ? '800 30px "Segoe UI", Inter, system-ui, sans-serif'
-        : '800 34px "Segoe UI", Inter, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const tw = ctx.measureText(liveBanner).width;
-      const boxW = tw + 34;
-      const boxH = 46;
-      const drawX = Math.max(boxW / 2 + 24, Math.min(W - boxW / 2 - 24, tp.labelX));
-      const drawY = Math.max(boxH / 2 + 24, Math.min(H - boxH / 2 - 24, tp.labelY));
-      const rx = drawX - boxW / 2;
-      const ry = drawY - boxH / 2;
-      const rr = 12;
-      ctx.beginPath();
-      ctx.moveTo(rx + rr, ry);
-      ctx.lineTo(rx + boxW - rr, ry);
-      ctx.quadraticCurveTo(rx + boxW, ry, rx + boxW, ry + rr);
-      ctx.lineTo(rx + boxW, ry + boxH - rr);
-      ctx.quadraticCurveTo(rx + boxW, ry + boxH, rx + boxW - rr, ry + boxH);
-      ctx.lineTo(rx + rr, ry + boxH);
-      ctx.quadraticCurveTo(rx, ry + boxH, rx, ry + boxH - rr);
-      ctx.lineTo(rx, ry + rr);
-      ctx.quadraticCurveTo(rx, ry, rx + rr, ry);
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(12, 10, 7, 0.68)';
-      ctx.fill();
-      ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = 2.4;
-      ctx.stroke();
-      ctx.fillStyle = (tp.isSubordinate || isLiveSplit) ? '#ffe9a8' : '#fff7dc';
-      ctx.fillText(liveBanner, drawX, drawY + 1);
+      pendingRegionLabels.push({
+        labelX: tp.labelX,
+        labelY: tp.labelY,
+        liveBanner,
+        strokeColor,
+        isSubordinate: tp.isSubordinate,
+        isLiveSplit,
+      });
+      if (Array.isArray(tp.extraLabelAnchors)) {
+        for (const anc of tp.extraLabelAnchors) {
+          pendingRegionLabels.push({
+            labelX: anc.x,
+            labelY: anc.y,
+            liveBanner,
+            strokeColor,
+            isSubordinate: tp.isSubordinate,
+            isLiveSplit,
+          });
+        }
+      }
     }
     ctx.restore();
   }
@@ -3736,6 +3727,47 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
         ctx.fillText(pTxt, 0, 40);
       }
       ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // 7. VẼ NHÃN TÊN TỪNG KHU VỰC Ở LỚP TRÊN CÙNG CỦA ĐỊA HÌNH (SAU NÚI, SÔNG, RỪNG, CỬA ẢI -> 0% BỊ CHE KHUẤT!)
+  if (pendingRegionLabels.length) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let li = 0; li < pendingRegionLabels.length; li += 1) {
+      const lb = pendingRegionLabels[li];
+      ctx.globalAlpha = 0.9;
+      ctx.font = (lb.isSubordinate || lb.isLiveSplit)
+        ? '800 30px "Segoe UI", Inter, system-ui, sans-serif'
+        : '800 34px "Segoe UI", Inter, system-ui, sans-serif';
+      const tw = ctx.measureText(lb.liveBanner).width;
+      const boxW = tw + 34;
+      const boxH = 46;
+      const drawX = Math.max(boxW / 2 + 24, Math.min(W - boxW / 2 - 24, lb.labelX));
+      const drawY = Math.max(boxH / 2 + 24, Math.min(H - boxH / 2 - 24, lb.labelY));
+      const rx = drawX - boxW / 2;
+      const ry = drawY - boxH / 2;
+      const rr = 12;
+      ctx.beginPath();
+      ctx.moveTo(rx + rr, ry);
+      ctx.lineTo(rx + boxW - rr, ry);
+      ctx.quadraticCurveTo(rx + boxW, ry, rx + boxW, ry + rr);
+      ctx.lineTo(rx + boxW, ry + boxH - rr);
+      ctx.quadraticCurveTo(rx + boxW, ry + boxH, rx + boxW - rr, ry + boxH);
+      ctx.lineTo(rx + rr, ry + boxH);
+      ctx.quadraticCurveTo(rx, ry + boxH, rx, ry + boxH - rr);
+      ctx.lineTo(rx, ry + rr);
+      ctx.quadraticCurveTo(rx, ry, rx + rr, ry);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(12, 10, 7, 0.74)';
+      ctx.fill();
+      ctx.strokeStyle = lb.strokeColor;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.fillStyle = (lb.isSubordinate || lb.isLiveSplit) ? '#ffe9a8' : '#fff7dc';
+      ctx.fillText(lb.liveBanner, drawX, drawY + 1);
     }
     ctx.restore();
   }
