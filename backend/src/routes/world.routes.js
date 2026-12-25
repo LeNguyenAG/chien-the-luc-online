@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.middleware.js';
+import { createRateLimiter } from '../middleware/rateLimit.middleware.js';
 import {
   autoJoinPublicWorld,
   createSeasonWorld,
@@ -19,6 +20,13 @@ import {
 } from '../services/worldSimulator.service.js';
 
 const router = Router();
+const worldCreateLimiter = createRateLimiter({
+  windowMs: 60000,
+  max: 12,
+  keyFn: (req) => `wcreate:${req.user?.id || req.ip}`,
+  code: 'WORLD_CREATE_RATE_LIMITED',
+  message: 'Bạn tạo/ghép Chiến Khu quá nhanh, vui lòng chờ vài giây.',
+});
 
 // GET /api/worlds/overview — Toàn bộ Chiến Khu đang mở (#01, #02...), điểm trình độ & chiến tích mùa giải
 router.get('/overview', requireAuth, async (req, res) => {
@@ -43,7 +51,7 @@ router.get('/trophies/me', requireAuth, async (req, res) => {
 });
 
 // POST /api/worlds/auto-join — Tự động ghép ngang trình vào Chiến Khu 22 vùng (tự chia Map # mới nếu đông)
-router.post('/auto-join', requireAuth, async (req, res) => {
+router.post('/auto-join', requireAuth, worldCreateLimiter, async (req, res) => {
   try {
     const preferredRegion = req.body?.preferredRegion || null;
     const detail = await autoJoinPublicWorld(req.user.id, preferredRegion);
@@ -65,7 +73,7 @@ router.post('/auto-join', requireAuth, async (req, res) => {
 });
 
 // POST /api/worlds/create — Tạo Chiến Khu riêng (Mời Bạn + Bot) hoặc Chiến Khu Solo Bot 22 vùng
-router.post('/create', requireAuth, async (req, res) => {
+router.post('/create', requireAuth, worldCreateLimiter, async (req, res) => {
   try {
     const { mode = 'FRIENDS_PRIVATE', name = '', preferredRegion = null } = req.body || {};
     const safeMode = mode === 'SOLO_BOT' ? 'SOLO_BOT' : (mode === 'PUBLIC_MATCH' ? 'PUBLIC_MATCH' : 'FRIENDS_PRIVATE');
@@ -121,6 +129,8 @@ router.post('/:worldId/battle', requireAuth, async (req, res) => {
     const payload = req.body || {};
     const result = await recordWorldBattle(req.params.worldId, payload, {
       isAiDefense: Boolean(payload.isAiDefense),
+      actorUserId: req.user.id,
+      actorRole: req.user.systemRole,
     });
     const participantEmpires = (payload.participants || []).map((p) => p?.empireCode || p?.regionCode).filter(Boolean);
     clearLiveBattleForEmpires(result?.world?.id || req.params.worldId, participantEmpires, req.user.id);
@@ -153,7 +163,8 @@ router.post('/:worldId/battle', requireAuth, async (req, res) => {
     return res.json(result);
   } catch (err) {
     console.error('[WORLDS BATTLE]', err);
-    return res.status(500).json({ message: err?.message || 'Không thể cập nhật kết quả Chiến Khu.' });
+    const status = Number(err?.statusCode || 500);
+    return res.status(status).json({ message: err?.message || 'Không thể cập nhật kết quả Chiến Khu.' });
   }
 });
 

@@ -288,6 +288,7 @@ const showDayClock = ref(true); // Đồng hồ Ngày / Đêm nhỏ gọn trên 
 const clockDesktopEl = ref(null);
 const clockMobileEl = ref(null);
 let lastRenderedClockStr = '08:00'; // Cập nhật thẳng vào DOM textContent (0 Vue VDOM diff — không gây lag 24Hz!)
+let currentFrameDayNight = { cannonRangeMult: 1, archerRangeMult: 1 };
 let worldLiveSnapAccum = 0;
 let unsubWorldSpectate = null;
 
@@ -4803,7 +4804,7 @@ function updateSimulation(dt) {
   }
 
   // Hệ số tầm bắn Pháo & Cung theo Ngày/Đêm (ban đêm thiếu ánh sáng -> phải lại gần hơn mới bắn được!)
-  const simDayNight = computeDayNightCycle(state.elapsed, state.weather?.code);
+  const simDayNight = computeBattleDayNight(state.elapsed, state.weather?.code);
   const cannonNightMult = simDayNight.cannonRangeMult ?? 1.0;
   const archerNightMult = simDayNight.archerRangeMult ?? 1.0;
 
@@ -6720,7 +6721,7 @@ function drawArcherTower(ctx, tw) {
     ctx.lineWidth = 2.6;
     ctx.setLineDash([12, 10]);
     ctx.beginPath();
-    const twRangeMult = computeDayNightCycle(state?.elapsed || 0, state?.weather?.code).archerRangeMult ?? 1;
+    const twRangeMult = currentFrameDayNight?.archerRangeMult ?? 1;
     ctx.arc(x, y, (tw.range || 380) * twRangeMult, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
@@ -6911,7 +6912,7 @@ function drawAmbushCannon(ctx, ac) {
     ctx.lineWidth = 3;
     ctx.setLineDash([14, 10]);
     ctx.beginPath();
-    const acRangeMult = computeDayNightCycle(state?.elapsed || 0, state?.weather?.code).cannonRangeMult ?? 1;
+    const acRangeMult = currentFrameDayNight?.cannonRangeMult ?? 1;
     ctx.arc(x, y, (ac.range || 470) * acRangeMult, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
@@ -7812,6 +7813,7 @@ function render() {
   }
   const EMPTY_ARR = [];
   const dayNightNow = computeBattleDayNight(state.elapsed || 0, state.weather?.code || 'QUANG_DANG');
+  currentFrameDayNight = dayNightNow;
   if (lastRenderedClockStr !== dayNightNow.clockStr) {
     lastRenderedClockStr = dayNightNow.clockStr;
     if (clockDesktopEl.value) clockDesktopEl.value.textContent = dayNightNow.clockStr;
@@ -11128,7 +11130,7 @@ onBeforeUnmount(() => {
 .nic-demob-btn{background:linear-gradient(135deg,#15803d,#166534);border-color:#86efac;color:#ecfdf5}
 .nic-req-btn{background:linear-gradient(135deg,#0284c7,#0369a1);border-color:#7dd3fc;color:#f0f9ff}
 
-.req-supply-backdrop{position:fixed;inset:0;z-index:85;background:rgba(6,10,18,.74);backdrop-filter:blur(4px);display:grid;place-items:center;padding:14px}
+.req-supply-backdrop{position:fixed;inset:0;z-index:85;background:rgba(6,10,18,.84);display:grid;place-items:center;padding:14px}
 .req-supply-modal{width:min(640px,96vw);max-height:84vh;display:flex;flex-direction:column;gap:10px;padding:16px 18px;border-radius:14px;background:linear-gradient(175deg,rgba(20,28,44,.98),rgba(11,16,28,.98));border:1px solid rgba(230,184,92,.48);box-shadow:0 20px 52px rgba(0,0,0,.68);color:#f7eedb}
 .rsm-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 .rsm-eyebrow{display:block;font-size:.7rem;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#7dd3fc}

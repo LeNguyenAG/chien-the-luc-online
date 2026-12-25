@@ -195,34 +195,85 @@ router.get('/profile', requireAuth, async (req, res) => {
   }
 });
 
-// PUT /api/player/campaign — Đồng bộ tiến trình chiến dịch
+// PUT /api/player/campaign — Đồng bộ tiến trình chiến dịch (có ràng buộc chống tự sửa vàng / nâng cấp miễn phí)
 router.put('/campaign', requireAuth, async (req, res) => {
   try {
     await ensurePlayerProfile(req.user.id, req.user.displayName);
     const body = req.body || {};
-    const clearedStages = Array.isArray(body.clearedStages)
+    const prevProfile = await loadFullProfile(req.user.id, req.user.displayName);
+    const prevCleared = Array.isArray(prevProfile.campaign.clearedStages) ? prevProfile.campaign.clearedStages : [];
+    const prevGold = Math.max(0, Math.floor(Number(prevProfile.campaign.gold) || 0));
+    const isFreshCloudAccount = prevCleared.length === 0 && prevGold === 0;
+
+    const rawClearedStages = Array.isArray(body.clearedStages)
       ? Array.from(new Set(body.clearedStages.filter((id) => Boolean(CAMPAIGN_STAGE_BY_ID[id]))))
       : [];
-    const stageStars = body.stageStars && typeof body.stageStars === 'object' ? body.stageStars : {};
-    const prevProfile = await loadFullProfile(req.user.id, req.user.displayName);
-    const incomingCitadel = body.citadelUpgrades && typeof body.citadelUpgrades === 'object'
-      ? body.citadelUpgrades
-      : prevProfile.campaign.citadelUpgrades;
+    const requestedGold = Math.max(0, Math.floor(Number(body.gold) || 0));
+    const isExplicitReset = requestedGold === 0 && rawClearedStages.length === 0;
+
+    // Tài khoản đã có dữ liệu trên server không được tự bơm thêm ải qua PUT (phải qua POST /stage-clear), trừ trường hợp Reset về 0
+    const clearedStages = isExplicitReset
+      ? []
+      : isFreshCloudAccount
+        ? rawClearedStages
+        : prevCleared;
+
+    const rawStageStars = body.stageStars && typeof body.stageStars === 'object' ? body.stageStars : {};
+    const stageStars = {};
+    for (const sid of clearedStages) {
+      const prevS = Number(prevProfile.campaign.stageStars?.[sid] || 0);
+      const reqS = Math.max(1, Math.min(3, Math.floor(Number(rawStageStars?.[sid]) || 1)));
+      stageStars[sid] = isFreshCloudAccount ? reqS : Math.max(1, prevS || reqS);
+    }
+
+    // Chống bơm vàng:
+    // - Nếu là Reset: về 0.
+    // - Nếu tài khoản mới đồng bộ từ localStorage: giới hạn tối đa hợp lý theo số ải đã vượt (<= 15.000 vàng).
+    // - Nếu tài khoản đã có tiến trình server: PUT tuyệt đối không được tăng vàng (tăng vàng phải qua POST /stage-clear!).
+    let gold = prevGold;
+    if (isExplicitReset) {
+      gold = 0;
+    } else if (isFreshCloudAccount) {
+      const maxMigrationGold = Math.min(
+        15000,
+        500 + clearedStages.reduce((sum, sid) => sum + Math.round((CAMPAIGN_STAGE_BY_ID[sid]?.rewardGold || 0) * 1.6), 0),
+      );
+      gold = Math.min(requestedGold, maxMigrationGold);
+    } else {
+      gold = Math.min(requestedGold, prevGold);
+    }
+
+    // Chống nâng cấp miễn phí qua PUT:
+    // - Nếu Reset: đặt lại toàn bộ về Lv.1.
+    // - Nếu đã có dữ liệu server: cấp nâng cấp không được vượt quá cấp đang lưu trên server (nâng cấp phải qua POST .../upgrade!).
     const defCit = createDefaultCitadelUpgrades();
+    const prevTroops = prevProfile.campaign.troopUpgrades || { attack: 1, defense: 1, regen: 1 };
+    const prevCit = prevProfile.campaign.citadelUpgrades || defCit;
+    const incomingCitadel = body.citadelUpgrades && typeof body.citadelUpgrades === 'object' ? body.citadelUpgrades : prevCit;
     const safeCitadel = {};
     for (const k of Object.keys(defCit)) {
-      safeCitadel[k] = Math.max(1, Math.min(CITADEL_UPGRADES[k]?.maxLevel || 20, Number(incomingCitadel?.[k]) || 1));
+      const maxLv = CITADEL_UPGRADES[k]?.maxLevel || 20;
+      const reqLv = Math.max(1, Math.min(maxLv, Math.floor(Number(incomingCitadel?.[k]) || 1)));
+      if (isExplicitReset) safeCitadel[k] = 1;
+      else if (isFreshCloudAccount) safeCitadel[k] = Math.min(reqLv, Math.min(maxLv, 1 + Math.floor(clearedStages.length / 2)));
+      else safeCitadel[k] = Math.min(reqLv, Number(prevCit[k] || 1));
     }
-    const troopUpgrades = body.troopUpgrades && typeof body.troopUpgrades === 'object'
-      ? {
-          attack: Math.max(1, Math.min(CAMPAIGN_ECONOMY.maxLevel, Number(body.troopUpgrades.attack) || 1)),
-          defense: Math.max(1, Math.min(CAMPAIGN_ECONOMY.maxLevel, Number(body.troopUpgrades.defense) || 1)),
-          regen: Math.max(1, Math.min(CAMPAIGN_ECONOMY.maxLevel, Number(body.troopUpgrades.regen) || 1)),
-          citadel: safeCitadel,
-        }
-      : { attack: 1, defense: 1, regen: 1, citadel: safeCitadel };
-    const gold = Math.max(0, Math.floor(Number(body.gold) || 0));
-    const unlockedChapters = Math.max(1, Math.min(CAMPAIGN_CHAPTERS.length, Number(body.unlockedChapters) || 1));
+
+    const clampTroopLv = (key) => {
+      const reqLv = Math.max(1, Math.min(CAMPAIGN_ECONOMY.maxLevel, Math.floor(Number(body.troopUpgrades?.[key]) || 1)));
+      if (isExplicitReset) return 1;
+      if (isFreshCloudAccount) return Math.min(reqLv, Math.min(CAMPAIGN_ECONOMY.maxLevel, 1 + clearedStages.length));
+      return Math.min(reqLv, Number(prevTroops[key] || 1));
+    };
+    const troopUpgrades = {
+      attack: clampTroopLv('attack'),
+      defense: clampTroopLv('defense'),
+      regen: clampTroopLv('regen'),
+      citadel: safeCitadel,
+    };
+
+    const unlockedMeta = getUnlockedContent(clearedStages);
+    const unlockedChapters = Math.max(1, Math.min(CAMPAIGN_CHAPTERS.length, unlockedMeta.clearedChapters + 1));
 
     await pool.query(
       `UPDATE player_campaign

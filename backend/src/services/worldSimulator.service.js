@@ -15,6 +15,40 @@ const BOT_INVASION_COOLDOWN_MS = 85 * 1000; // Tối thiểu 85s giữa 2 lần 
 let ioRef = null;
 let botInvasionHandler = null;
 let simTimer = null;
+let isTickingLivingWorlds = false;
+let lastSimMemorySweepMs = 0;
+const SIM_SNAPSHOT_TTL_MS = 30 * 60 * 1000; // Dọn snapshot spectate quá 30 phút
+
+export function sweepWorldSimulatorMemory(now = Date.now()) {
+  let removed = 0;
+  // 1. Dọn cooldown chiến thư đã hết hạn
+  for (const [uid, nextOk] of botInvasionCooldown.entries()) {
+    if (now >= Number(nextOk || 0)) {
+      botInvasionCooldown.delete(uid);
+      removed += 1;
+    }
+  }
+  // 2. Thu thập các battleId đang còn sống để xóa snapshot mồ côi hoặc quá hạn 30 phút
+  const activeBattleIds = new Set();
+  for (const [wid, bMap] of liveBattlesByWorld.entries()) {
+    if (!bMap || bMap.size === 0) {
+      if (!watchedWorlds.has(wid)) {
+        liveBattlesByWorld.delete(wid);
+        removed += 1;
+      }
+      continue;
+    }
+    for (const bid of bMap.keys()) activeBattleIds.add(bid);
+  }
+  for (const [bid, snap] of liveSnapshotsByBattle.entries()) {
+    const expired = now - Number(snap?.updatedAt || 0) > SIM_SNAPSHOT_TTL_MS;
+    if (expired || !activeBattleIds.has(bid)) {
+      liveSnapshotsByBattle.delete(bid);
+      removed += 1;
+    }
+  }
+  return removed;
+}
 
 const watchedWorlds = new Map(); // worldId -> { lastActivityMs }
 const liveBattlesByWorld = new Map(); // worldId -> Map<battleId, LiveBattle>
@@ -542,13 +576,30 @@ async function tickSingleWorld(worldId) {
   }
 }
 
-async function tickLivingWorlds() {
-  const now = Date.now();
-  for (const [worldId, meta] of Array.from(watchedWorlds.entries())) {
-    if (now - meta.lastActivityMs > WATCH_TTL_MS) {
-      watchedWorlds.delete(worldId);
-      continue;
+export async function tickLivingWorlds() {
+  if (isTickingLivingWorlds) return { skipped: true };
+  isTickingLivingWorlds = true;
+  let processed = 0;
+  try {
+    const now = Date.now();
+    for (const [worldId, meta] of Array.from(watchedWorlds.entries())) {
+      if (now - meta.lastActivityMs > WATCH_TTL_MS) {
+        watchedWorlds.delete(worldId);
+        continue;
+      }
+      try {
+        await tickSingleWorld(worldId);
+        processed += 1;
+      } catch (err) {
+        console.warn('[WORLD SIM SINGLE]', worldId, err?.message || err);
+      }
     }
-    await tickSingleWorld(worldId);
+    if (now - lastSimMemorySweepMs >= 5 * 60 * 1000) {
+      lastSimMemorySweepMs = now;
+      sweepWorldSimulatorMemory(now);
+    }
+    return { skipped: false, processed };
+  } finally {
+    isTickingLivingWorlds = false;
   }
 }

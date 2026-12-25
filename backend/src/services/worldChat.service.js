@@ -956,10 +956,20 @@ function detectViIntent(lower) {
   return 'casual_chat';
 }
 
+const MAX_CONCURRENT_LLM = 8; // Tối đa 8 yêu cầu gọi Gemini/Groq song song, vượt ngưỡng tự dùng bộ nội bộ 0ms
+let activeLlmCalls = 0;
+
+export function getActiveLlmCalls() {
+  return activeLlmCalls;
+}
+
 async function tryLlmReply(persona, historyMessages, userText) {
   const groqKey = String(process.env.GROQ_API_KEY || '').trim();
   const geminiKey = String(process.env.GEMINI_API_KEY || '').trim();
   if (!groqKey && !geminiKey) return null;
+  if (activeLlmCalls >= MAX_CONCURRENT_LLM) return null;
+  activeLlmCalls += 1;
+  try {
 
   const prof = getProfileForPersona(persona);
   const langHint = persona.lang === 'vi'
@@ -1080,6 +1090,9 @@ async function tryLlmReply(persona, historyMessages, userText) {
     }
   }
   return null;
+  } finally {
+    activeLlmCalls = Math.max(0, activeLlmCalls - 1);
+  }
 }
 
 async function generateHumanReply({ persona, threadKey, userText, historyMessages = [] }) {

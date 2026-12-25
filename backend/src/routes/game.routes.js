@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pool from '../config/db.js';
-import { requireAuth } from '../middleware/auth.middleware.js';
+import { requireAdmin, requireAuth } from '../middleware/auth.middleware.js';
 import {
   applySeasonBattleResult,
   computeSeasonEmpires,
@@ -101,7 +101,7 @@ router.post('/season/battle', requireAuth, async (req, res) => {
   }
 });
 
-router.post('/season/advance', requireAuth, async (req, res) => {
+router.post('/season/advance', requireAuth, requireAdmin, async (req, res) => {
   try {
     const current = await loadSeasonFromDb();
     const next = startNextSeasonState(current);
@@ -115,7 +115,7 @@ router.post('/season/advance', requireAuth, async (req, res) => {
   }
 });
 
-router.post('/season/reset', requireAuth, async (req, res) => {
+router.post('/season/reset', requireAuth, requireAdmin, async (req, res) => {
   try {
     const current = await loadSeasonFromDb();
     const next = resetSeasonState(current, req.body || {});
@@ -129,7 +129,7 @@ router.post('/season/reset', requireAuth, async (req, res) => {
   }
 });
 
-router.patch('/season', requireAuth, async (req, res) => {
+router.patch('/season', requireAuth, requireAdmin, async (req, res) => {
   try {
     const current = await loadSeasonFromDb();
     const { season, empires } = patchSeasonState(current, req.body || {});

@@ -5,7 +5,7 @@ import dotenv from 'dotenv';
 import express from 'express';
 import cors from 'cors';
 import { Server } from 'socket.io';
-import { initDatabase } from './config/db.js';
+import { initDatabase, pool } from './config/db.js';
 import authRoutes from './routes/auth.routes.js';
 import roomRoutes from './routes/room.routes.js';
 import gameRoutes from './routes/game.routes.js';
@@ -16,6 +16,8 @@ import friendRoutes from './routes/friend.routes.js';
 import worldRoutes from './routes/world.routes.js';
 import { seedBotAccounts } from './scripts/seedBots.js';
 import { broadcastRooms, cleanupStaleRooms } from './services/room.service.js';
+import { createRateLimiter } from './middleware/rateLimit.middleware.js';
+import { jsonGzipMiddleware } from './middleware/gzip.middleware.js';
 import { setupSocket } from './socket/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -47,17 +49,26 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: corsOptions,
+  maxHttpBufferSize: 512 * 1024, // Giới hạn gói Socket tối đa 512KB chống ngập RAM
   pingInterval: 15000,
   pingTimeout: 45000,
-  connectionStateRecovery: {
-    maxDisconnectionDuration: 2 * 60 * 1000,
-    skipMiddlewares: false,
-  },
+  // Đã có cơ chế khôi phục trận MP_RESUME_SNAPSHOT -> tắt connectionStateRecovery để tiết kiệm ~150MB RAM trên Render 512MB!
 });
 
+app.set('trust proxy', 1);
 app.set('io', io);
 app.use(cors(corsOptions));
-app.use(express.json({ limit: '4mb' }));
+app.use(express.json({ limit: '1.5mb' }));
+app.use(jsonGzipMiddleware);
+
+// Lưới bảo vệ tổng chống flood API (240 request/phút mỗi IP — dư dả khi chơi bình thường)
+const globalApiLimiter = createRateLimiter({
+  windowMs: 60000,
+  max: 240,
+  code: 'API_RATE_LIMITED',
+  message: 'Hệ thống nhận quá nhiều yêu cầu cùng lúc, vui lòng chờ vài giây.',
+});
+app.use('/api', globalApiLimiter);
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'chien-the-luc-backend', time: new Date().toISOString() });
@@ -96,6 +107,28 @@ async function start() {
     console.log(`[SERVER] Backend + Socket.IO đang chạy tại http://localhost:${PORT}`);
   });
 }
+
+let shuttingDown = false;
+async function gracefulShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[SERVER] Nhận tín hiệu ${signal}, đang đóng kết nối gọn gàng...`);
+  const forceExit = setTimeout(() => process.exit(1), 6000);
+  if (forceExit.unref) forceExit.unref();
+  try {
+    await new Promise((resolve) => io.close(() => resolve()));
+  } catch { /* ignore */ }
+  try {
+    await new Promise((resolve) => server.close(() => resolve()));
+  } catch { /* ignore */ }
+  try {
+    await pool.end();
+  } catch { /* ignore */ }
+  process.exit(0);
+}
+
+process.on('SIGTERM', () => { gracefulShutdown('SIGTERM').catch(() => process.exit(1)); });
+process.on('SIGINT', () => { gracefulShutdown('SIGINT').catch(() => process.exit(1)); });
 
 process.on('unhandledRejection', (reason) => {
   console.error('[PROCESS unhandledRejection]', reason);

@@ -130,8 +130,7 @@ onBeforeUnmount(() => {
   width: 100dvw;
   height: 100vh;
   height: 100dvh;
-  background: radial-gradient(circle at 50% 30%, rgba(44, 32, 18, 0.96), rgba(12, 9, 6, 0.99));
-  backdrop-filter: blur(8px);
+  background: radial-gradient(circle at 50% 30%, rgba(44, 32, 18, 0.97), rgba(12, 9, 6, 0.99));
   display: grid;
   place-items: center;
   padding: 24px;

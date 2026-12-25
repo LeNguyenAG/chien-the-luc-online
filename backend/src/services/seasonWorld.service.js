@@ -817,11 +817,65 @@ async function grantTrophyToSeat(worldRow, seat, placement, isChampion) {
  * - Xử lý Diệt Quốc (0 vùng -> status = ELIMINATED + khắc Chiến Tích tham chiến vào Profile)
  * - Xử lý Thống Nhất Thiên Hạ (22/22 vùng -> UNIFIED + khắc Ngọc Tỷ Hoàng Đế & Ấn Ký Top 1–3!)
  */
-export async function recordWorldBattle(worldId, battlePayload = {}, { isAiDefense = false } = {}) {
+// Khóa tuần tự theo từng Chiến Khu (Per-World Async Mutex) để 2 trận kết thúc cùng lúc trên cùng 1 Map
+// KHÔNG BAO GIỜ ghi đè làm mất vùng đất của nhau (chống Race Condition trên state_json!).
+const worldMutexChains = new Map(); // worldId -> Promise
+
+export function withWorldLock(worldId, fn) {
+  const key = String(worldId || '');
+  if (!key) return Promise.resolve().then(fn);
+  const prev = worldMutexChains.get(key) || Promise.resolve();
+  const next = prev.then(() => fn());
+  const tail = next
+    .catch(() => {})
+    .finally(() => {
+      if (worldMutexChains.get(key) === tail) {
+        worldMutexChains.delete(key);
+      }
+    });
+  worldMutexChains.set(key, tail);
+  return next;
+}
+
+export async function recordWorldBattle(worldId, battlePayload = {}, { isAiDefense = false, actorUserId = null, actorRole = null } = {}) {
+  return withWorldLock(worldId, async () => {
   const [[w]] = await pool.query('SELECT * FROM season_worlds WHERE id = ? LIMIT 1', [worldId]);
-  if (!w) throw new Error('Không tìm thấy Chiến Khu.');
+  if (!w) {
+    const err = new Error('Không tìm thấy Chiến Khu.');
+    err.statusCode = 404;
+    throw err;
+  }
 
   const currentSeason = parseJsonSafe(w.state_json, createFreshSeason(w.season_number || 1));
+
+  // Xác thực quyền ghi kết quả trận khi nhận từ HTTP client (ngăn giả mạo trận của Map/người chơi khác)
+  if (actorUserId && actorRole !== 'ADMIN') {
+    const isSoloHost = w.mode === 'SOLO_BOT' && w.host_user_id === actorUserId;
+    if (!isSoloHost) {
+      const [mySeats] = await pool.query(
+        'SELECT region_code, status FROM season_world_seats WHERE world_id = ? AND user_id = ? LIMIT 1',
+        [worldId, actorUserId],
+      );
+      const mySeat = mySeats[0];
+      if (!mySeat) {
+        const err = new Error('Bạn không có ghế tham chiến trong Chiến Khu này.');
+        err.statusCode = 403;
+        throw err;
+      }
+      const pCodes = (battlePayload?.participants || [])
+        .map((p) => [p?.empireCode, p?.regionCode])
+        .flat()
+        .filter(Boolean);
+      const involved = !pCodes.length
+        || pCodes.includes(mySeat.region_code)
+        || pCodes.some((c) => resolveControllingEmpire(currentSeason, c) === mySeat.region_code);
+      if (!involved) {
+        const err = new Error('Bạn chỉ được báo cáo kết quả cho trận đấu có lãnh thổ của mình tham gia.');
+        err.statusCode = 403;
+        throw err;
+      }
+    }
+  }
 
   // Ràng buộc giáp biên giới nghiêm ngặt cho Chiến Khu Tranh Bá & Bạn Bè
   if (w.mode !== 'SOLO_BOT' && Array.isArray(battlePayload?.participants) && battlePayload.participants.length >= 2) {
@@ -1062,6 +1116,7 @@ export async function recordWorldBattle(worldId, battlePayload = {}, { isAiDefen
     newlyEliminated,
     championInfo,
   };
+  });
 }
 
 export async function leaveWorldSeat(worldId, userId) {

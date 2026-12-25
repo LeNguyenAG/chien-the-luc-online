@@ -2,13 +2,41 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import pool from '../config/db.js';
-import { findUserById, requireAuth, serializeUser, signToken } from '../middleware/auth.middleware.js';
+import { findUserById, invalidateAuthUserCache, requireAuth, serializeUser, signToken } from '../middleware/auth.middleware.js';
+import { createRateLimiter } from '../middleware/rateLimit.middleware.js';
 import { sendPasswordResetEmail } from '../services/mail.service.js';
 import { broadcastRoom, broadcastRooms } from '../services/room.service.js';
 
 const router = Router();
 const SALT_ROUNDS = 10;
 const MAX_AVATAR_BYTES = 500 * 1024; // <= 500KB
+const OTP_MAX_FAILS = 5;
+const otpFailCountByEmail = new Map(); // email -> { count, expiresAt }
+
+const loginLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  max: 20,
+  code: 'LOGIN_RATE_LIMITED',
+  message: 'Bạn đăng nhập sai/thử quá nhiều lần, vui lòng chờ 5 phút.',
+});
+const registerLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 8,
+  code: 'REGISTER_RATE_LIMITED',
+  message: 'Tạo tài khoản quá nhanh từ địa chỉ này, vui lòng thử lại sau 15 phút.',
+});
+const forgotLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 4,
+  code: 'OTP_RATE_LIMITED',
+  message: 'Bạn đã yêu cầu gửi OTP quá nhiều lần, vui lòng chờ 15 phút.',
+});
+const resetLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  code: 'RESET_RATE_LIMITED',
+  message: 'Nhập sai mã khôi phục quá nhiều lần, vui lòng thử lại sau 15 phút.',
+});
 
 function hashOtpCode(code) {
   return crypto.createHash('sha256').update(String(code).trim()).digest('hex');
@@ -32,7 +60,7 @@ function validateAvatarInput(raw) {
   return { ok: true, value: val };
 }
 
-router.post('/register', async (req, res) => {
+router.post('/register', registerLimiter, async (req, res) => {
   try {
     const rawUsername = String(req.body?.username || '').trim().toLowerCase();
     const rawDisplayName = String(req.body?.displayName || '').trim();
@@ -95,7 +123,7 @@ router.post('/register', async (req, res) => {
   }
 });
 
-router.post('/login', async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
   try {
     const identifier = String(req.body?.username || req.body?.email || req.body?.identifier || '').trim().toLowerCase();
     const password = String(req.body?.password || '');
@@ -134,7 +162,12 @@ router.post('/login', async (req, res) => {
 });
 
 router.get('/me', requireAuth, async (req, res) => {
-  return res.json({ user: req.user });
+  try {
+    const fullRow = await findUserById(req.user.id, { includeAvatar: true });
+    return res.json({ user: fullRow ? serializeUser(fullRow) : req.user });
+  } catch {
+    return res.json({ user: req.user });
+  }
 });
 
 async function handleUpdateProfile(req, res) {
@@ -181,6 +214,7 @@ async function handleUpdateProfile(req, res) {
 
     if (updates.length) {
       await pool.query(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, [...params, uid]);
+      invalidateAuthUserCache(uid);
     }
 
     const updated = await findUserById(uid);
@@ -204,7 +238,7 @@ router.patch('/profile', requireAuth, handleUpdateProfile);
 router.put('/avatar', requireAuth, handleUpdateProfile);
 
 // POST /api/auth/forgot-password — Gửi mã OTP 6 số (hạn 10 phút) kèm nhắc tên đăng nhập
-router.post('/forgot-password', async (req, res) => {
+router.post('/forgot-password', forgotLimiter, async (req, res) => {
   try {
     const email = String(req.body?.email || '').trim().toLowerCase();
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -227,6 +261,7 @@ router.post('/forgot-password', async (req, res) => {
       'UPDATE users SET reset_code = ?, reset_expires_at = DATE_ADD(NOW(3), INTERVAL 10 MINUTE) WHERE id = ?',
       [codeHash, user.id],
     );
+    otpFailCountByEmail.delete(email);
 
     const mailRes = await sendPasswordResetEmail({
       to: email,
@@ -249,8 +284,8 @@ router.post('/forgot-password', async (req, res) => {
   }
 });
 
-// POST /api/auth/reset-password — Xác nhận email + OTP 6 số + đặt mật khẩu mới
-router.post('/reset-password', async (req, res) => {
+// POST /api/auth/reset-password — Xác nhận email + OTP 6 số + đặt mật khẩu mới (khóa OTP sau 5 lần nhập sai!)
+router.post('/reset-password', resetLimiter, async (req, res) => {
   try {
     const email = String(req.body?.email || '').trim().toLowerCase();
     const code = String(req.body?.code || '').trim();
@@ -282,14 +317,32 @@ router.post('/reset-password', async (req, res) => {
     const expectedBuf = Buffer.from(String(user.reset_code), 'utf8');
     const actualBuf = Buffer.from(hashOtpCode(code), 'utf8');
     if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) {
-      return res.status(400).json({ code: 'RESET_CODE_INVALID', message: 'Mã OTP không chính xác. Vui lòng kiểm tra lại.' });
+      const now = Date.now();
+      const prevFail = otpFailCountByEmail.get(email);
+      const nextCount = prevFail && now < prevFail.expiresAt ? prevFail.count + 1 : 1;
+      otpFailCountByEmail.set(email, { count: nextCount, expiresAt: now + 10 * 60 * 1000 });
+      if (nextCount >= OTP_MAX_FAILS) {
+        otpFailCountByEmail.delete(email);
+        await pool.query('UPDATE users SET reset_code = NULL, reset_expires_at = NULL WHERE id = ?', [user.id]);
+        return res.status(400).json({
+          code: 'RESET_CODE_LOCKED',
+          message: 'Bạn đã nhập sai mã OTP 5 lần. Mã đã bị hủy, vui lòng yêu cầu gửi mã mới.',
+        });
+      }
+      return res.status(400).json({
+        code: 'RESET_CODE_INVALID',
+        message: `Mã OTP không chính xác (còn ${OTP_MAX_FAILS - nextCount} lần thử).`,
+      });
     }
+
+    otpFailCountByEmail.delete(email);
 
     const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
     await pool.query(
       'UPDATE users SET password_hash = ?, reset_code = NULL, reset_expires_at = NULL WHERE id = ?',
       [passwordHash, user.id],
     );
+    invalidateAuthUserCache(user.id);
 
     return res.json({
       ok: true,

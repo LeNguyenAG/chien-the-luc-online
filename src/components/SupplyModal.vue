@@ -236,8 +236,7 @@ watch(
   position: fixed;
   inset: 0;
   z-index: 165;
-  background: rgba(8, 6, 4, 0.76);
-  backdrop-filter: blur(5px);
+  background: rgba(8, 6, 4, 0.85);
   display: grid;
   place-items: center;
   padding: 16px;

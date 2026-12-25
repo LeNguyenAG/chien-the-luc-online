@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import pool from '../config/db.js';
 import { findUserById, serializeUser, verifyToken } from '../middleware/auth.middleware.js';
+import { createSocketRateLimiter } from '../middleware/rateLimit.middleware.js';
 import {
   broadcastRoom,
   broadcastRooms,
@@ -64,6 +65,9 @@ import {
 } from '../services/worldChat.service.js';
 
 const roomSnapshots = new Map();
+const allowMpPacket = createSocketRateLimiter({ windowMs: 10000, max: 180 }); // Tối đa 18 gói/giây mỗi socket
+const allowChatTranslate = createSocketRateLimiter({ windowMs: 60000, max: 25 }); // Tối đa 25 lượt dịch/phút mỗi user
+const allowGroupAction = createSocketRateLimiter({ windowMs: 60000, max: 12 }); // Chống spam tạo/vào nhóm
 const ROOM_SNAPSHOT_TTL_MS = 2 * 3600 * 1000; // Tự dọn snapshot phòng PvP treo quá 2 giờ
 const ROOM_SNAPSHOT_MAX_ENTRIES = 300;
 const SOCKET_SWEEP_INTERVAL_MS = 15 * 60 * 1000; // Quét dọn nhẹ mỗi 15 phút (<1ms)
@@ -222,7 +226,7 @@ export function setupSocket(io) {
       const token = socket.handshake.auth?.token || '';
       if (!token) return next(new Error('UNAUTHORIZED'));
       const payload = verifyToken(token);
-      const row = await findUserById(payload.sub);
+      const row = await findUserById(payload.sub, { includeAvatar: false });
       if (!row || !row.is_active) return next(new Error('UNAUTHORIZED'));
       socket.user = serializeUser(row);
       socket.data = socket.data || {};
@@ -790,6 +794,7 @@ export function setupSocket(io) {
 
     socket.on('mp:packet', ({ type, payload } = {}) => {
       if (!type || !payload?.roomId) return;
+      if (!allowMpPacket(socket.id)) return;
       const roomId = payload.roomId;
 
       // Kiểm tra hợp lệ cơ bản cho lệnh vận lương / khóa kho / nâng cấp thành trong trận Rank/Online (chống lỗi thiếu trường)
@@ -1408,6 +1413,10 @@ export function setupSocket(io) {
     });
 
     socket.on('chat:translate', async (payload = {}, cb) => {
+      if (!allowChatTranslate(socket.user.id)) {
+        if (typeof cb === 'function') cb({ ok: false, error: 'Bạn dịch hơi nhanh, chờ vài giây nhé.' });
+        return;
+      }
       const res = await translateMessageText(payload);
       if (typeof cb === 'function') cb(res);
     });
@@ -1432,11 +1441,19 @@ export function setupSocket(io) {
     });
 
     socket.on('chat:group:create', (payload = {}, cb) => {
+      if (!allowGroupAction(socket.user.id)) {
+        if (typeof cb === 'function') cb({ ok: false, error: 'Bạn tạo nhóm quá nhanh, chờ một lát nhé.' });
+        return;
+      }
       const res = createChatGroup(socket.user, payload);
       if (typeof cb === 'function') cb(res);
     });
 
     socket.on('chat:group:join', (payload = {}, cb) => {
+      if (!allowGroupAction(socket.user.id)) {
+        if (typeof cb === 'function') cb({ ok: false, error: 'Bạn thử mã nhóm quá nhanh, chờ một lát nhé.' });
+        return;
+      }
       const res = joinChatGroupByCode(socket.user, payload);
       if (typeof cb === 'function') cb(res);
     });

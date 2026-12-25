@@ -101,7 +101,9 @@ export async function listOpenRooms({ bypassCache = false } = {}) {
       `
       SELECT
         rp.room_id, rp.user_id, rp.slot_index, rp.region_code, rp.team_id, rp.is_ready, rp.joined_at,
-        u.username, u.display_name, u.avatar_url, u.system_role
+        u.username, u.display_name,
+        CASE WHEN u.avatar_url LIKE 'http%' THEN u.avatar_url ELSE NULL END AS avatar_url,
+        u.system_role
       FROM room_players rp
       JOIN users u ON u.id = rp.user_id
       WHERE rp.room_id IN (${placeholders})

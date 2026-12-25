@@ -278,6 +278,54 @@ export function clearActiveMatchForUser(userId, matchId = null) {
 
 let tickTimer = null;
 let ioRef = null;
+let mmSweepTimer = null;
+const MM_MEMORY_TTL_MS = 2 * 3600 * 1000; // Dọn các cache phụ cũ hơn 2 giờ để chạy 24/7 không phình RAM
+const MM_SWEEP_INTERVAL_MS = 20 * 60 * 1000;
+
+export function sweepMatchmakingMemory(now = Date.now()) {
+  let removed = 0;
+  for (const [k, v] of recordedMatchKeys.entries()) {
+    if (now - Number(v?.ts || 0) > MM_MEMORY_TTL_MS) {
+      recordedMatchKeys.delete(k);
+      removed += 1;
+    }
+  }
+  if (recordedMatchKeys.size > 2000) {
+    let drop = recordedMatchKeys.size - 1500;
+    for (const k of recordedMatchKeys.keys()) {
+      recordedMatchKeys.delete(k);
+      removed += 1;
+      drop -= 1;
+      if (drop <= 0) break;
+    }
+  }
+  for (const [rid, info] of activeMatchedRooms.entries()) {
+    if (now - Number(info?.createdAt || 0) > MM_MEMORY_TTL_MS) {
+      activeMatchedRooms.delete(rid);
+      removed += 1;
+    }
+  }
+  if (activeMatchedRooms.size > 500) {
+    let drop = activeMatchedRooms.size - 400;
+    for (const k of activeMatchedRooms.keys()) {
+      activeMatchedRooms.delete(k);
+      removed += 1;
+      drop -= 1;
+      if (drop <= 0) break;
+    }
+  }
+  if (lastRegionByUser.size > 2000) {
+    let drop = lastRegionByUser.size - 1600;
+    for (const k of lastRegionByUser.keys()) {
+      lastRegionByUser.delete(k);
+      removed += 1;
+      drop -= 1;
+      if (drop <= 0) break;
+    }
+  }
+  pruneActiveMatches();
+  return removed;
+}
 
 function bucketKey(mode, teamSize) {
   const safeMode = mode === 'solo' ? 'solo' : 'team';
@@ -316,6 +364,12 @@ function ensureTicker() {
 
 export function attachMatchmakingIO(io) {
   ioRef = io;
+  if (!mmSweepTimer) {
+    mmSweepTimer = setInterval(() => {
+      sweepMatchmakingMemory();
+    }, MM_SWEEP_INTERVAL_MS);
+    if (mmSweepTimer.unref) mmSweepTimer.unref();
+  }
 }
 
 export async function getUserRankSnapshot(userId) {
