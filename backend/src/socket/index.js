@@ -1489,7 +1489,7 @@ export function setupSocket(io) {
     });
 
     socket.on('chat:battle:send', ({ roomId, text } = {}, cb) => {
-      const clean = String(text || '').trim().slice(0, 180);
+      const clean = String(text || '').trim().slice(0, 120);
       if (!roomId || !clean) {
         if (typeof cb === 'function') cb({ ok: false });
         return;

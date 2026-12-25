@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import {
   BookOpen,
   Crown,
@@ -8497,8 +8497,16 @@ function handleVisibilitySleep() {
   }
 }
 
+function isEditableElement(el) {
+  if (!el) return false;
+  const tag = String(el.tagName || '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
+}
+
 function onKeyDown(e) {
   if (showControls.value) return; // Đang gán nút trong modal cài đặt!
+  // Khi đang gõ trong ô Chat Trong Trận (hoặc bất kỳ ô nhập liệu nào) -> KHÔNG cướp phím hay chặn bộ gõ tiếng Việt!
+  if (isEditableElement(e.target) || isEditableElement(document.activeElement)) return;
   if (boundKeySet.value.has(e.code)) {
     e.preventDefault();
     e.stopPropagation();
@@ -9733,12 +9741,22 @@ function flushSnapshotBeforeUnload() {
   }
 }
 
+const MAX_BATTLE_CHAT_MESSAGES = 50;
+const MAX_BATTLE_CHAT_CHARS = 120;
 const showBattleChat = ref(false);
 const battleChatInput = ref('');
 const battleChatMessages = ref([]);
 const battleChatUnread = ref(0);
+const battleChatListRef = ref(null);
 let unsubBattleChat = null;
 let botBattleReplyTimer = null;
+
+function scrollBattleChatToBottom() {
+  nextTick(() => {
+    const el = battleChatListRef.value;
+    if (el) el.scrollTop = el.scrollHeight;
+  });
+}
 
 const BATTLE_QUICK_CALLS = ['Tấn công!', 'Phòng thủ!', 'Đánh hay đấy!', 'GG!'];
 const BOT_BATTLE_REPLIES = [
@@ -9751,21 +9769,26 @@ const BOT_BATTLE_REPLIES = [
 
 function toggleBattleChat() {
   showBattleChat.value = !showBattleChat.value;
-  if (showBattleChat.value) battleChatUnread.value = 0;
+  if (showBattleChat.value) {
+    battleChatUnread.value = 0;
+    scrollBattleChatToBottom();
+  }
 }
 
 function pushBattleChatMessage(msg) {
   battleChatMessages.value.push(msg);
-  if (battleChatMessages.value.length > 18) {
-    battleChatMessages.value.splice(0, battleChatMessages.value.length - 18);
+  if (battleChatMessages.value.length > MAX_BATTLE_CHAT_MESSAGES) {
+    battleChatMessages.value.splice(0, battleChatMessages.value.length - MAX_BATTLE_CHAT_MESSAGES);
   }
   if (!showBattleChat.value) {
     battleChatUnread.value = Math.min(9, battleChatUnread.value + 1);
+  } else {
+    scrollBattleChatToBottom();
   }
 }
 
 function sendBattleChatMessage(customText = null) {
-  const txt = String(customText ?? battleChatInput.value).trim().slice(0, 180);
+  const txt = String(customText ?? battleChatInput.value).trim().slice(0, MAX_BATTLE_CHAT_CHARS);
   if (!txt) return;
   if (customText === null) battleChatInput.value = '';
   const roomId = props.onlineCtx?.roomId || mp.currentRoom?.id || null;
@@ -10050,7 +10073,7 @@ onBeforeUnmount(() => {
     </button>
 
     <!-- DẢI HUD MẢNH GỌN TRÊN CÙNG (3 CỤM CHÍNH + POPOVER CHI TIẾT) -->
-    <header v-if="!isFullMap && !hudCollapsed" class="floating-hud slim-hud">
+    <header v-if="!isFullMap && !hudCollapsed" class="floating-hud slim-hud" @pointerdown.stop @touchstart.stop>
       <div class="slim-clusters">
         <!-- ĐỒNG HỒ NGÀY / ĐÊM NHỎ GỌN (BẤM ĐỂ ẨN / HIỆN) -->
         <button
@@ -10329,7 +10352,7 @@ onBeforeUnmount(() => {
       <div v-if="cmdFeedback" class="cmd-toast-bar">{{ cmdFeedback }}</div>
 
       <!-- CỤM NÚT SIÊU GỌN GÓC TRÊN PHẢI KHI FULL MAP / IPHONE (KHÔNG BAO GIỜ CHÈN THÔNG TIN THẾ LỰC LÊN MAP!) -->
-      <div v-if="isFullMap" class="fs-corner-bar" :class="{ collapsed: hideFloatingChrome }">
+      <div v-if="isFullMap" class="fs-corner-bar" :class="{ collapsed: hideFloatingChrome }" @pointerdown.stop @touchstart.stop>
         <button
           class="fs-chip hud-eye-btn"
           :class="{ gold: hideFloatingChrome }"
@@ -10928,12 +10951,12 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- KHUNG CHAT TRONG TRẬN SIÊU NHẸ (THU GỌN MẶC ĐỊNH, 0 ẢNH HƯỞNG 60 FPS) -->
-    <div v-if="showBattleChat" class="battle-chat-box" @pointerdown.stop @keydown.stop>
+    <div v-if="showBattleChat" class="battle-chat-box" @pointerdown.stop @touchstart.stop @keydown.stop>
       <div class="bcb-head">
         <b>💬 Chat Trong Trận</b>
         <button type="button" class="bcb-close" @click="showBattleChat = false">×</button>
       </div>
-      <div class="bcb-list">
+      <div ref="battleChatListRef" class="bcb-list">
         <div v-if="!battleChatMessages.length" class="bcb-empty">Nhắn nhanh với đối thủ hoặc đồng đội...</div>
         <div v-for="m in battleChatMessages" :key="m.id" class="bcb-msg" :class="{ mine: m.mine }">
           <b>{{ m.displayName }}:</b> {{ m.text }}
@@ -10943,7 +10966,7 @@ onBeforeUnmount(() => {
         <button v-for="q in BATTLE_QUICK_CALLS" :key="q" type="button" @click="sendBattleChatMessage(q)">{{ q }}</button>
       </div>
       <form class="bcb-form" @submit.prevent="sendBattleChatMessage()">
-        <input v-model="battleChatInput" type="text" maxlength="160" placeholder="Nhập tin nhắn..." />
+        <input v-model="battleChatInput" type="text" maxlength="120" autocomplete="off" placeholder="Nhập tin nhắn..." />
         <button type="submit" :disabled="!battleChatInput.trim()">Gửi</button>
       </form>
     </div>
@@ -10958,15 +10981,16 @@ onBeforeUnmount(() => {
 .conquest-canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;touch-action:none}
 
 .floating-hud{position:relative;z-index:20;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;height:46px;padding:0 8px;background:linear-gradient(180deg,#1a140d,#110d08);border-bottom:1px solid #59472e;font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1;overflow:hidden}
-.factions-strip{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;min-width:0;height:100%}
+.factions-strip{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;touch-action:pan-x;overscroll-behavior-x:contain;scrollbar-width:none;min-width:0;height:100%}
 .factions-strip::-webkit-scrollbar{display:none}
 .f-pill{display:inline-flex;align-items:center;gap:5px;height:34px;padding:0 9px;border-radius:8px;border:1px solid color-mix(in srgb,var(--fc) 60%,#443a2b);border-left:4px solid var(--fc);background:#1b1610;white-space:nowrap;font-size:.82rem;flex-shrink:0;font-variant-numeric:tabular-nums}
-.spec-pill{display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 10px;border-radius:8px;background:#1a2b42;border:1px solid #6bb6f5;color:#d0ebff;font-size:.76rem;font-weight:800;white-space:nowrap}
+.spec-pill{display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 10px;border-radius:8px;background:#1a2b42;border:1px solid #6bb6f5;color:#d0ebff;font-size:.76rem;font-weight:800;white-space:nowrap;flex-shrink:0}
 
-.fs-corner-bar{position:absolute;top:calc(6px + env(safe-area-inset-top));right:calc(6px + env(safe-area-inset-right));z-index:24;display:flex;align-items:center;gap:4px;max-width:calc(100dvw - 12px - env(safe-area-inset-left) - env(safe-area-inset-right));overflow-x:auto;scrollbar-width:none;padding:3px;border-radius:10px;background:rgba(16,12,8,.76);border:1px solid rgba(196,158,86,.45);font-variant-numeric:tabular-nums}
+.fs-corner-bar{position:absolute;top:calc(6px + env(safe-area-inset-top));right:calc(6px + env(safe-area-inset-right));z-index:24;display:flex;align-items:center;gap:4px;max-width:calc(100dvw - 12px - env(safe-area-inset-left) - env(safe-area-inset-right));overflow-x:auto;-webkit-overflow-scrolling:touch;touch-action:pan-x;overscroll-behavior-x:contain;scrollbar-width:none;padding:3px;border-radius:10px;background:rgba(16,12,8,.76);border:1px solid rgba(196,158,86,.45);font-variant-numeric:tabular-nums}
 .fs-corner-bar::-webkit-scrollbar{display:none}
-.fs-clock{padding:0 6px;color:#ffe69e;font-size:.76rem;font-weight:800;white-space:nowrap}
-.fs-chip{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:34px;height:32px;padding:0 8px;border-radius:7px;border:1px solid #63533a;background:rgba(30,23,16,.9);color:#f3e1bc;font-size:.76rem;font-weight:800;cursor:pointer;white-space:nowrap;touch-action:manipulation;flex-shrink:0}
+.fs-corner-bar > *{touch-action:pan-x}
+.fs-clock{padding:0 6px;color:#ffe69e;font-size:.76rem;font-weight:800;white-space:nowrap;flex-shrink:0}
+.fs-chip{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:34px;height:32px;padding:0 8px;border-radius:7px;border:1px solid #63533a;background:rgba(30,23,16,.9);color:#f3e1bc;font-size:.76rem;font-weight:800;cursor:pointer;white-space:nowrap;touch-action:pan-x;flex-shrink:0}
 .fs-chip.gold{border-color:#e5bd57;background:#3a2a10;color:#fff0ad}
 .fs-chip.danger{border-color:#9e443b;background:#361613;color:#ffb4aa}
 
@@ -11176,7 +11200,9 @@ onBeforeUnmount(() => {
 .biome-pill{display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 8px;border-radius:8px;background:rgba(24,34,22,.92);border:1px solid #597a4f;color:#d6f0c8;font-size:.72rem;font-weight:700;white-space:nowrap}
 .surr-ico{display:inline-flex;align-items:center;gap:3px;padding:3px 6px;border:1px solid #8c453c;border-radius:6px;background:#2b1512;color:#f7b1a6;cursor:pointer;font-size:.74rem}
 
-.hud-controls{display:flex;align-items:center;gap:4px;flex-shrink:0;pointer-events:auto;flex-wrap:nowrap}
+.hud-controls{display:flex;align-items:center;gap:4px;flex-shrink:0;pointer-events:auto;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;touch-action:pan-x;overscroll-behavior-x:contain;scrollbar-width:none}
+.hud-controls::-webkit-scrollbar{display:none}
+.hud-controls > *{touch-action:pan-x;flex-shrink:0}
 .clock-pill{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:32px;min-width:74px;padding:0 8px;border-radius:8px;background:rgba(24,19,13,.92);border:1px solid #6b5838;color:#ffe69e;font-size:.78rem;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
 .zoom-group{display:inline-flex;align-items:center;gap:2px}
 .z-step{min-width:26px;padding:0 6px;font-weight:900;font-size:.9rem}
@@ -11237,10 +11263,15 @@ kbd{display:inline-block;padding:1px 6px;margin:0 1px;border:1px solid #7d6842;b
 }
 
 @media (pointer: coarse) {
-  .ctrl-btn, .fs-chip, .touch-dock button, .recall-btn {
+  .ctrl-btn, .recall-btn {
     min-height: 40px;
     min-width: 40px;
-    touch-action: manipulation;
+    touch-action: pan-x;
+  }
+  .fs-chip, .touch-dock button {
+    min-height: 40px;
+    min-width: 40px;
+    touch-action: pan-x;
   }
 }
 
@@ -11388,6 +11419,9 @@ kbd{display:inline-block;padding:1px 6px;margin:0 1px;border:1px solid #7d6842;b
   flex-wrap: nowrap;
   justify-content: flex-start;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
   padding: 3px 5px;
   gap: 4px;
@@ -11644,19 +11678,19 @@ kbd{display:inline-block;padding:1px 6px;margin:0 1px;border:1px solid #7d6842;b
 .end-cinematic-enter-from, .end-cinematic-leave-to { opacity: 0; }
 
 .bc-badge{margin-left:2px;padding:0 4px;border-radius:99px;background:#dc2626;color:#fff;font-size:10px;font-weight:900}
-.battle-chat-box{position:fixed;right:12px;bottom:68px;z-index:9999;width:min(275px,calc(100vw - 24px));max-height:290px;display:grid;grid-template-rows:auto 1fr auto auto;gap:6px;padding:9px;border-radius:3px 10px 3px 10px;border:1px solid rgba(230,184,92,.55);background:rgba(14,19,30,.95);color:#f7f0e2;box-shadow:0 12px 32px rgba(0,0,0,.62)}
+.battle-chat-box{position:fixed;right:12px;bottom:68px;z-index:9999;width:min(275px,calc(100vw - 24px));max-height:290px;display:grid;grid-template-rows:auto 1fr auto auto;gap:6px;padding:9px;border-radius:3px 10px 3px 10px;border:1px solid rgba(230,184,92,.55);background:rgba(14,19,30,.95);color:#f7f0e2;box-shadow:0 12px 32px rgba(0,0,0,.62);touch-action:pan-y}
 .bcb-head{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#fce6a8;border-bottom:1px solid rgba(230,184,92,.22);padding-bottom:5px}
 .bcb-close{border:0;background:transparent;color:#b4bece;font-size:16px;cursor:pointer;line-height:1}
-.bcb-list{overflow-y:auto;max-height:130px;display:grid;gap:4px;font-size:11.5px;line-height:1.35}
+.bcb-list{overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;overscroll-behavior:contain;max-height:130px;display:grid;gap:4px;font-size:11.5px;line-height:1.35}
 .bcb-empty{color:#94a3b8;font-style:italic;font-size:11px}
-.bcb-msg{padding:4px 7px;border-radius:6px;background:rgba(255,255,255,.04);word-break:break-word}
+.bcb-msg{padding:4px 7px;border-radius:6px;background:rgba(255,255,255,.04);word-break:break-word;user-select:text;-webkit-user-select:text}
 .bcb-msg.mine{background:rgba(230,184,92,.14)}
 .bcb-msg b{color:#fce6a8}
 .bcb-quick{display:flex;gap:4px;flex-wrap:wrap}
-.bcb-quick button{padding:3px 7px;border-radius:99px;border:1px solid rgba(230,184,92,.32);background:rgba(255,255,255,.05);color:#e5d8bc;font-size:10.5px;cursor:pointer}
+.bcb-quick button{padding:3px 7px;border-radius:99px;border:1px solid rgba(230,184,92,.32);background:rgba(255,255,255,.05);color:#e5d8bc;font-size:10.5px;cursor:pointer;touch-action:manipulation}
 .bcb-quick button:hover{border-color:#e6b85c;color:#fff}
 .bcb-form{display:flex;gap:5px}
-.bcb-form input{flex:1;min-width:0;height:30px;padding:0 8px;border-radius:6px;border:1px solid rgba(230,184,92,.35);background:rgba(8,11,18,.85);color:#f7f0e2;font-size:11.5px}
-.bcb-form button{padding:0 10px;border-radius:6px;border:1px solid #e6b85c;background:linear-gradient(120deg,#c93b2b,#d48224);color:#fff;font-size:11px;font-weight:800;cursor:pointer}
+.bcb-form input{flex:1;min-width:0;height:30px;padding:0 8px;border-radius:6px;border:1px solid rgba(230,184,92,.35);background:rgba(8,11,18,.85);color:#f7f0e2;font-size:11.5px;user-select:text;-webkit-user-select:text;touch-action:manipulation}
+.bcb-form button{padding:0 10px;border-radius:6px;border:1px solid #e6b85c;background:linear-gradient(120deg,#c93b2b,#d48224);color:#fff;font-size:11px;font-weight:800;cursor:pointer;touch-action:manipulation}
 .bcb-form button:disabled{opacity:.45;cursor:not-allowed}
 </style>
