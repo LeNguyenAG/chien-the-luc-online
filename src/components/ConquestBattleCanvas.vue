@@ -145,6 +145,7 @@ import {
   drawMarchingSoldiers,
   drawStaticNodeArchitecture,
   drawTacticalTerrainOverlay,
+  drawTerritoryRegionBanners,
 } from '../data/conquestRenderer.js';
 
 const props = defineProps({
@@ -7911,6 +7912,11 @@ function render() {
       relation,
       staticBaked: nodesBaked,
     });
+  }
+
+  // 7a. Vẽ nhãn tên từng khu vực "Tên Vùng (Chủ Kiểm Soát)" ở LỚP TRÊN CÙNG (trên núi, sông, thành trì -> rõ nét 100%!)
+  if (!state.isNavalMode) {
+    drawTerritoryRegionBanners(ctx, state.terrainFeatures, W, H, state.nodes, state.factionById);
   }
 
   // 7b. Highlight thành xuất phát & các thành đồng minh hợp lệ khi đang ở chế độ Chọn Thành Đích Vận Lương!

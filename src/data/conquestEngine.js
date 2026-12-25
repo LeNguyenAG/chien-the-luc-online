@@ -2265,7 +2265,7 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
           }
         }
       }
-      if (maxPairDist > 1550) {
+      if (maxPairDist > 1950) {
         const groupA = [];
         const groupB = [];
         for (const rn of regNodes) {
@@ -2279,7 +2279,7 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
         mainPos = pickBestLabelPos(bigger, lblFallback.x, lblFallback.y);
         if (smaller.length >= 2) {
           const subPos = pickBestLabelPos(smaller, lblFallback.x, lblFallback.y);
-          if (Math.hypot(subPos.x - mainPos.x, subPos.y - mainPos.y) > 950) {
+          if (Math.hypot(subPos.x - mainPos.x, subPos.y - mainPos.y) > 1300) {
             extraLabelAnchors = [subPos];
           }
         }
