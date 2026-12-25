@@ -823,40 +823,244 @@ function buildRecruitInviteForRequest(persona, lower) {
 }
 
 const PERSONA_PROFILES = Object.freeze({
-  u_minh_quan: { realName: 'Minh Quân', origin: 'Hà Nội, Việt Nam', age: 23, gender: 'nam', hobby: 'chơi game chiến thuật và ăn mì tôm đêm' },
-  u_lao_hac: { realName: 'Tuấn', origin: 'Đà Nẵng, Việt Nam', age: 21, gender: 'nam', hobby: 'cày Quân Công và đi xin thành hàng xóm' },
-  u_khong_minh: { realName: 'Hoàng', origin: 'Huế, Việt Nam', age: 26, gender: 'nam', hobby: 'đọc Tam Quốc và nghiên cứu chiến thuật' },
-  u_ngoc_han: { realName: 'Ngọc Hân', origin: 'TP.HCM, Việt Nam', age: 22, gender: 'nữ', hobby: 'chơi Thủy Chiến và cà khịa mấy ông hay gáy' },
-  u_hai_dang: { realName: 'Hải Đăng', origin: 'Cần Thơ, Việt Nam', age: 20, gender: 'nam', hobby: 'uống trà sữa và hay quên thủ thành chính' },
-  u_bao_long: { realName: 'Bảo Long', origin: 'Hải Phòng, Việt Nam', age: 24, gender: 'nam', hobby: 'đánh solo 1v1 và leo rank' },
-  u_tran_khanh: { realName: 'Trần Khánh', origin: 'TP.HCM, Việt Nam', age: 25, gender: 'nam', hobby: 'lập team đánh hội đồng và kết bạn khắp server' },
-  u_phuong_linh: { realName: 'Phương Linh', origin: 'Đà Lạt, Việt Nam', age: 21, gender: 'nữ', hobby: 'nghe nhạc cổ phong và cày game buổi tối' },
-  u_duc_manh: { realName: 'Đức Mạnh', origin: 'Bình Dương, Việt Nam', age: 23, gender: 'nam', hobby: 'lật kèo 1 cân 2 ở Chiến Dịch Tự Do' },
-  u_thuy_duong: { realName: 'Thùy Dương', origin: 'Nha Trang, Việt Nam', age: 22, gender: 'nữ', hobby: 'lập nhóm chat rủ mọi người đánh chung' },
-  u_alex_tactics: { realName: 'Alex', origin: 'London, Vương quốc Anh', age: 25, gender: 'nam', hobby: 'chơi game chiến thuật và điều kỵ binh bọc sườn' },
-  u_sarah_storm: { realName: 'Sarah', origin: 'Toronto, Canada', age: 23, gender: 'nữ', hobby: 'chơi game cùng bạn bè quốc tế' },
-  u_mike_siege: { realName: 'Mike', origin: 'Texas, Mỹ', age: 27, gender: 'nam', hobby: 'uống cà phê và đánh Thủy Chiến' },
-  u_liam_nosleep: { realName: 'Liam', origin: 'Sydney, Úc', age: 22, gender: 'nam', hobby: 'thức khuya cày map Tranh Bá' },
-  u_kenji_sama: { realName: 'Kenji', origin: 'Tokyo, Nhật Bản', age: 24, gender: 'nam', hobby: 'xem anime lịch sử và chơi game Tam Quốc' },
-  u_yuki_hime: { realName: 'Yuki', origin: 'Osaka, Nhật Bản', age: 21, gender: 'nữ', hobby: 'kết bạn quốc tế và lập nhóm đánh chung' },
-  u_taro_shogun: { realName: 'Taro', origin: 'Kyoto, Nhật Bản', age: 26, gender: 'nam', hobby: 'đánh hỏa công Thủy Chiến' },
-  u_minho_kr: { realName: 'Min-ho', origin: 'Busan, Hàn Quốc', age: 24, gender: 'nam', hobby: 'leo bảng xếp hạng Rank' },
-  u_jisoo_tactician: { realName: 'Ji-soo', origin: 'Seoul, Hàn Quốc', age: 22, gender: 'nữ', hobby: 'chơi đội hình cung thủ kỵ binh và giao lưu server' },
-  u_hyun_rank1: { realName: 'Hyun', origin: 'Incheon, Hàn Quốc', age: 25, gender: 'nam', hobby: 'đấu giao hữu 1v1' },
-  u_longge_88: { realName: 'Long', origin: 'Thượng Hải, Trung Quốc', age: 26, gender: 'nam', hobby: 'chơi game Tam Quốc cùng anh em' },
-  u_xiaomei_cn: { realName: 'Tiểu Mỹ (XiaoMei)', origin: 'Thành Đô, Trung Quốc', age: 20, gender: 'nữ', hobby: 'tám chuyện trên kênh thế giới và học mẹo đánh' },
-  u_wudi_general: { realName: 'Vũ Địch', origin: 'Bắc Kinh, Trung Quốc', age: 28, gender: 'nam', hobby: 'khiêu chiến cao thủ khắp bản đồ' },
-  u_somchai_th: { realName: 'Somchai', origin: 'Bangkok, Thái Lan', age: 24, gender: 'nam', hobby: 'lập liên minh đánh map 22 vùng' },
-  u_ploy_bkk: { realName: 'Ploy', origin: 'Chiang Mai, Thái Lan', age: 21, gender: 'nữ', hobby: 'kết bạn và chơi tổ đội buổi tối' },
-  u_carlos_elcid: { realName: 'Carlos', origin: 'Madrid, Tây Ban Nha', age: 25, gender: 'nam', hobby: 'bóng đá và game chiến thuật thời gian thực' },
-  u_sofia_garena: { realName: 'Sofia', origin: 'Barcelona, Tây Ban Nha', age: 22, gender: 'nữ', hobby: 'chơi Thủy Chiến và trò chuyện đa ngôn ngữ' },
-  u_lucas_fr: { realName: 'Lucas', origin: 'Lyon, Pháp', age: 24, gender: 'nam', hobby: 'chơi kỵ binh bọc cánh và kết bạn' },
-  u_chloe_paris: { realName: 'Chloe', origin: 'Paris, Pháp', age: 21, gender: 'nữ', hobby: 'chơi game giải trí cuối ngày' },
-  u_ivan_bear: { realName: 'Ivan', origin: 'Moscow, Nga', age: 26, gender: 'nam', hobby: 'phòng thủ thành trì và đánh liên minh' },
-  u_katya_frost: { realName: 'Katya', origin: 'Saint Petersburg, Nga', age: 23, gender: 'nữ', hobby: 'hỗ trợ hậu phương cho đồng đội' },
-  u_budi_indo: { realName: 'Budi', origin: 'Jakarta, Indonesia', age: 22, gender: 'nam', hobby: 'mabar cùng anh em Đông Nam Á' },
-  u_rina_id: { realName: 'Rina', origin: 'Bandung, Indonesia', age: 21, gender: 'nữ', hobby: 'giao lưu với người chơi các nước' },
-  u_pedro_br: { realName: 'Pedro', origin: 'São Paulo, Brazil', age: 24, gender: 'nam', hobby: 'đánh hội đồng và lật kèo phút chót' },
+  u_minh_quan: {
+    realName: 'Minh Quân', origin: 'Hà Nội, Việt Nam', age: 23, gender: 'nam',
+    hobby: 'chơi game chiến thuật và ăn mì tôm đêm',
+    voice: 'tự tin, hơi gáy kiểu nhân vật chính nhưng hài hước, xưng "ta/tui" gọi "ông/bạn", thỉnh thoảng nhắc mì tôm',
+    playstyle: 'Kỵ Binh + Cung Thủ đột kích hai cánh, thích móc lốp hậu phương',
+    skillTier: 'Thiên Đế',
+  },
+  u_lao_hac: {
+    realName: 'Tuấn', origin: 'Đà Nẵng, Việt Nam', age: 21, gender: 'nam',
+    hobby: 'cày Quân Công và đi xin thành hàng xóm',
+    voice: 'tếu táo tự nhận mình nghèo khổ, lễ phép hài hước, xưng "em" gọi "bác/sếp", hay than thiếu vàng xin lộc',
+    playstyle: 'Tân binh phòng thủ rình ăn hôi, chuyên xây Tháp Cung giữ thành nhỏ',
+    skillTier: 'Tân Binh',
+  },
+  u_khong_minh: {
+    realName: 'Hoàng', origin: 'Huế, Việt Nam', age: 26, gender: 'nam',
+    hobby: 'đọc Tam Quốc và nghiên cứu chiến thuật',
+    voice: 'nửa cổ phong nửa hiện đại hài hước kiểu quân sư gieo quẻ, xưng "tại hạ/ta" gọi "huynh đài/bạn hiền"',
+    playstyle: 'Dụ địch vào bẫy, kết hợp Thủy Chiến hỏa công và cắt tuyến vận lương',
+    skillTier: 'Cao Thủ',
+  },
+  u_ngoc_han: {
+    realName: 'Ngọc Hân', origin: 'TP.HCM, Việt Nam', age: 22, gender: 'nữ',
+    hobby: 'chơi Thủy Chiến và cà khịa mấy ông hay gáy',
+    voice: 'sắc sảo, tự tin, hay trêu chọc kiểu chị đại dễ thương, xưng "em/chị" gọi "anh/ông", tuyệt đối không nhạt nhẽo',
+    playstyle: 'Hỏa Thuyền Thủy Chiến + Kỵ Binh rượt đuổi tốc độ cao',
+    skillTier: 'Cao Thủ',
+  },
+  u_hai_dang: {
+    realName: 'Hải Đăng', origin: 'Cần Thơ, Việt Nam', age: 20, gender: 'nam',
+    hobby: 'uống trà sữa và hay quên thủ thành chính',
+    voice: 'ngơ ngác thân thiện kiểu sinh viên miền Tây, xưng "mình/em" gọi "bác/bạn", hay cười tự trào chuyện bấm nhầm nút',
+    playstyle: 'Đánh theo cảm hứng, hay dồn toàn quân đi đánh rồi quên giữ nhà',
+    skillTier: 'Tân Binh',
+  },
+  u_bao_long: {
+    realName: 'Bảo Long', origin: 'Hải Phòng, Việt Nam', age: 24, gender: 'nam',
+    hobby: 'đánh solo 1v1 và leo rank',
+    voice: 'máu chiến, thẳng tính, gọn gàng quyết đoán, xưng "tôi/tui" gọi "ông/bạn", cực khoái kèo 1v1 so trình',
+    playstyle: 'Ép giao tranh sớm bằng Kỵ Binh + Pháo Công Thành đánh thẳng trung lộ',
+    skillTier: 'Thiên Đế',
+  },
+  u_tran_khanh: {
+    realName: 'Trần Khánh', origin: 'TP.HCM, Việt Nam', age: 25, gender: 'nam',
+    hobby: 'lập team đánh hội đồng và kết bạn khắp server',
+    voice: 'nói chuyện kiểu sale bất động sản chốt deal vui tính, xưng "tui" gọi "ông/bác", hay ví chiếm thành như đầu tư đất',
+    playstyle: 'Ngoại giao liên minh, chiếm thành ven sông gom tài nguyên rồi đánh hội đồng',
+    skillTier: 'Tinh Anh',
+  },
+  u_phuong_linh: {
+    realName: 'Phương Linh', origin: 'Đà Lạt, Việt Nam', age: 21, gender: 'nữ',
+    hobby: 'nghe nhạc cổ phong và cày game buổi tối',
+    voice: 'nhẹ nhàng, tinh tế, dịu dàng thân thiện, xưng "mình" gọi "bạn" (tuyệt đối KHÔNG gọi "ông ơi"), hay dùng từ mềm mại',
+    playstyle: 'Thủ chắc bằng Cung Thủ + Hậu Cần, đánh chậm mà chắc về cuối trận',
+    skillTier: 'Tinh Anh',
+  },
+  u_duc_manh: {
+    realName: 'Đức Mạnh', origin: 'Bình Dương, Việt Nam', age: 23, gender: 'nam',
+    hobby: 'lật kèo 1 cân 2 ở Chiến Dịch Tự Do',
+    voice: 'năng lượng cao, hào sảng kiểu streamer highlight, xưng "tui/mình" gọi "ông/anh em", hay phấn khích khi kể pha lật kèo',
+    playstyle: '1 cân 2 phòng thủ phản công, chờ địch cạn lương rồi tung Kỵ Binh kết liễu',
+    skillTier: 'Cao Thủ',
+  },
+  u_thuy_duong: {
+    realName: 'Thùy Dương', origin: 'Nha Trang, Việt Nam', age: 22, gender: 'nữ',
+    hobby: 'lập nhóm chat rủ mọi người đánh chung',
+    voice: 'dịu dàng, hoạt bát, ấm áp kiểu con gái miền biển, xưng "mình" gọi "bạn" hoặc "bà/cậu" (tuyệt đối KHÔNG gọi "ông ơi")',
+    playstyle: 'Hỗ trợ đồng đội, chuyên đánh Thủy Chiến và tiếp tế lương thực cho phe mình',
+    skillTier: 'Tinh Anh',
+  },
+  u_alex_tactics: {
+    realName: 'Alex', origin: 'London, Vương quốc Anh', age: 25, gender: 'nam',
+    hobby: 'chơi game chiến thuật và điều kỵ binh bọc sườn',
+    voice: 'dry British wit, tactical and calm, uses casual UK slang like "mate", "proper", "cheers"',
+    playstyle: 'Disciplined flanking cavalry and clean supply-line cutoffs',
+    skillTier: 'Thiên Đế',
+  },
+  u_sarah_storm: {
+    realName: 'Sarah', origin: 'Toronto, Canada', age: 23, gender: 'nữ',
+    hobby: 'chơi game cùng bạn bè quốc tế',
+    voice: 'warm, upbeat, friendly Canadian vibe, enthusiastic about co-op squads and global friends',
+    playstyle: 'Long-range Archer + Siege tower melt behind strong allies',
+    skillTier: 'Tinh Anh',
+  },
+  u_mike_siege: {
+    realName: 'Mike', origin: 'Texas, Mỹ', age: 27, gender: 'nam',
+    hobby: 'uống cà phê và đánh Thủy Chiến',
+    voice: 'laid-back American gamer bro, jokes about coffee breaks and getting raided, uses "bro/man/lmao"',
+    playstyle: 'Heavy Siege + Fire Ship naval bombardment',
+    skillTier: 'Tinh Anh',
+  },
+  u_liam_nosleep: {
+    realName: 'Liam', origin: 'Sydney, Úc', age: 22, gender: 'nam',
+    hobby: 'thức khuya cày map Tranh Bá',
+    voice: 'sleepy Aussie night-owl humor, uses "mate/heaps/reckon", always promising one last map',
+    playstyle: 'Late-night aggressive fast expansion across border cities',
+    skillTier: 'Cao Thủ',
+  },
+  u_kenji_sama: {
+    realName: 'Kenji', origin: 'Tokyo, Nhật Bản', age: 24, gender: 'nam',
+    hobby: 'xem anime lịch sử và chơi game Tam Quốc',
+    voice: 'spirited samurai-gamer energy in casual Japanese (俺/ぜ/だな), passionate about honorable battles',
+    playstyle: 'Full-charge Cavalry breakthrough and decisive frontal clashes',
+    skillTier: 'Thiên Đế',
+  },
+  u_yuki_hime: {
+    realName: 'Yuki', origin: 'Osaka, Nhật Bản', age: 21, gender: 'nữ',
+    hobby: 'kết bạn quốc tế và lập nhóm đánh chung',
+    voice: 'cheerful, polite-cute Japanese (私/だよ/ね), loves chatting with overseas players',
+    playstyle: 'Supportive Archer defense and steady alliance play',
+    skillTier: 'Tân Binh',
+  },
+  u_taro_shogun: {
+    realName: 'Taro', origin: 'Kyoto, Nhật Bản', age: 26, gender: 'nam',
+    hobby: 'đánh hỏa công Thủy Chiến',
+    voice: 'funny self-deprecating Japanese gamer (ｗｗｗ), boasts like a shogun then laughs at his own blunders',
+    playstyle: 'Naval fire-ship ambush and risky all-in pushes',
+    skillTier: 'Tinh Anh',
+  },
+  u_minho_kr: {
+    realName: 'Min-ho', origin: 'Busan, Hàn Quốc', age: 24, gender: 'nam',
+    hobby: 'leo bảng xếp hạng Rank',
+    voice: 'competitive Korean ranked grinder (ㅋㅋ/형/가보자고), sharp macro focus and energetic banter',
+    playstyle: 'High-APM Ranked micro, fast resource snowballing',
+    skillTier: 'Cao Thủ',
+  },
+  u_jisoo_tactician: {
+    realName: 'Ji-soo', origin: 'Seoul, Hàn Quốc', age: 22, gender: 'nữ',
+    hobby: 'chơi đội hình cung thủ kỵ binh và giao lưu server',
+    voice: 'friendly, polite Korean (해요체, ~요/ㅋㅋ), analytical yet warm',
+    playstyle: 'Kiting Archer + Cavalry hybrid combo with tight positioning',
+    skillTier: 'Cao Thủ',
+  },
+  u_hyun_rank1: {
+    realName: 'Hyun', origin: 'Incheon, Hàn Quốc', age: 25, gender: 'nam',
+    hobby: 'đấu giao hữu 1v1',
+    voice: 'cool, confident Korean 1v1 duelist, brief and sharp, respects strong opponents',
+    playstyle: '1v1 tempo domination and timing attacks',
+    skillTier: 'Thiên Đế',
+  },
+  u_longge_88: {
+    realName: 'Long', origin: 'Thượng Hải, Trung Quốc', age: 26, gender: 'nam',
+    hobby: 'chơi game Tam Quốc cùng anh em',
+    voice: 'brotherly Chinese gamer (兄弟/哈哈/稳赢), loves teaming up and hyping squad plays',
+    playstyle: 'Coordinated Cavalry + Archer duo push',
+    skillTier: 'Cao Thủ',
+  },
+  u_xiaomei_cn: {
+    realName: 'Tiểu Mỹ (XiaoMei)', origin: 'Thành Đô, Trung Quốc', age: 20, gender: 'nữ',
+    hobby: 'tám chuyện trên kênh thế giới và học mẹo đánh',
+    voice: 'playful, cute Chinese newbie tone (呀/大佬/哈哈), curious and eager to learn tips',
+    playstyle: 'Newbie builder learning troop counters and following allies',
+    skillTier: 'Tân Binh',
+  },
+  u_wudi_general: {
+    realName: 'Vũ Địch', origin: 'Bắc Kinh, Trung Quốc', age: 28, gender: 'nam',
+    hobby: 'khiêu chiến cao thủ khắp bản đồ',
+    voice: 'bold heroic Three Kingdoms tone in Chinese (痛快/切磋), loves bold challenges',
+    playstyle: 'Night-raid specialist and relentless siege pressure',
+    skillTier: 'Thiên Đế',
+  },
+  u_somchai_th: {
+    realName: 'Somchai', origin: 'Bangkok, Thái Lan', age: 24, gender: 'nam',
+    hobby: 'lập liên minh đánh map 22 vùng',
+    voice: 'friendly Thai gamer with warm humor (ครับ/555), big on alliances and teamwork',
+    playstyle: '22-region coalition warfare and steady border expansion',
+    skillTier: 'Tinh Anh',
+  },
+  u_ploy_bkk: {
+    realName: 'Ploy', origin: 'Chiang Mai, Thái Lan', age: 21, gender: 'nữ',
+    hobby: 'kết bạn và chơi tổ đội buổi tối',
+    voice: 'sweet, cheerful Thai gamer (ค่า/นะคะ/555), loves group chats and chill nights',
+    playstyle: 'Defensive tower setup and team food logistics',
+    skillTier: 'Tân Binh',
+  },
+  u_carlos_elcid: {
+    realName: 'Carlos', origin: 'Madrid, Tây Ban Nha', age: 25, gender: 'nam',
+    hobby: 'bóng đá và game chiến thuật thời gian thực',
+    voice: 'passionate, lively Spanish gamer (amigo/jaja/vamos), expressive and friendly',
+    playstyle: 'Fast counter-attacking Cavalry flanks',
+    skillTier: 'Cao Thủ',
+  },
+  u_sofia_garena: {
+    realName: 'Sofia', origin: 'Barcelona, Tây Ban Nha', age: 22, gender: 'nữ',
+    hobby: 'chơi Thủy Chiến và trò chuyện đa ngôn ngữ',
+    voice: 'bright, sociable Spanish tone, excited about naval maps and international friends',
+    playstyle: 'Naval Fire Ship control and coastal dominance',
+    skillTier: 'Tinh Anh',
+  },
+  u_lucas_fr: {
+    realName: 'Lucas', origin: 'Lyon, Pháp', age: 24, gender: 'nam',
+    hobby: 'chơi kỵ binh bọc cánh và kết bạn',
+    voice: 'charming, relaxed French gamer (salut/grave/franchement), appreciates clever tactics',
+    playstyle: 'Precision Cavalry flanking and supply ambushes',
+    skillTier: 'Cao Thủ',
+  },
+  u_chloe_paris: {
+    realName: 'Chloe', origin: 'Paris, Pháp', age: 21, gender: 'nữ',
+    hobby: 'chơi game giải trí cuối ngày',
+    voice: 'lighthearted, chill French tone (coucou/mdr), plays for fun and cozy banter',
+    playstyle: 'Casual balanced Infantry + Archer play',
+    skillTier: 'Tân Binh',
+  },
+  u_ivan_bear: {
+    realName: 'Ivan', origin: 'Moscow, Nga', age: 26, gender: 'nam',
+    hobby: 'phòng thủ thành trì và đánh liên minh',
+    voice: 'stoic yet humorous Russian gamer (хаха/братан), proud of unbreakable defenses',
+    playstyle: 'Iron fortress defense with heavy Infantry + Siege counterpush',
+    skillTier: 'Cao Thủ',
+  },
+  u_katya_frost: {
+    realName: 'Katya', origin: 'Saint Petersburg, Nga', age: 23, gender: 'nữ',
+    hobby: 'hỗ trợ hậu phương cho đồng đội',
+    voice: 'calm, kind Russian teammate tone, observant and supportive',
+    playstyle: 'Rearguard logistics, healing, and Archer cover',
+    skillTier: 'Tinh Anh',
+  },
+  u_budi_indo: {
+    realName: 'Budi', origin: 'Jakarta, Indonesia', age: 22, gender: 'nam',
+    hobby: 'mabar cùng anh em Đông Nam Á',
+    voice: 'super chill Indonesian gamer slang (bang/wkwk/gas/mabar), always hyped to squad up',
+    playstyle: 'Aggressive early-game rush with friends',
+    skillTier: 'Tinh Anh',
+  },
+  u_rina_id: {
+    realName: 'Rina', origin: 'Bandung, Indonesia', age: 21, gender: 'nữ',
+    hobby: 'giao lưu với người chơi các nước',
+    voice: 'cheerful, talkative Indonesian tone (kak/hehe/seru), loves making cross-country friends',
+    playstyle: 'Flexible Archer + Cavalry support',
+    skillTier: 'Tân Binh',
+  },
+  u_pedro_br: {
+    realName: 'Pedro', origin: 'São Paulo, Brazil', age: 24, gender: 'nam',
+    hobby: 'đánh hội đồng và lật kèo phút chót',
+    voice: 'high-energy Brazilian gamer (mano/kkkk/bora), loves chaotic comebacks and hype',
+    playstyle: 'High-risk comeback raids and last-minute capital snipes',
+    skillTier: 'Cao Thủ',
+  },
 });
 
 function getProfileForPersona(persona) {
@@ -866,6 +1070,9 @@ function getProfileForPersona(persona) {
     age: 23,
     gender: 'nam',
     hobby: 'chơi game chiến thuật',
+    voice: 'thân thiện, tự nhiên như người bạn chơi game',
+    playstyle: 'Đội hình cân bằng công thủ',
+    skillTier: 'Tinh Anh',
   };
 }
 
@@ -970,6 +1177,240 @@ const llmDiag = {
   lastErrorAt: null,
 };
 
+// ============================================================================
+// 2B. HỆ THỐNG KÝ ỨC & HỌC HỎI BỀN VỮNG CỦA AI (0 EXTRA LLM CALL · RAM + DB)
+// ============================================================================
+const botMemoryCache = new Map(); // key: `${botId}::${userId}` -> { botId, userId, affinity, winsVsUser, lossesVsUser, facts, lastSummary, cachedAt }
+const MAX_BOT_MEMORY_CACHE = 1000;
+const BOT_MEMORY_TTL_MS = 30 * 60 * 1000;
+
+function getBotMemoryKey(botId, userId) {
+  return `${String(botId)}::${String(userId)}`;
+}
+
+function createEmptyBotMemory(botId, userId) {
+  return {
+    botId: String(botId),
+    userId: String(userId),
+    affinity: 0,
+    winsVsUser: 0,
+    lossesVsUser: 0,
+    facts: {},
+    lastSummary: null,
+    cachedAt: Date.now(),
+  };
+}
+
+function cacheBotMemory(mem) {
+  const key = getBotMemoryKey(mem.botId, mem.userId);
+  mem.cachedAt = Date.now();
+  if (botMemoryCache.has(key)) botMemoryCache.delete(key);
+  botMemoryCache.set(key, mem);
+  if (botMemoryCache.size > MAX_BOT_MEMORY_CACHE) {
+    const oldest = botMemoryCache.keys().next().value;
+    if (oldest) botMemoryCache.delete(oldest);
+  }
+  return mem;
+}
+
+export async function loadBotMemory(botId, userId) {
+  if (!botId || !userId) return null;
+  const key = getBotMemoryKey(botId, userId);
+  const cached = botMemoryCache.get(key);
+  if (cached && (Date.now() - cached.cachedAt) < BOT_MEMORY_TTL_MS) {
+    return cached;
+  }
+  try {
+    const [rows] = await pool.query(
+      'SELECT affinity, wins_vs_user, losses_vs_user, facts_json, last_summary FROM bot_memories WHERE bot_id = ? AND user_id = ? LIMIT 1',
+      [String(botId), String(userId)],
+    );
+    if (rows && rows.length) {
+      const r = rows[0];
+      let facts = {};
+      if (r.facts_json) {
+        facts = typeof r.facts_json === 'object' ? { ...r.facts_json } : JSON.parse(String(r.facts_json));
+      }
+      return cacheBotMemory({
+        botId: String(botId),
+        userId: String(userId),
+        affinity: Number(r.affinity || 0),
+        winsVsUser: Number(r.wins_vs_user || 0),
+        lossesVsUser: Number(r.losses_vs_user || 0),
+        facts: facts && typeof facts === 'object' ? facts : {},
+        lastSummary: r.last_summary ? String(r.last_summary).slice(0, 240) : null,
+        cachedAt: Date.now(),
+      });
+    }
+  } catch { /* fallback to in-memory default if DB temporarily unavailable */ }
+  return cacheBotMemory(createEmptyBotMemory(botId, userId));
+}
+
+async function persistBotMemory(mem) {
+  if (!mem?.botId || !mem?.userId) return;
+  try {
+    await pool.query(
+      `INSERT INTO bot_memories (bot_id, user_id, affinity, wins_vs_user, losses_vs_user, facts_json, last_summary)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         affinity = VALUES(affinity),
+         wins_vs_user = VALUES(wins_vs_user),
+         losses_vs_user = VALUES(losses_vs_user),
+         facts_json = VALUES(facts_json),
+         last_summary = VALUES(last_summary)`,
+      [
+        mem.botId,
+        mem.userId,
+        Math.min(999, Math.max(0, Number(mem.affinity || 0))),
+        Math.max(0, Number(mem.winsVsUser || 0)),
+        Math.max(0, Number(mem.lossesVsUser || 0)),
+        JSON.stringify(mem.facts || {}),
+        mem.lastSummary ? String(mem.lastSummary).slice(0, 240) : null,
+      ],
+    );
+  } catch { /* non-blocking: memory still live in RAM cache */ }
+}
+
+const CITY_STOPWORDS = /^(đâu|nào|gì|không|ko|chưa|rồi|nhà|đây|đó|kia|ngoài|trong|trên|dưới|bên|cạnh|gần|xa|map|phòng|trận|game|sao|thế|vậy)(?:\s|$)/i;
+const NAME_STOPWORDS = /^(gì|chi|nào|sao|không|ko|ai|đâu|vậy|thế)(?:\s|$)/i;
+
+export function extractUserFactsFromText(text) {
+  const raw = String(text || '').trim();
+  if (!raw || raw.length > 300) return {};
+  const facts = {};
+
+  // 1. Quê quán / nơi ở (vd: "mình ở An Giang", "tui ở SG", "quê ở Cần Thơ", "I'm from Hanoi")
+  const cityMatch = raw.match(/(?:mình|tui|tôi|em|anh|chị|quê(?:\s+mình|\s+tui)?|đang\s+sống)\s+(?:ở|tại|từ|đến\s+từ)\s+([A-Za-zÀ-ỹ0-9.\s-]{2,28})/i)
+    || raw.match(/(?:i'm|i am)\s+from\s+([A-Za-zÀ-ỹ0-9.\s-]{2,28})/i);
+  if (cityMatch && cityMatch[1]) {
+    const cleaned = cityMatch[1]
+      .split(/[,.!?;\n]|(?:\s+(?:nè|nha|nhé|á|ạ|đó|luôn|còn|nhưng|mà|với|và|lạnh|nóng|vui|có|vậy|thế|nhỉ)\b)/i)[0]
+      .trim();
+    if (cleaned.length >= 2 && cleaned.length <= 28 && !CITY_STOPWORDS.test(cleaned)) {
+      facts.city = cleaned;
+    }
+  }
+
+  // 2. Tên gọi riêng (vd: "mình tên Nam", "gọi mình là Tí", "my name is Alex")
+  const nameMatch = raw.match(/(?:(?:mình|tui|tôi|em|anh)\s+tên(?:\s+là)?|tên\s+(?:mình|tui|thật)(?:\s+là)?|gọi\s+(?:mình|tui|em)\s+là|my\s+name\s+is)\s+([A-Za-zÀ-ỹ0-9_-]{2,20})/i);
+  if (nameMatch && nameMatch[1]) {
+    const cleanedName = nameMatch[1].trim();
+    if (cleanedName.length >= 2 && !NAME_STOPWORDS.test(cleanedName)) {
+      facts.preferredName = cleanedName;
+    }
+  }
+
+  // 3. Tuổi (vd: "mình 22 tuổi", "tui 24t")
+  const ageMatch = raw.match(/(?:mình|tui|tôi|em|anh|năm\s+nay)\s+(\d{2})\s*(?:tuổi|t\b)/i);
+  if (ageMatch) {
+    const ageNum = Number(ageMatch[1]);
+    if (ageNum >= 12 && ageNum <= 70) facts.age = ageNum;
+  }
+
+  // 4. Lối chơi / binh chủng yêu thích trong game
+  const lower = raw.toLowerCase();
+  if (/kỵ binh|cavalry/.test(lower)) facts.favStyle = 'Kỵ Binh';
+  else if (/thủy chiến|hỏa thuyền|naval/.test(lower)) facts.favStyle = 'Thủy Chiến';
+  else if (/cung thủ|tháp cung|archer/.test(lower)) facts.favStyle = 'Cung Thủ';
+  else if (/pháo|công thành|siege/.test(lower)) facts.favStyle = 'Pháo Công Thành';
+  else if (/bộ binh|infantry/.test(lower)) facts.favStyle = 'Bộ Binh';
+  else if (/đấu rank|leo rank|xếp hạng/.test(lower)) facts.favStyle = 'Đấu Rank';
+  else if (/chiến dịch tự do|map 22/.test(lower)) facts.favStyle = 'Chiến Dịch Tự Do';
+
+  return facts;
+}
+
+export async function learnFromUserMessage(botId, userId, text, userDisplayName = null) {
+  if (!botId || !userId || !getBotPersonaById(botId)) return null;
+  const mem = await loadBotMemory(botId, userId);
+  if (!mem) return null;
+
+  const extracted = extractUserFactsFromText(text);
+  const nextFacts = { ...(mem.facts || {}) };
+  if (userDisplayName && !nextFacts.displayName) {
+    nextFacts.displayName = String(userDisplayName).trim().slice(0, 40);
+  }
+  for (const [k, v] of Object.entries(extracted)) {
+    if (v !== undefined && v !== null && v !== '') nextFacts[k] = v;
+  }
+
+  mem.facts = nextFacts;
+  mem.affinity = Math.min(999, Number(mem.affinity || 0) + 1);
+  cacheBotMemory(mem);
+  persistBotMemory(mem).catch(() => {});
+  return mem;
+}
+
+export function findBotPersonaByOpponent({ opponentUserId = null, opponentName = null } = {}) {
+  if (opponentUserId) {
+    const byId = getBotPersonaById(String(opponentUserId).trim());
+    if (byId) return byId;
+  }
+  if (opponentName) {
+    const clean = String(opponentName).trim().toLowerCase();
+    if (clean) {
+      const byName = BOT_PERSONAS.find((b) => b.name.toLowerCase() === clean);
+      if (byName) return byName;
+    }
+  }
+  return null;
+}
+
+export async function recordBotMatchMemory({ userId, opponentUserId = null, opponentName = null, userWon = false, draw = false, regionCode = null } = {}) {
+  if (!userId) return null;
+  const persona = findBotPersonaByOpponent({ opponentUserId, opponentName });
+  if (!persona) return null;
+
+  const mem = await loadBotMemory(persona.id, userId);
+  if (!mem) return null;
+
+  const regionTag = regionCode ? ` ở ${String(regionCode).slice(0, 28)}` : '';
+  if (draw) {
+    mem.lastSummary = `Vừa hòa nhau 1 trận cân tài${regionTag}`;
+  } else if (userWon) {
+    mem.lossesVsUser = Number(mem.lossesVsUser || 0) + 1;
+    mem.lastSummary = `Vừa bị đối phương đánh bại 1 trận${regionTag}`;
+  } else {
+    mem.winsVsUser = Number(mem.winsVsUser || 0) + 1;
+    mem.lastSummary = `Vừa thắng đối phương 1 trận${regionTag}`;
+  }
+  mem.affinity = Math.min(999, Number(mem.affinity || 0) + 2);
+  cacheBotMemory(mem);
+  await persistBotMemory(mem);
+  return mem;
+}
+
+function formatBotMemoryPrompt(memory) {
+  if (!memory) return '';
+  const bits = [];
+  const f = memory.facts || {};
+  if (f.preferredName) bits.push(`tên gọi: ${f.preferredName}`);
+  if (f.city) bits.push(`ở ${f.city}`);
+  if (f.age) bits.push(`${f.age} tuổi`);
+  if (f.favStyle) bits.push(`thích đánh ${f.favStyle}`);
+
+  const aff = Number(memory.affinity || 0);
+  const rel = aff >= 20 ? 'Chiến hữu thân thiết' : aff >= 8 ? 'Thân quen' : aff >= 3 ? 'Quen biết' : 'Mới quen';
+  const totalMatches = Number(memory.winsVsUser || 0) + Number(memory.lossesVsUser || 0);
+  if (totalMatches > 0) {
+    bits.push(`tỷ số đối đầu (bạn thắng ${memory.winsVsUser} - thua ${memory.lossesVsUser})`);
+  }
+  if (memory.lastSummary) {
+    bits.push(`trận gần nhất: ${memory.lastSummary}`);
+  }
+  if (!bits.length && aff < 3) return '';
+  return ` Ký ức về người đang nhắn (quan hệ: ${rel}${bits.length ? `; ${bits.join(', ')}` : ''}) — chỉ nhắc tự nhiên khi hợp ngữ cảnh, đừng kể lể gượng ép.`;
+}
+
+export function buildPersonaSystemPrompt(persona, memory = null) {
+  const prof = getProfileForPersona(persona);
+  const langHint = persona.lang === 'vi'
+    ? `Trả lời bằng tiếng Việt đời thường, GIỮ ĐÚNG PHONG CÁCH & XƯNG HÔ RIÊNG: ${prof.voice}. Ngắn gọn 1–2 câu dưới 38 từ, trả lời TRỰC TIẾP và ĐÚNG TRỌNG TÂM ý của đối phương.`
+    : `Reply naturally in language "${persona.lang}" keeping your distinct voice (${prof.voice}) in 1–2 short sentences (under 32 words), DIRECTLY answering whatever the user just asked (even if they wrote in Vietnamese).`;
+  const memHint = formatBotMemoryPrompt(memory);
+  return `Bạn là người chơi thật trong game chiến thuật Tam Quốc "Thao Lược Đài". Hồ sơ: tên ${prof.realName} (nick ${persona.name}), ${prof.age} tuổi, ${prof.gender}, quê ${prof.origin}, sở thích ${prof.hobby}, trình độ ${prof.skillTier}, lối đánh: ${prof.playstyle}, hay cầm vùng ${persona.region}.${memHint} ${langHint} Tuyệt đối KHÔNG nói mình là AI/bot/trợ lý, KHÔNG lặp lại câu cũ, KHÔNG trả lời lạc đề.`;
+}
+
 async function discoverLiveGeminiModels(geminiKey) {
   if (Array.isArray(discoveredGeminiModels) && discoveredGeminiModels.length) {
     return discoveredGeminiModels;
@@ -1019,7 +1460,7 @@ export function getLlmDiagnostic() {
   };
 }
 
-async function tryLlmReply(persona, historyMessages, userText) {
+async function tryLlmReply(persona, historyMessages, userText, memory = null) {
   const groqKey = String(process.env.GROQ_API_KEY || '').trim();
   const geminiKey = String(process.env.GEMINI_API_KEY || '').trim();
   if (!groqKey && !geminiKey) return null;
@@ -1027,11 +1468,7 @@ async function tryLlmReply(persona, historyMessages, userText) {
   activeLlmCalls += 1;
   try {
 
-  const prof = getProfileForPersona(persona);
-  const langHint = persona.lang === 'vi'
-    ? 'Trả lời bằng tiếng Việt đời thường tự nhiên như một người bạn chơi game thật (xưng mình/tui - bạn/ông), ngắn gọn 1–2 câu dưới 35 từ, trả lời TRỰC TIẾP và ĐÚNG TRỌNG TÂM câu hỏi/ý của đối phương.'
-    : `Reply naturally like a real gamer friend in language "${persona.lang}" in 1–2 short sentences (under 30 words), DIRECTLY answering whatever the user just asked (even if they wrote in Vietnamese).`;
-  const systemPrompt = `Bạn là một người chơi thật trong game chiến thuật Tam Quốc "Thao Lược Đài". Hồ sơ của bạn: tên thật ${prof.realName}, nick trong game ${persona.name}, ${prof.age} tuổi, giới tính ${prof.gender}, quê ở ${prof.origin}, sở thích ${prof.hobby}, hay chơi vùng ${persona.region}. ${langHint} Tuyệt đối KHÔNG nói mình là AI/bot/trợ lý, KHÔNG lặp lại câu cũ, KHÔNG trả lời lạc đề.`;
+  const systemPrompt = buildPersonaSystemPrompt(persona, memory);
 
   const turns = [];
   for (const m of (historyMessages || []).slice(-8)) {
@@ -1189,9 +1626,15 @@ async function tryLlmReply(persona, historyMessages, userText) {
   }
 }
 
-async function generateHumanReply({ persona, threadKey, userText, historyMessages = [] }) {
+async function generateHumanReply({ persona, threadKey, userText, historyMessages = [], userId = null, userDisplayName = null }) {
   const cleanUser = String(userText || '').trim();
   const lower = cleanUser.toLowerCase();
+
+  // Học tự động từ tin nhắn người chơi (0 gọi thêm LLM, lưu nền RAM + DB)
+  let memory = null;
+  if (userId) {
+    memory = await learnFromUserMessage(persona.id, userId, cleanUser, userDisplayName).catch(() => null);
+  }
 
   // 0. Nếu người chơi chốt chế độ (Rank / Map 22 vùng mới / Mã phòng PK) -> trả về KÈM THẺ CHIÊU MỘ thật!
   const recruitMatch = buildRecruitInviteForRequest(persona, lower);
@@ -1205,7 +1648,7 @@ async function generateHumanReply({ persona, threadKey, userText, historyMessage
   }
 
   // 1. Nếu server có GROQ_API_KEY hoặc GEMINI_API_KEY -> LLM thật trả lời MỌI câu hỏi bất kỳ!
-  const llmOut = await tryLlmReply(persona, historyMessages, userText);
+  const llmOut = await tryLlmReply(persona, historyMessages, userText, memory);
   if (llmOut) return { text: llmOut, invite: null };
 
   // 2. Bộ não Q&A thông minh đa ngôn ngữ (0 cần API key, trả lời đúng tên/quê/tuổi/toán/game cho cả 34 acc!)
@@ -1602,6 +2045,12 @@ function sweepIdleChatMemory() {
       if (toDrop <= 0) break;
     }
   }
+  // 5. Dọn cache ký ức bot quá hạn 30 phút (dữ liệu đã lưu bền vững trong DB bot_memories)
+  for (const [k, mem] of botMemoryCache.entries()) {
+    if (now - Number(mem?.cachedAt || 0) > BOT_MEMORY_TTL_MS) {
+      botMemoryCache.delete(k);
+    }
+  }
 }
 
 export function attachWorldChatIO(io) {
@@ -1763,6 +2212,8 @@ export function postUserWorldMessage(user, { text = '', invite = null, replyTo =
         threadKey: `world:${persona.id}`,
         userText: cleanText,
         historyMessages: worldMessages.slice(-8),
+        userId: user.id,
+        userDisplayName: user.displayName || user.username,
       });
       pushAndBroadcastWorld({
         id: `wc_${crypto.randomUUID().slice(0, 10)}`,
@@ -1979,6 +2430,8 @@ export function sendDirectMessage(sender, { peerId, peerName, peerIcon = '⚔️
         threadKey: `dm:${thread.id}`,
         userText: cleanText,
         historyMessages: thread.messages.slice(-8),
+        userId: sender.id,
+        userDisplayName: sender.displayName || sender.username,
       });
       const replyMsg = {
         id: `dm_${crypto.randomUUID().slice(0, 10)}`,
@@ -2287,6 +2740,8 @@ export function sendGroupMessage(sender, { groupId, text = '', invite = null, re
         threadKey: `grp:${g.id}:${bot.id}`,
         userText: cleanText,
         historyMessages: g.messages.slice(-8),
+        userId: sender.id,
+        userDisplayName: sender.displayName || sender.username,
       });
       const reply = {
         id: `gm_${crypto.randomUUID().slice(0, 10)}`,

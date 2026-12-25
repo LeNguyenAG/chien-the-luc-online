@@ -6,6 +6,7 @@ import {
   getRankTier,
 } from '../../../src/data/rank.data.js';
 import { broadcastRooms, getRoomById, getRoomRawById } from './room.service.js';
+import { recordBotMatchMemory } from './worldChat.service.js';
 
 const DEFAULT_REGIONS = ['TU_LE', 'KINH_CHAU', 'DUONG_CHAU', 'KY_CHAU', 'ICH_CHAU', 'LUONG_CHAU'];
 
@@ -1119,6 +1120,22 @@ export async function finalizeRankedMatch(userId, payload = {}) {
 
     // Xóa phiên trận đang diễn ra của người chơi khỏi RAM sau khi đã lưu DB
     clearActiveMatchForUser(userId, matchKey || (roomId ? `mm-${roomId}` : null));
+
+    // Ghi nhận ký ức đối đầu cho AI nếu có đối thủ thuộc dàn 34 tài khoản (chạy nền, không chặn phản hồi)
+    for (const part of participants) {
+      const oppId = part?.user_id || part?.userId || null;
+      const oppName = part?.display_name || part?.displayName || part?.name || null;
+      if (oppId && oppId === userId) continue;
+      if (!oppId && !oppName) continue;
+      recordBotMatchMemory({
+        userId,
+        opponentUserId: oppId,
+        opponentName: oppName,
+        userWon: result === 'win',
+        draw: result === 'draw',
+        regionCode: part?.region_code || part?.regionCode || matchSummary.room_name || null,
+      }).catch(() => {});
+    }
 
     return {
       duplicate: false,

@@ -343,6 +343,21 @@ export async function initDatabase() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
 
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`bot_memories\` (
+        \`bot_id\` varchar(48) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`user_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`affinity\` int NOT NULL DEFAULT '0',
+        \`wins_vs_user\` int unsigned NOT NULL DEFAULT '0',
+        \`losses_vs_user\` int unsigned NOT NULL DEFAULT '0',
+        \`facts_json\` json DEFAULT NULL,
+        \`last_summary\` varchar(240) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`bot_id\`,\`user_id\`),
+        KEY \`bot_memories_user_idx\` (\`user_id\`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
     // Tự nâng cấp cột cho DB cũ đã tạo trước đó (idempotent)
     await ensureColumn(conn, 'users', 'email', 'varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL');
     await conn.query('ALTER TABLE `users` ADD UNIQUE KEY `users_email_key` (`email`)').catch(() => {});
