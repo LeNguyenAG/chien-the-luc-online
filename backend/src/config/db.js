@@ -405,6 +405,7 @@ export async function initDatabase() {
     await ensureColumn(conn, 'users', 'is_bot', "tinyint(1) NOT NULL DEFAULT '0'");
     await ensureColumn(conn, 'users', 'is_online', "tinyint(1) NOT NULL DEFAULT '0'");
     await ensureColumn(conn, 'users', 'last_seen', 'datetime(3) DEFAULT NULL');
+    await ensureColumn(conn, 'player_generals', 'hero_id', 'varchar(48) COLLATE utf8mb4_unicode_ci DEFAULT NULL');
 
     await ensureColumn(conn, 'match_history', 'performance_grade', "enum('D','C','B','A','S','SS','SSS') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'B'");
   await conn.query("ALTER TABLE match_history MODIFY COLUMN performance_grade enum('D','C','B','A','S','SS','SSS') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'B'").catch(() => {});

@@ -1,4 +1,8 @@
 import { Router } from 'express';
+import {
+  DEFAULT_HERO_BY_ROLE,
+  GENERAL_HERO_BY_ID,
+} from '../../../src/data/generalsRoster.data.js';
 import pool from '../config/db.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
 import {
@@ -137,7 +141,7 @@ async function loadFullProfile(userId, displayName = '') {
   const unlocked = await syncUnlocksFromStages(userId, clearedStages);
 
   const [genRows] = await pool.query(
-    'SELECT role, custom_name, is_unlocked, level, attack, defense, speed, leadership, skills, updated_at FROM player_generals WHERE user_id = ? ORDER BY id ASC',
+    'SELECT role, custom_name, hero_id, is_unlocked, level, attack, defense, speed, leadership, skills, updated_at FROM player_generals WHERE user_id = ? ORDER BY id ASC',
     [userId],
   );
   const [unitRows] = await pool.query(
@@ -159,6 +163,7 @@ async function loadFullProfile(userId, displayName = '') {
       role: g.role,
       roleName: GENERAL_UNLOCK_CHAPTER[g.role]?.roleName || g.role,
       customizableName: Boolean(GENERAL_UNLOCK_CHAPTER[g.role]?.customizableName),
+      heroId: (g.hero_id && GENERAL_HERO_BY_ID[g.hero_id]) ? g.hero_id : (DEFAULT_HERO_BY_ROLE[g.role] || 'hero_ly_thanh_van'),
       customName: g.custom_name,
       isUnlocked: Boolean(g.is_unlocked),
       level: Number(g.level),
@@ -380,6 +385,44 @@ router.post('/citadel/:branchKey/upgrade', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[PLAYER CITADEL UPGRADE]', err);
     return res.status(500).json({ message: 'Không thể nâng cấp thành trì.' });
+  }
+});
+
+// PATCH /api/player/generals/:role/appoint — Bổ nhiệm võ tướng từ Dàn 12 Võ Tướng lên chức vụ đã mở khóa
+router.patch('/generals/:role/appoint', requireAuth, async (req, res) => {
+  try {
+    const role = String(req.params.role || '');
+    if (!GENERAL_UNLOCK_CHAPTER[role]) return res.status(404).json({ message: 'Không tìm thấy chức vụ tướng.' });
+    const heroId = String(req.body?.heroId || '').trim();
+    const hero = GENERAL_HERO_BY_ID[heroId];
+    if (!hero) return res.status(400).json({ message: 'Võ tướng không tồn tại trong danh sách.' });
+
+    const profileBefore = await loadFullProfile(req.user.id, req.user.displayName);
+    const targetRole = profileBefore.generals.find((g) => g.role === role);
+    if (!targetRole?.isUnlocked) {
+      return res.status(403).json({ message: 'Chức vụ này chưa được mở khóa. Hãy hoàn thành ải Chiến Dịch để mở!' });
+    }
+
+    // Nếu võ tướng này đang giữ 1 chức vụ khác -> hoán đổi vị trí mượt mà để không trùng 1 người giữ 2 chức!
+    const prevHeroId = targetRole.heroId || DEFAULT_HERO_BY_ROLE[role];
+    const conflict = profileBefore.generals.find((g) => g.role !== role && g.heroId === heroId);
+    if (conflict) {
+      await pool.query(
+        'UPDATE player_generals SET hero_id = ?, custom_name = ? WHERE user_id = ? AND role = ?',
+        [prevHeroId, GENERAL_HERO_BY_ID[prevHeroId]?.name || null, req.user.id, conflict.role],
+      );
+    }
+
+    await pool.query(
+      'UPDATE player_generals SET hero_id = ?, custom_name = ? WHERE user_id = ? AND role = ?',
+      [heroId, hero.name, req.user.id, role],
+    );
+
+    const profile = await loadFullProfile(req.user.id, req.user.displayName);
+    return res.json({ profile, appointedHero: hero });
+  } catch (err) {
+    console.error('[PLAYER GENERAL APPOINT]', err);
+    return res.status(500).json({ message: 'Không thể bổ nhiệm võ tướng.' });
   }
 });
 

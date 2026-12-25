@@ -35,6 +35,7 @@ import { useAuthStore } from '../stores/auth.store.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
 import { useCampaignStore } from '../stores/campaign.store.js';
 import { useArmyStore } from '../stores/army.store.js';
+import { buildFreshBotGeneralsFromRoster, getHeroById } from '../data/generalsRoster.data.js';
 import { useStrategyStore } from '../stores/strategy.store.js';
 import RankBadge from '../components/icons/RankBadge.vue';
 import {
@@ -1271,24 +1272,32 @@ const battleConfig = computed(() => {
       defensePct: (baseBonus.defensePct || 0) + (docMods.defPct || 0),
       regenPct: (baseBonus.regenPct || 0) + (docMods.regenPct || 0),
     };
-    const allowedBotRoles = new Set(bot.generals || []);
-    const botGenerals = deepClone(enemyRec.generals || [])
-      .filter((g) => !allowedBotRoles.size || allowedBotRoles.has(g.role))
-      .map((g) => ({ ...g, status: 'SAN_SANG', lives: 2, level: bot.generalLevel || 1 }));
-    const armyGenByRole = Object.fromEntries((army.generals || []).map((g) => [g.role, g]));
+    const allowedBotRoles = Array.isArray(bot.generals) && bot.generals.length ? bot.generals : ['CHU_CONG'];
+    const botGenerals = buildFreshBotGeneralsFromRoster(allowedBotRoles, cs.id, bot.generalLevel || 1);
     const playerUnitSkills = Object.fromEntries((army.units || []).map((u) => [u.unitId, u.skills || []]));
-    const playerGenerals = deepClone(playerRec.generals || []).map((g) => {
-      const ag = armyGenByRole[g.role];
-      return {
-        ...g,
-        name: ag?.customName || g.name,
-        status: 'SAN_SANG',
-        lives: 2,
-        dead: false,
-        level: ag?.level || campaign.upgrades?.generals?.[g.role] || 1,
-        skills: Array.isArray(ag?.skills) ? [...ag.skills] : [],
-      };
-    });
+    // CHỈ xuất trận đúng những chức vụ đã MỞ KHÓA & BỔ NHIỆM trong Quân Doanh (dùng Dàn Võ Tướng Mới, không lấy dữ liệu cũ của vùng đất!)
+    const unlockedArmyGens = (army.generals || []).filter((g) => g.isUnlocked);
+    const playerGenerals = unlockedArmyGens.length
+      ? unlockedArmyGens.map((ag) => {
+          const hero = getHeroById(ag.heroId, ag.role);
+          return {
+            role: ag.role,
+            heroId: hero.id,
+            name: ag.customName || hero.name,
+            portrait: hero.portrait,
+            status: 'SAN_SANG',
+            lives: 2,
+            dead: false,
+            level: Number(ag.level || campaign.upgrades?.generals?.[ag.role] || 1),
+            attack: Number(ag.stats?.attack || 65),
+            defense: Number(ag.stats?.defense || 65),
+            speed: Number(ag.stats?.speed || 65),
+            leadership: Number(ag.stats?.leadership || 70),
+            skills: Array.isArray(ag.skills) ? [...ag.skills] : [],
+            stationedCode: null,
+          };
+        })
+      : [buildFreshBotGeneralsFromRoster(['CHU_CONG'], 'player_default', 1)[0]];
 
     return {
       controlMode: 'PVE_1P',
@@ -1419,6 +1428,34 @@ const battleConfig = computed(() => {
           : controlMode.value === 'PVE_1P' && !effectiveRoom
             ? (idx === 0 ? `${auth.user?.displayName || labelBase} (${effShort})` : `${labelBase} (${isOfflineGarrisonDefense ? 'AI Thủ Thành' : effectiveAiMeta.label})`)
             : `${labelBase} (${effectiveAiMeta.label})`;
+    const unlockedMyGens = (army.generals || []).filter((g) => g.isUnlocked);
+    const myAppointedGenerals = unlockedMyGens.length
+      ? unlockedMyGens.map((ag) => {
+          const hero = getHeroById(ag.heroId, ag.role);
+          return {
+            role: ag.role,
+            heroId: hero.id,
+            name: ag.customName || hero.name,
+            portrait: hero.portrait,
+            status: 'SAN_SANG',
+            lives: 2,
+            dead: false,
+            level: Number(ag.level || 1),
+            attack: Number(ag.stats?.attack || 65),
+            defense: Number(ag.stats?.defense || 65),
+            speed: Number(ag.stats?.speed || 65),
+            leadership: Number(ag.stats?.leadership || 70),
+            skills: Array.isArray(ag.skills) ? [...ag.skills] : [],
+            stationedCode: null,
+          };
+        })
+      : [buildFreshBotGeneralsFromRoster(['CHU_CONG'], 'player_default', 1)[0]];
+    const botRosterRoles = unlockedMyGens.length
+      ? unlockedMyGens.map((ag) => ag.role)
+      : ['CHU_CONG'];
+    const factionGenerals = !isSlotAi
+      ? myAppointedGenerals
+      : buildFreshBotGeneralsFromRoster(botRosterRoles, `${effectivePrimaryCode}_${idx}`, Math.max(1, Math.round(myAppointedGenerals.reduce((s, g) => s + g.level, 0) / Math.max(1, myAppointedGenerals.length))));
     return {
       id: p.id,
       teamId: slotTeams.value[idx] || rp?.teamId || 'FFA',
@@ -1440,7 +1477,7 @@ const battleConfig = computed(() => {
       } : {
         aiExp: Number(p.record?.aiExp || 0),
       }),
-      generals: deepClone(p.record?.generals || []),
+      generals: factionGenerals,
     };
   });
   const battlefieldRegionId = matchedRoom?.regionId || effectiveRoom?.regionId || selectedCodes.value[0] || 'TU_LE';
@@ -2336,6 +2373,7 @@ watch(
 );
 
 onMounted(async () => {
+  if (!army.loaded) army.fetchProfile().catch(() => {});
   await loadBootstrap(false);
   mp.connect();
   if (!props.campaignStage && !props.activeRoom && !props.navalPreset) {

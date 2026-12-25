@@ -46,6 +46,7 @@ import {
   pickRandomRulerName,
 } from '../data/warfare.data.js';
 import { GENERAL_ROLE_META } from '../stores/campaign.store.js';
+import { GENERAL_HERO_ROSTER, getHeroById } from '../data/generalsRoster.data.js';
 import { useArmyStore } from '../stores/army.store.js';
 import { useCampaignStore } from '../stores/campaign.store.js';
 import { TACTICAL_DOCTRINES, useStrategyStore } from '../stores/strategy.store.js';
@@ -81,6 +82,29 @@ const canCheckin = computed(() => strategy.canCheckinToday());
 const nameDrafts = reactive({});
 const skillPicker = ref(null); // { entityType: 'GENERAL'|'UNIT', entityId, title, equippedIds, replaceSkillId }
 const pickerCategory = ref('ALL');
+const appointPickerRole = ref(null); // role đang mở modal bổ nhiệm võ tướng
+
+function getHeroForGeneral(g) {
+  return getHeroById(g?.heroId, g?.role);
+}
+
+function roleHoldingHero(heroId) {
+  const found = (army.generals || []).find((g) => g.isUnlocked && g.heroId === heroId);
+  return found ? localizeGeneralRole(found.role, 'barracks', found.roleName) : '';
+}
+
+function openAppointPicker(g) {
+  if (!g?.isUnlocked) return;
+  appointPickerRole.value = g.role;
+}
+
+async function handleSelectHeroForRole(hero) {
+  const role = appointPickerRole.value;
+  if (!role || !hero?.id) return;
+  await army.appointGeneral(role, hero.id);
+  nameDrafts[role] = hero.name;
+  appointPickerRole.value = null;
+}
 
 const maxLv = CAMPAIGN_ECONOMY.maxLevel;
 const maxSlots = SKILL_SLOT_RULES.maxSlots;
@@ -323,11 +347,12 @@ onMounted(() => {
       >
         <header class="gen-stage">
           <div class="portrait-frame gen-portrait-frame">
-            <SpritePortrait
-              :sprite-key="resolveGeneralSpriteKey(g.role)"
-              :width="84"
-              :height="92"
-              :locked="!g.isUnlocked"
+            <img
+              :src="getHeroForGeneral(g).portrait"
+              :alt="getHeroForGeneral(g).name"
+              class="hero-portrait-img"
+              :class="{ locked: !g.isUnlocked }"
+              loading="lazy"
             />
             <span class="portrait-crest">
               <GeneralBannerIcon :role="g.role" :size="20" />
@@ -342,8 +367,27 @@ onMounted(() => {
               <span class="role-tag">{{ localizeGeneralRole(g.role, 'barracks', g.roleName) }}</span>
               <span class="lv-pill">Lv.{{ g.level }}/{{ maxLv }}</span>
             </div>
-            <h3>{{ g.customName ? localizeGeneralRole(g.customName, 'barracks', g.customName) : localizeGeneralRole(g.role, 'barracks', g.roleName) }}</h3>
-            <p v-if="GENERAL_ROLE_META[g.role]?.focus" class="gen-focus">{{ GENERAL_ROLE_META[g.role].focus }}</p>
+            <div class="gen-name-line">
+              <h3>{{ g.isUnlocked ? (g.customName || getHeroForGeneral(g).name) : localizeGeneralRole(g.role, 'barracks', g.roleName) }}</h3>
+              <button
+                v-if="g.isUnlocked"
+                type="button"
+                class="appoint-btn"
+                :disabled="army.busy"
+                title="Bổ nhiệm võ tướng khác từ Dàn Võ Tướng lên chức vụ này"
+                @click="openAppointPicker(g)"
+              >
+                ⚔️ Bổ Nhiệm
+              </button>
+            </div>
+            <p class="gen-focus">
+              <template v-if="g.isUnlocked">
+                <b class="hero-title-tag">{{ getHeroForGeneral(g).title }}</b> · {{ GENERAL_ROLE_META[g.role]?.focus }}
+              </template>
+              <template v-else>
+                {{ GENERAL_ROLE_META[g.role]?.focus }}
+              </template>
+            </p>
             <div class="lv-track" aria-hidden="true">
               <div class="lv-track-fill" :style="{ width: `${Math.round((g.level / maxLv) * 100)}%` }" />
             </div>
@@ -767,6 +811,46 @@ onMounted(() => {
               <template v-else><Coins :size="13" /> {{ sk.learnCostGold }}</template>
             </button>
           </article>
+        </div>
+      </div>
+    </div>
+    </Transition>
+
+    <!-- MODAL BỔ NHIỆM VÕ TƯỚNG TỪ DÀN 10 VÕ TƯỚNG MỚI -->
+    <Transition name="modal-fade">
+    <div v-if="appointPickerRole" class="skill-modal-backdrop" @click.self="appointPickerRole = null">
+      <div class="skill-modal appoint-modal">
+        <header class="modal-head">
+          <div>
+            <span class="role-tag">BỔ NHIỆM CHỨC VỤ</span>
+            <h3>Chọn Võ Tướng đảm nhiệm {{ localizeGeneralRole(appointPickerRole, 'barracks', appointPickerRole) }}</h3>
+          </div>
+          <button type="button" class="icon-button" @click="appointPickerRole = null">
+            <X :size="16" />
+          </button>
+        </header>
+        <p class="appoint-sub">
+          Võ tướng được bổ nhiệm sẽ kế thừa toàn bộ cấp độ, chỉ số &amp; kỹ năng của chức vụ này khi ra trận. Nếu chọn tướng đang giữ chức khác, hệ thống sẽ tự hoán đổi vị trí.
+        </p>
+        <div class="hero-roster-grid">
+          <button
+            v-for="hero in GENERAL_HERO_ROSTER"
+            :key="hero.id"
+            type="button"
+            class="hero-pick-card"
+            :class="{ current: (army.generals.find((x) => x.role === appointPickerRole)?.heroId) === hero.id }"
+            :style="{ '--hc': hero.accent }"
+            :disabled="army.busy"
+            @click="handleSelectHeroForRole(hero)"
+          >
+            <img :src="hero.portrait" :alt="hero.name" class="hpc-img" loading="lazy" />
+            <div class="hpc-info">
+              <b>{{ hero.name }}</b>
+              <span class="hpc-title">{{ hero.title }}</span>
+              <small>{{ hero.bio }}</small>
+              <em v-if="roleHoldingHero(hero.id)" class="hpc-holding">Đang giữ: {{ roleHoldingHero(hero.id) }}</em>
+            </div>
+          </button>
         </div>
       </div>
     </div>
@@ -2192,5 +2276,133 @@ onMounted(() => {
   .cit-meta p {
     font-size: 10.5px;
   }
+}
+
+.hero-portrait-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
+}
+
+.hero-portrait-img.locked {
+  filter: grayscale(0.9) brightness(0.38);
+}
+
+.gen-name-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.appoint-btn {
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(230, 184, 92, 0.58);
+  background: linear-gradient(125deg, rgba(196, 62, 32, 0.36), rgba(212, 130, 36, 0.34));
+  color: #fef08a;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, border-color 0.15s ease;
+}
+
+.appoint-btn:hover:not(:disabled) {
+  border-color: #fde047;
+  transform: translateY(-1px);
+}
+
+.hero-title-tag {
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.appoint-modal {
+  width: min(760px, 95vw);
+}
+
+.appoint-sub {
+  margin: 0;
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+
+.hero-roster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+  max-height: 58dvh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.hero-pick-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 22, 36, 0.88);
+  color: #f4ebd6;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.hero-pick-card:hover {
+  border-color: var(--hc, #e6b85c);
+  background: rgba(26, 34, 52, 0.94);
+  transform: translateY(-1px);
+}
+
+.hero-pick-card.current {
+  border-color: #fde047;
+  background: rgba(230, 184, 92, 0.16);
+  box-shadow: 0 0 0 1px rgba(253, 224, 71, 0.35);
+}
+
+.hpc-img {
+  width: 62px;
+  height: 62px;
+  border-radius: 9px;
+  object-fit: cover;
+  border: 1.5px solid var(--hc, #e6b85c);
+  flex: none;
+}
+
+.hpc-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hpc-info b {
+  font-size: 13.5px;
+  color: #fff6d6;
+}
+
+.hpc-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--hc, #fde68a);
+}
+
+.hpc-info small {
+  font-size: 10.5px;
+  color: #b4bece;
+  line-height: 1.3;
+}
+
+.hpc-holding {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 800;
+  color: #86efac;
+  margin-top: 2px;
 }
 </style>

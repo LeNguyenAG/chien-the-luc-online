@@ -130,6 +130,22 @@ const state = reactive({
     } catch { /* ignore */ }
   },
 
+  async appointGeneral(role, heroId) {
+    state.busy = true;
+    state.clearFeedback();
+    try {
+      const { data } = await api.patch(`/player/generals/${encodeURIComponent(role)}/appoint`, { heroId });
+      state.applyProfile(data.profile);
+      state.notice = `Đã bổ nhiệm ${data.appointedHero?.name || 'võ tướng'} đảm nhiệm chức vụ!`;
+      return data.profile;
+    } catch (err) {
+      state.error = apiError(err, 'Không thể bổ nhiệm võ tướng.');
+      throw err;
+    } finally {
+      state.busy = false;
+    }
+  },
+
   async renameGeneral(role, name) {
     state.busy = true;
     state.clearFeedback();
