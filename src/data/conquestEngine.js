@@ -1865,12 +1865,15 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
       });
     }
 
+    const cleanEmpireOwner = String(faction.empireName || faction.regionName || faction.baseName || faction.name || '')
+      .replace(/\s*\([^)]*\)\s*$/g, '')
+      .trim() || faction.name;
     const regionEntries = [{
       regionCode: faction.regionCode,
       regionName: reg?.name || mainPoly?.name || faction.name,
       regionShort: reg?.short || mainPoly?.short || faction.regionCode,
       ownerFactionId: faction.id,
-      ownerName: faction.regionName || faction.baseName || faction.name,
+      ownerName: cleanEmpireOwner,
       ownerColor: faction.color,
       isSubordinate: false,
       share: 100,
@@ -1879,7 +1882,7 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
     // MỞ RỘNG LÃNH THỔ TRỰC THUỘC: Nếu phe này đã chiếm vùng khác (trọn vẹn HOẶC 1 phần 2-3 thành cụ thể!),
     // mang theo NGUYÊN VẸN vùng đất & đúng các thành thật đã chiếm trong DB theo tọa độ cố định!
     const extraShares = Array.isArray(faction.extraRegionShares) ? faction.extraRegionShares : [];
-    const maxSubordinateRegions = factionCount >= 5 ? 3 : 5;
+    const maxSubordinateRegions = factionCount >= 5 ? 3 : 6;
     let addedSubRegions = 0;
     for (const extra of extraShares) {
       if (addedSubRegions >= maxSubRegionsSafe(maxSubordinateRegions)) break;
@@ -1898,7 +1901,7 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
         regionName: exReg?.name || exPoly?.name || exCode,
         regionShort: exReg?.short || exPoly?.short || exCode,
         ownerFactionId: faction.id,
-        ownerName: faction.regionName || faction.baseName || faction.name,
+        ownerName: cleanEmpireOwner,
         ownerColor: faction.color,
         isSubordinate: true,
         share: Number(extra.share || 100),
@@ -2167,7 +2170,7 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
     unproject: unprojectToAtlas,
   };
 
-  // Chiếu đa giác lãnh thổ cố định từ bản đồ chính & đặt nhãn ngay tâm cụm thành thật của từng vùng!
+  // Chiếu đa giác lãnh thổ cố định từ bản đồ chính & đặt nhãn nhẹ gọn "Tên Vùng (Chủ Kiểm Soát)" cho MỌI vùng!
   const territoryPolygons = allRegionEntries
     .map((re) => {
       const poly = MAP_PROVINCE_BY_CODE[re.regionCode];
@@ -2178,30 +2181,48 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
       let ly;
       if (regNodes.length) {
         lx = regNodes.reduce((s, n) => s + n.x, 0) / regNodes.length;
-        ly = Math.min(...regNodes.map((n) => n.y)) - 135;
+        ly = Math.min(...regNodes.map((n) => n.y)) - 108;
       } else {
         const lbl = projectGeo(poly.label[0], poly.label[1]);
         lx = lbl.x;
         ly = lbl.y;
       }
+      const cleanOwner = String(re.ownerName || '').replace(/\s*\([^)]*\)\s*$/g, '').trim();
+      const sameOwner = !cleanOwner || cleanOwner.toLowerCase() === String(re.regionName || '').toLowerCase();
       return {
         regionCode: re.regionCode,
         regionName: re.regionName,
         regionShort: re.regionShort,
         ownerFactionId: re.ownerFactionId,
-        ownerName: re.ownerName,
+        ownerName: cleanOwner || re.regionName,
         ownerColor: re.ownerColor,
         isSubordinate: re.isSubordinate,
         share: re.share,
         points: pts,
-        labelX: Math.round(Math.max(300, Math.min(W - 300, lx))),
-        labelY: Math.round(Math.max(130, Math.min(H - 130, ly))),
-        bannerText: re.isSubordinate
-          ? tr('ce.vassalOf', '{r} · VASSAL OF {o}', { r: re.regionName.toUpperCase(), o: re.ownerName.toUpperCase() })
-          : re.regionName.toUpperCase(),
+        labelX: Math.round(Math.max(240, Math.min(W - 240, lx))),
+        labelY: Math.round(Math.max(92, Math.min(H - 92, ly))),
+        bannerText: sameOwner ? re.regionName : `${re.regionName} (${cleanOwner})`,
       };
     })
     .filter(Boolean);
+
+  // Chống đè nhãn nhẹ giữa các khu vực gần nhau để MỌI vùng đều đọc rõ ràng
+  for (let i = 0; i < territoryPolygons.length; i += 1) {
+    for (let j = i + 1; j < territoryPolygons.length; j += 1) {
+      const a = territoryPolygons[i];
+      const b = territoryPolygons[j];
+      if (Math.abs(a.labelX - b.labelX) < 380 && Math.abs(a.labelY - b.labelY) < 62) {
+        const shift = Math.ceil((64 - Math.abs(a.labelY - b.labelY)) / 2);
+        if (a.labelY <= b.labelY) {
+          a.labelY = Math.max(76, a.labelY - shift);
+          b.labelY = Math.min(H - 76, b.labelY + shift);
+        } else {
+          b.labelY = Math.max(76, b.labelY - shift);
+          a.labelY = Math.min(H - 76, a.labelY + shift);
+        }
+      }
+    }
+  }
 
   // 4. Phân tích NGỮ CẢNH ĐỊA LÝ thực của khung đã cắt (sông, hồ, núi, biển, sa mạc, khí hậu Bắc/Nam)
   const participatingCodes = allRegionEntries.map((r) => r.regionCode);

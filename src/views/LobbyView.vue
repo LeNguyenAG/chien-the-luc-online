@@ -93,13 +93,8 @@ const NAVAL_DIFF_CHOICES = [
   { id: 'EXTRA_HIGH', label: '🔴 Extra High', sub: 'Địa ngục' },
 ];
 function launchNavalBattle() {
-  const pool = ['DUONG_CHAU', 'KINH_CHAU', 'THANH_CHAU', 'GIAO_CHAU'];
-  const ordered = [navalHomeCode.value, ...pool.filter((c) => c !== navalHomeCode.value)];
-  emit('start-naval', {
-    factionCount: Number(navalFactionCount.value || 2),
-    botDifficulty: navalBotDifficulty.value,
-    codes: ordered.slice(0, Number(navalFactionCount.value || 2)),
-  });
+  // Khóa chế độ Thủy Chiến cho tới khi hoàn thiện xong
+  return;
 }
 const showProfileModal = ref(false);
 const pendingFriendCount = ref(0);
@@ -457,8 +452,8 @@ onBeforeUnmount(() => {
         <button type="button" class="ranked-nav-btn" :class="{ active: lobbyTab === 'RANKED' }" @click="lobbyTab = 'RANKED'">
           <Flame :size="16" /> {{ t('lobby.tabRanked') }}
         </button>
-        <button type="button" class="tab-naval" :class="{ active: lobbyTab === 'NAVAL' }" @click="lobbyTab = 'NAVAL'">
-          ⚓ Thủy Chiến <span class="tab-new-tag">MỚI</span>
+        <button type="button" class="tab-naval is-locked" disabled title="Chế độ Thủy Chiến đang hoàn thiện — Sẽ sớm mở">
+          ⚓ Thủy Chiến <span class="tab-soon-tag">🔒 Sẽ sớm mở</span>
         </button>
         <button type="button" class="tab-army" :class="{ active: lobbyTab === 'ARMY' }" @click="lobbyTab = 'ARMY'">
           <Shield :size="16" /> {{ t('lobby.tabArmy') }}
@@ -538,8 +533,8 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
-            <button type="button" class="nh-launch-btn" @click="launchNavalBattle">
-              ⚓ RA KHƠI ĐẠI CHIẾN THỦY SƯ NGAY ({{ navalFactionCount }} Hạm Đội)
+            <button type="button" class="nh-launch-btn" disabled>
+              🔒 SẼ SỚM MỞ — ĐANG HOÀN THIỆN THỦY CHIẾN
             </button>
           </div>
         </div>
@@ -929,6 +924,22 @@ onBeforeUnmount(() => {
   font-weight: 900;
   color: #0a2528;
   background: linear-gradient(135deg, var(--naval-accent-light), var(--gold-light));
+}
+
+.tab-naval.is-locked {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+
+.tab-soon-tag {
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-size: 9px;
+  font-weight: 800;
+  color: #fde68a;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(230, 184, 92, 0.45);
 }
 
 .naval-hub-panel {

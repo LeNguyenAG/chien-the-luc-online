@@ -3135,7 +3135,12 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
       // Tính màu chủ quản THỰC TẾ của vùng đất này dựa trên các thành đang chiếm trong trận!
       let fillStyle = tp.ownerColor || '#c9a65a';
       let strokeColor = tp.ownerColor || '#e2c47a';
-      let liveBanner = tp.bannerText || tp.regionName.toUpperCase();
+      const cleanOwner = (raw) => String(raw || '').replace(/\s*\([^)]*\)\s*$/g, '').trim();
+      const baseRegionTitle = String(tp.regionName || tp.regionCode || '').trim();
+      const initOwner = cleanOwner(tp.ownerName);
+      let liveBanner = (initOwner && initOwner.toLowerCase() !== baseRegionTitle.toLowerCase())
+        ? `${baseRegionTitle} (${initOwner})`
+        : baseRegionTitle;
       let isLiveSplit = false;
 
       if (Array.isArray(liveNodes) && factionById) {
@@ -3148,22 +3153,25 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
             counts.set(oid, (counts.get(oid) || 0) + 1);
           }
           const ranked = Array.from(counts.entries())
-            .map(([fid, cnt]) => ({
-              fid,
-              cnt,
-              pct: Math.round((cnt / regCities.length) * 100),
-              color: factionById[fid]?.color || tp.ownerColor || '#c9a65a',
-              short: factionById[fid]?.regionName || factionById[fid]?.baseName || fid,
-            }))
+            .map(([fid, cnt]) => {
+              const fObj = factionById[fid];
+              const ownerClean = cleanOwner(fObj?.empireName || fObj?.regionName || fObj?.baseName || fid);
+              return {
+                fid,
+                cnt,
+                pct: Math.round((cnt / regCities.length) * 100),
+                color: fObj?.color || tp.ownerColor || '#c9a65a',
+                short: ownerClean || fid,
+              };
+            })
             .sort((a, b) => b.cnt - a.cnt);
 
           if (ranked.length === 1) {
             fillStyle = ranked[0].color;
             strokeColor = ranked[0].color;
-            const ownerName = ranked[0].short.toUpperCase();
-            liveBanner = ranked[0].short.toLowerCase() === tp.regionName.toLowerCase()
-              ? tp.regionName.toUpperCase()
-              : tr('cr.belongsTo', '{r} · HELD BY {o}', { r: tp.regionName.toUpperCase(), o: ownerName });
+            liveBanner = ranked[0].short.toLowerCase() === baseRegionTitle.toLowerCase()
+              ? baseRegionTitle
+              : `${baseRegionTitle} (${ranked[0].short})`;
           } else if (ranked.length >= 2) {
             isLiveSplit = true;
             strokeColor = ranked[0].color;
@@ -3182,7 +3190,7 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
               cursor = end;
             });
             fillStyle = grad;
-            liveBanner = `${tp.regionName.toUpperCase()} · ${ranked.slice(0, 2).map((s) => `${s.pct}% ${s.short.toUpperCase()}`).join(' / ')}`;
+            liveBanner = `${baseRegionTitle} (${ranked.slice(0, 2).map((s) => `${s.pct}% ${s.short}`).join(' · ')})`;
           }
         }
       }
@@ -3204,23 +3212,39 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Nhãn địa danh vùng đất cố định kèm màu thế lực rõ ràng (font tiếng Việt chuẩn không lỗi dấu!)
-      if (tp.labelX >= 80 && tp.labelX <= W - 80 && tp.labelY >= 80 && tp.labelY <= H - 80) {
-        ctx.globalAlpha = 0.88;
-        ctx.font = (tp.isSubordinate || isLiveSplit)
-          ? '900 38px "Segoe UI", Inter, system-ui, sans-serif'
-          : '900 48px "Segoe UI", Inter, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const tw = ctx.measureText(liveBanner).width;
-        ctx.fillStyle = 'rgba(12, 9, 6, 0.74)';
-        ctx.strokeStyle = strokeColor;
-        ctx.lineWidth = 3.8;
-        ctx.fillRect(tp.labelX - tw / 2 - 22, tp.labelY - 28, tw + 44, 56);
-        ctx.strokeRect(tp.labelX - tw / 2 - 22, tp.labelY - 28, tw + 44, 56);
-        ctx.fillStyle = (tp.isSubordinate || isLiveSplit) ? '#ffe999' : '#fff5d6';
-        ctx.fillText(liveBanner, tp.labelX, tp.labelY);
-      }
+      // Nhãn địa danh viết nhẹ, rõ ràng cho MỌI khu vực trên bản đồ (luôn kẹp trong khung, không bao giờ mất tên!)
+      ctx.globalAlpha = 0.86;
+      ctx.font = (tp.isSubordinate || isLiveSplit)
+        ? '800 30px "Segoe UI", Inter, system-ui, sans-serif'
+        : '800 34px "Segoe UI", Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(liveBanner).width;
+      const boxW = tw + 34;
+      const boxH = 46;
+      const drawX = Math.max(boxW / 2 + 24, Math.min(W - boxW / 2 - 24, tp.labelX));
+      const drawY = Math.max(boxH / 2 + 24, Math.min(H - boxH / 2 - 24, tp.labelY));
+      const rx = drawX - boxW / 2;
+      const ry = drawY - boxH / 2;
+      const rr = 12;
+      ctx.beginPath();
+      ctx.moveTo(rx + rr, ry);
+      ctx.lineTo(rx + boxW - rr, ry);
+      ctx.quadraticCurveTo(rx + boxW, ry, rx + boxW, ry + rr);
+      ctx.lineTo(rx + boxW, ry + boxH - rr);
+      ctx.quadraticCurveTo(rx + boxW, ry + boxH, rx + boxW - rr, ry + boxH);
+      ctx.lineTo(rx + rr, ry + boxH);
+      ctx.quadraticCurveTo(rx, ry + boxH, rx, ry + boxH - rr);
+      ctx.lineTo(rx, ry + rr);
+      ctx.quadraticCurveTo(rx, ry, rx + rr, ry);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(12, 10, 7, 0.68)';
+      ctx.fill();
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.fillStyle = (tp.isSubordinate || isLiveSplit) ? '#ffe9a8' : '#fff7dc';
+      ctx.fillText(liveBanner, drawX, drawY + 1);
     }
     ctx.restore();
   }

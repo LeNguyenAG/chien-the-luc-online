@@ -793,7 +793,9 @@ const selectedCodes = ref(['TU_LE', 'KINH_CHAU', 'DUONG_CHAU', 'KY_CHAU', 'ICH_C
 const slotTeams = ref(['FFA', 'FFA', 'FFA', 'FFA', 'FFA', 'FFA']);
 const activeSlot = ref(0);
 const controlMode = ref('PVE_1P'); // PVP_2P | PVE_1P | AI_VS_AI
-const battleTheaterMode = ref('LAND'); // LAND | NAVAL (Thủy Chiến Xích Bích & Hải Đảo)
+const battleTheaterMode = ref('LAND'); // LAND | NAVAL (Thủy Chiến đang khóa "Sẽ sớm mở")
+const battleScopeMode = ref('TOTAL_WAR'); // TOTAL_WAR (Gộp nhiều vùng liên thông) | BORDER_1V1 (Thỏa hiệp 1v1 giáp ranh) | CUSTOM (Tự chọn số vùng giáp nhau)
+const customScopeExtraCodes = ref([]); // Danh sách mã vùng bổ sung người chơi tích chọn khi ở chế độ CUSTOM
 const BOT_DIFFICULTY_LEVELS = Object.freeze([
   {
     id: 'LOW',
@@ -925,6 +927,178 @@ const preBattleReport = computed(() => {
     regionRecords.value
   );
 });
+
+// === QUY MÔ MẶT TRẬN CHIẾN DỊCH TỰ DO (TỔNG LỰC NHIỀU VÙNG · THỎA HIỆP 1v1 · TỰ CHỌN VÙNG GIÁP NHAU) ===
+function areRegionsAdjacent(codeA, codeB) {
+  if (!codeA || !codeB || codeA === codeB) return false;
+  const nbs = regionsByCode.value[codeA]?.neighbors || [];
+  return nbs.includes(codeB);
+}
+
+function isRegionSetContiguous(codes) {
+  const unique = Array.from(new Set((codes || []).filter(Boolean)));
+  if (unique.length <= 1) return true;
+  const set = new Set(unique);
+  const visited = new Set([unique[0]]);
+  const queue = [unique[0]];
+  while (queue.length) {
+    const cur = queue.shift();
+    for (const nb of regionsByCode.value[cur]?.neighbors || []) {
+      if (set.has(nb) && !visited.has(nb)) {
+        visited.add(nb);
+        queue.push(nb);
+      }
+    }
+  }
+  return visited.size === set.size;
+}
+
+function pickContiguousFromAnchor(candidateCodes, anchorCode, maxCount = 6) {
+  const pool = new Set((candidateCodes || []).filter(Boolean));
+  if (!anchorCode || !pool.has(anchorCode)) return Array.from(pool).slice(0, maxCount);
+  const out = [anchorCode];
+  const visited = new Set([anchorCode]);
+  const queue = [anchorCode];
+  while (queue.length && out.length < maxCount) {
+    const cur = queue.shift();
+    for (const nb of regionsByCode.value[cur]?.neighbors || []) {
+      if (pool.has(nb) && !visited.has(nb)) {
+        visited.add(nb);
+        out.push(nb);
+        queue.push(nb);
+        if (out.length >= maxCount) break;
+      }
+    }
+  }
+  return out;
+}
+
+function formatRegionWithOwner(regionCode, ownerName) {
+  const rName = localizeRegion(regionCode, regionsByCode.value[regionCode]?.name || regionCode);
+  const oName = String(ownerName || '').trim();
+  if (!oName || oName.toLowerCase() === rName.toLowerCase()) return rName;
+  return `${rName} (${oName})`;
+}
+
+const battleScopePlan = computed(() => {
+  if (props.campaignStage || props.activeRoom || selectedParticipants.value.length < 2) return null;
+  const p1 = selectedParticipants.value[0];
+  const p2 = selectedParticipants.value[1];
+  if (!p1 || !p2) return null;
+
+  const emp1 = resolveSeasonEmpire(p1.regionCode);
+  const emp2 = resolveSeasonEmpire(p2.regionCode);
+  const emp1Name = localizeEmpireLabel(emp1.empireName, emp1.empireCode);
+  const emp2Name = localizeEmpireLabel(emp2.empireName, emp2.empireCode);
+
+  const owned1 = Array.from(new Set([p1.regionCode, ...(emp1.extraRegionShares || []).map((s) => s.regionCode)].filter(Boolean)));
+  const owned2 = Array.from(new Set([p2.regionCode, ...(emp2.extraRegionShares || []).map((s) => s.regionCode)].filter(Boolean)));
+
+  // Tìm cặp vùng biên giới giáp nhau trực tiếp giữa Phe 1 và Phe 2 (ưu tiên mục tiêu p2.regionCode)
+  let anchor2 = p2.regionCode;
+  let anchor1 = owned1.find((c1) => areRegionsAdjacent(c1, anchor2)) || p1.regionCode;
+  if (!areRegionsAdjacent(anchor1, anchor2)) {
+    outer: for (const c1 of owned1) {
+      for (const c2 of owned2) {
+        if (areRegionsAdjacent(c1, c2)) {
+          anchor1 = c1;
+          anchor2 = c2;
+          break outer;
+        }
+      }
+    }
+  }
+
+  const maxPerSide = factionCount.value >= 4 ? 3 : 6;
+  const totalSide1 = pickContiguousFromAnchor(owned1, anchor1, maxPerSide);
+  const totalSide2 = pickContiguousFromAnchor(owned2, anchor2, maxPerSide);
+
+  let chosenSide1 = totalSide1;
+  let chosenSide2 = totalSide2;
+  if (battleScopeMode.value === 'BORDER_1V1') {
+    chosenSide1 = [anchor1];
+    chosenSide2 = [anchor2];
+  } else if (battleScopeMode.value === 'CUSTOM') {
+    const pickedExtra = new Set(customScopeExtraCodes.value || []);
+    const raw1 = [anchor1, ...owned1.filter((c) => c !== anchor1 && pickedExtra.has(c))];
+    const raw2 = [anchor2, ...owned2.filter((c) => c !== anchor2 && pickedExtra.has(c))];
+    chosenSide1 = pickContiguousFromAnchor(raw1, anchor1, maxPerSide);
+    chosenSide2 = pickContiguousFromAnchor(raw2, anchor2, maxPerSide);
+  }
+
+  const chosenAll = Array.from(new Set([...chosenSide1, ...chosenSide2]));
+  const canToggleCode = (side, code) => {
+    const isAnchor = side === 1 ? code === anchor1 : code === anchor2;
+    if (isAnchor) return { allowed: false, locked: true, reason: 'Vùng biên giới chính (bắt buộc)' };
+    const isSelected = (side === 1 ? chosenSide1 : chosenSide2).includes(code);
+    if (isSelected) {
+      const next = (side === 1 ? chosenSide1 : chosenSide2).filter((c) => c !== code);
+      const ok = isRegionSetContiguous(next);
+      return { allowed: ok, locked: false, reason: ok ? 'Bấm để bỏ khỏi mặt trận' : 'Đang nối vùng phía sau, hãy bỏ vùng xa trước' };
+    }
+    const sidePool = side === 1 ? chosenSide1 : chosenSide2;
+    if (sidePool.length >= maxPerSide) {
+      return { allowed: false, locked: false, reason: `Tối đa ${maxPerSide} vùng/phe để giữ 60 FPS mượt` };
+    }
+    const touchesSide = sidePool.some((c) => areRegionsAdjacent(c, code));
+    return { allowed: touchesSide, locked: false, reason: touchesSide ? 'Giáp ranh hợp lệ — bấm để gộp vào trận' : 'Chưa giáp khối vùng đang chọn' };
+  };
+
+  return {
+    anchor1,
+    anchor2,
+    emp1Name,
+    emp2Name,
+    owned1,
+    owned2,
+    chosenSide1,
+    chosenSide2,
+    chosenAll,
+    hasMultiRegion: owned1.length > 1 || owned2.length > 1,
+    contiguousOk: isRegionSetContiguous(chosenAll),
+    summaryLeft: chosenSide1.map((c) => formatRegionWithOwner(c, emp1Name)).join(', '),
+    summaryRight: chosenSide2.map((c) => formatRegionWithOwner(c, emp2Name)).join(', '),
+    side1Chips: owned1.map((code) => ({
+      code,
+      label: formatRegionWithOwner(code, emp1Name),
+      selected: chosenSide1.includes(code),
+      isAnchor: code === anchor1,
+      ...canToggleCode(1, code),
+    })),
+    side2Chips: owned2.map((code) => ({
+      code,
+      label: formatRegionWithOwner(code, emp2Name),
+      selected: chosenSide2.includes(code),
+      isAnchor: code === anchor2,
+      ...canToggleCode(2, code),
+    })),
+  };
+});
+
+function setBattleScopeMode(mode) {
+  battleScopeMode.value = mode;
+  if (mode === 'CUSTOM' && battleScopePlan.value) {
+    const plan = battleScopePlan.value;
+    if (!customScopeExtraCodes.value.length) {
+      customScopeExtraCodes.value = [];
+    } else {
+      const validPool = new Set([...plan.owned1, ...plan.owned2]);
+      customScopeExtraCodes.value = customScopeExtraCodes.value.filter((c) => validPool.has(c));
+    }
+  }
+}
+
+function toggleCustomScopeRegion(side, code) {
+  const plan = battleScopePlan.value;
+  if (!plan) return;
+  const chips = side === 1 ? plan.side1Chips : plan.side2Chips;
+  const chip = chips.find((c) => c.code === code);
+  if (!chip || !chip.allowed) return;
+  const next = new Set(customScopeExtraCodes.value);
+  if (chip.selected) next.delete(code);
+  else next.add(code);
+  customScopeExtraCodes.value = Array.from(next);
+}
 
 function pickAutoSurroundingOpponents(baseCode, totalSlots = Number(factionCount.value) || 2) {
   const contiguous = autoBuildContiguousMatchup(mp.season, baseCode, 6, regionsByCode.value, regionRecords.value);
@@ -1190,30 +1364,53 @@ const battleConfig = computed(() => {
   const worldSeatsMap = mp.season?.worldSeats || {};
   const isDisguisedWorld = activeWorld.value?.mode === 'PUBLIC_MATCH';
 
+  const scopePlan = !effectiveRoom ? battleScopePlan.value : null;
   const factions = selectedParticipants.value.map((p, idx) => {
     const emp = resolveSeasonEmpire(p.regionCode);
-    const labelBase = emp.empireCode !== p.regionCode ? `${localizeEmpireLabel(emp.empireName, emp.empireCode)} (${p.short})` : p.regionName;
+    const cleanEmpireName = localizeEmpireLabel(emp.empireName, emp.empireCode);
+
+    // Áp dụng Quy Mô Mặt Trận (Tổng Lực / Thỏa Hiệp 1v1 / Tự Chọn Vùng Giáp Nhau) cho Phe 1 & Phe 2
+    let effectivePrimaryCode = p.regionCode;
+    let effectiveExtraShares = emp.extraRegionShares;
+    if (scopePlan && (idx === 0 || idx === 1)) {
+      const chosenList = idx === 0 ? scopePlan.chosenSide1 : scopePlan.chosenSide2;
+      if (chosenList?.length) {
+        effectivePrimaryCode = chosenList[0];
+        const shareByCode = new Map((emp.extraRegionShares || []).map((s) => [s.regionCode, s]));
+        effectiveExtraShares = chosenList.slice(1).map((rCode) => {
+          const existing = shareByCode.get(rCode);
+          if (existing) return existing;
+          return { regionCode: rCode, share: 100, ownedCityCodes: [] };
+        });
+      }
+    }
+
+    const effReg = regionsByCode.value[effectivePrimaryCode] || {};
+    const effShort = effReg.short || p.short;
+    const effRegName = localizeRegion(effectivePrimaryCode, effReg.name || p.regionName);
+    const labelBase = emp.empireCode !== effectivePrimaryCode ? `${effRegName} (${cleanEmpireName})` : effRegName;
     const rp = roomRoster[idx] || null;
     const isRoomHuman = Boolean(effectiveRoom && rp && !rp.isBot);
     const isSlotAi = effectiveRoom ? !isRoomHuman : p.isAi;
-    const seatLord = worldSeatsMap[emp.empireCode] || worldSeatsMap[p.regionCode] || null;
+    const seatLord = worldSeatsMap[emp.empireCode] || worldSeatsMap[effectivePrimaryCode] || null;
     const displayName = isRoomHuman
-      ? `${rp.displayName || labelBase} (${p.short})`
+      ? `${rp.displayName || labelBase} (${effShort})`
       : isDisguisedWorld && seatLord?.displayName && isSlotAi
-        ? `${seatLord.displayName} (${p.short})`
+        ? `${seatLord.displayName} (${effShort})`
         : controlMode.value === 'PVP_2P' && !effectiveRoom
           ? (idx === 0 ? `${labelBase} (P1)` : idx === 1 ? `${labelBase} (P2)` : `${labelBase} (${effectiveAiMeta.label})`)
           : controlMode.value === 'PVE_1P' && !effectiveRoom
-            ? (idx === 0 ? `${auth.user?.displayName || labelBase} (${p.short})` : `${labelBase} (${isOfflineGarrisonDefense ? 'AI Thủ Thành' : effectiveAiMeta.label})`)
+            ? (idx === 0 ? `${auth.user?.displayName || labelBase} (${effShort})` : `${labelBase} (${isOfflineGarrisonDefense ? 'AI Thủ Thành' : effectiveAiMeta.label})`)
             : `${labelBase} (${effectiveAiMeta.label})`;
     return {
       id: p.id,
       teamId: slotTeams.value[idx] || rp?.teamId || 'FFA',
-      regionCode: p.regionCode,
+      regionCode: effectivePrimaryCode,
       empireCode: emp.empireCode,
-      extraRegionShares: emp.extraRegionShares,
-      regionName: labelBase,
-      baseName: labelBase,
+      empireName: cleanEmpireName,
+      extraRegionShares: effectiveExtraShares,
+      regionName: effRegName,
+      baseName: cleanEmpireName,
       name: displayName,
       color: p.color,
       isAi: isSlotAi,
@@ -2186,25 +2383,10 @@ onMounted(async () => {
     battleKey.value += 1;
     stage.value = 'BATTLE';
   } else if (props.navalPreset && bootstrap.value) {
-    const np = props.navalPreset;
-    battleTheaterMode.value = 'NAVAL';
-    controlMode.value = 'PVE_1P';
-    factionCount.value = Math.min(4, Math.max(2, Number(np.factionCount || 2)));
-    if (np.botDifficulty) setBotDifficulty(np.botDifficulty);
-    const baseCodes = Array.isArray(np.codes) && np.codes.length >= 2
-      ? [...np.codes]
-      : ['DUONG_CHAU', 'KINH_CHAU', 'GIAO_CHAU', 'THANH_CHAU'];
-    const defaults = ['DUONG_CHAU', 'KINH_CHAU', 'GIAO_CHAU', 'THANH_CHAU', 'TU_CHAU', 'NAM_MAN'];
-    for (const d of defaults) {
-      if (baseCodes.length >= 6) break;
-      if (!baseCodes.includes(d)) baseCodes.push(d);
-    }
-    selectedCodes.value = baseCodes.slice(0, 6);
-    slotTeams.value = ['FFA', 'FFA', 'FFA', 'FFA', 'FFA', 'FFA'];
-    matchHistoryRecorded = false;
-    localSeasonRecorded = true; // Thủy Chiến là chế độ riêng, không ghi đè bản đồ lục chiến 22 vùng!
-    battleKey.value += 1;
-    stage.value = 'BATTLE';
+    // Khóa chế độ Thủy Chiến (đang hoàn thiện — Sẽ sớm mở)
+    battleTheaterMode.value = 'LAND';
+    notice.value = '🔒 Chế độ Thủy Chiến đang hoàn thiện — Sẽ sớm mở!';
+    stage.value = 'LOBBY';
   } else if (props.campaignStage && bootstrap.value) {
     controlMode.value = 'PVE_1P';
     campaignOutcome.value = null;
@@ -2882,6 +3064,68 @@ onBeforeUnmount(() => {
                   {{ tm.teamId === 'TEAM_1' ? t('cv.t1s') : tm.teamId === 'TEAM_2' ? t('cv.t2s') : t('cv.t3s') }} ({{ tm.pct }}%)
                 </b>
               </span>
+            </div>
+          </div>
+
+          <!-- QUY MÔ MẶT TRẬN CHIẾN DỊCH TỰ DO: TỔNG LỰC · THỎA HIỆP 1v1 · TỰ CHỌN VÙNG GIÁP NHAU -->
+          <div v-if="battleScopePlan" class="scope-card">
+            <div class="scope-head">
+              <label>🗺️ Quy Mô Mặt Trận (Giáp Ranh)</label>
+              <span class="scope-badge" :class="{ ok: battleScopePlan.contiguousOk }">
+                {{ battleScopePlan.chosenSide1.length }}v{{ battleScopePlan.chosenSide2.length }} vùng
+              </span>
+            </div>
+            <div class="scope-mode-row">
+              <button type="button" class="scope-mode-btn" :class="{ active: battleScopeMode === 'TOTAL_WAR' }" @click="setBattleScopeMode('TOTAL_WAR')">
+                🔥 Tổng Lực
+              </button>
+              <button type="button" class="scope-mode-btn" :class="{ active: battleScopeMode === 'BORDER_1V1' }" @click="setBattleScopeMode('BORDER_1V1')">
+                🤝 Thỏa Hiệp 1v1
+              </button>
+              <button type="button" class="scope-mode-btn" :class="{ active: battleScopeMode === 'CUSTOM' }" @click="setBattleScopeMode('CUSTOM')">
+                🎛️ Tự Chọn Vùng
+              </button>
+            </div>
+            <div class="scope-front-summary">
+              <span class="sfs-side left">{{ battleScopePlan.summaryLeft }}</span>
+              <b class="sfs-vs">⚔</b>
+              <span class="sfs-side right">{{ battleScopePlan.summaryRight }}</span>
+            </div>
+            <div v-if="battleScopeMode === 'CUSTOM'" class="scope-custom-pickers">
+              <div class="scp-group">
+                <small>Phe 1 · {{ battleScopePlan.emp1Name }}:</small>
+                <div class="scp-chips">
+                  <button
+                    v-for="ch in battleScopePlan.side1Chips"
+                    :key="`s1_${ch.code}`"
+                    type="button"
+                    class="scp-chip"
+                    :class="{ selected: ch.selected, anchor: ch.isAnchor }"
+                    :disabled="!ch.allowed"
+                    :title="ch.reason"
+                    @click="toggleCustomScopeRegion(1, ch.code)"
+                  >
+                    {{ ch.isAnchor ? '📍' : (ch.selected ? '✓' : '+') }} {{ ch.label }}
+                  </button>
+                </div>
+              </div>
+              <div class="scp-group">
+                <small>Phe 2 · {{ battleScopePlan.emp2Name }}:</small>
+                <div class="scp-chips">
+                  <button
+                    v-for="ch in battleScopePlan.side2Chips"
+                    :key="`s2_${ch.code}`"
+                    type="button"
+                    class="scp-chip"
+                    :class="{ selected: ch.selected, anchor: ch.isAnchor }"
+                    :disabled="!ch.allowed"
+                    :title="ch.reason"
+                    @click="toggleCustomScopeRegion(2, ch.code)"
+                  >
+                    {{ ch.isAnchor ? '📍' : (ch.selected ? '✓' : '+') }} {{ ch.label }}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -3936,5 +4180,25 @@ onBeforeUnmount(() => {
 .flag-preset-card:hover,.flag-preset-card.active{border-color:#facc15;background:rgba(250,204,21,.16);transform:translateY(-1px)}
 .fpc-banner{width:52px;height:36px;border-radius:6px;border:1.5px solid #fde047;display:grid;place-items:center;font-size:1.25rem}
 .flag-preset-card small{font-size:.71rem;font-weight:700}
+.scope-card{display:grid;gap:7px;padding:9px 10px;border-radius:10px;background:rgba(15,23,42,.72);border:1px solid rgba(230,184,92,.28)}
+.scope-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.scope-head label{font-size:.74rem;font-weight:800;color:#f5d98e;margin:0}
+.scope-badge{padding:2px 7px;border-radius:99px;font-size:.67rem;font-weight:800;background:rgba(34,197,94,.16);border:1px solid rgba(74,222,128,.45);color:#bbf7d0}
+.scope-mode-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.scope-mode-btn{padding:6px 5px;border-radius:8px;border:1px solid rgba(148,163,184,.28);background:rgba(12,17,28,.85);color:#cbd5e1;font-size:.7rem;font-weight:700;cursor:pointer;transition:transform .14s ease,border-color .15s ease,background .15s ease}
+.scope-mode-btn:hover{border-color:rgba(230,184,92,.65);color:#fff}
+.scope-mode-btn.active{border-color:#e6b85c;background:linear-gradient(135deg,rgba(196,62,32,.36),rgba(212,130,36,.32));color:#fef3c7}
+.scope-front-summary{display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:6px 8px;border-radius:7px;background:rgba(8,12,20,.72);border:1px solid rgba(230,184,92,.18);font-size:.71rem;line-height:1.38}
+.sfs-side.left{color:#93c5fd;font-weight:700}
+.sfs-side.right{color:#fca5a5;font-weight:700}
+.sfs-vs{color:#facc15;font-size:.76rem}
+.scope-custom-pickers{display:grid;gap:6px;padding-top:2px}
+.scp-group{display:grid;gap:4px}
+.scp-group small{font-size:.68rem;color:#cbd5e1;font-weight:700}
+.scp-chips{display:flex;flex-wrap:wrap;gap:4px}
+.scp-chip{padding:3px 7px;border-radius:99px;border:1px solid rgba(148,163,184,.3);background:rgba(15,23,42,.85);color:#cbd5e1;font-size:.67rem;font-weight:700;cursor:pointer;transition:all .14s ease}
+.scp-chip.selected{border-color:#e6b85c;background:rgba(230,184,92,.18);color:#fef08a}
+.scp-chip.anchor{border-color:#38bdf8;background:rgba(14,165,233,.2);color:#e0f2fe}
+.scp-chip:disabled:not(.anchor){opacity:.4;cursor:not-allowed}
 @media(max-width:640px){.archive-kpis,.flag-presets-grid{grid-template-columns:repeat(2,1fr)}}
 </style>
