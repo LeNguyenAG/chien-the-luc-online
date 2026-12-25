@@ -959,8 +959,10 @@ function detectViIntent(lower) {
 const MAX_CONCURRENT_LLM = 8; // Tối đa 8 yêu cầu gọi Gemini/Groq song song, vượt ngưỡng tự dùng bộ nội bộ 0ms
 let activeLlmCalls = 0;
 let discoveredGeminiModels = null; // Cache danh sách model Flash đang sống từ /v1beta/models
+let pinnedGeminiTarget = null; // Ghim model + endpoint đã chạy thành công để gọi 1 phát ăn ngay (<0.6s)!
 const llmDiag = {
   successCount: 0,
+  emptyReplyCount: 0,
   lastOkModel: null,
   lastOkAt: null,
   lastError: null,
@@ -1096,67 +1098,83 @@ async function tryLlmReply(persona, historyMessages, userText) {
     }
 
     const discovered = await discoverLiveGeminiModels(geminiKey);
-    const defaultModels = ['gemini-3.0-flash', 'gemini-3.0-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+    const defaultModels = ['gemini-3.5-flash', 'gemini-3.0-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
     const modelIds = discovered?.length
-      ? Array.from(new Set([...discovered, ...defaultModels]))
+      ? Array.from(new Set([...discovered, ...defaultModels])).slice(0, 4)
       : defaultModels;
-    const endpointsFor = (modelId) => [
-      { tag: 'aistudio', url: `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent` },
-      ...(isVertexExpressKey
-        ? [{ tag: 'vertex', url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${modelId}:generateContent` }]
-        : []),
-    ];
+
+    const candidates = [];
+    if (pinnedGeminiTarget) candidates.push(pinnedGeminiTarget);
+    for (const modelId of modelIds) {
+      const aistudioUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`;
+      if (!candidates.some((c) => c.url === aistudioUrl)) {
+        candidates.push({ tag: 'aistudio', modelId, url: aistudioUrl });
+      }
+    }
+
+    const callGeminiOnce = async (target, useNoThink) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8500);
+      try {
+        const genConfig = { maxOutputTokens: 512, temperature: 0.85 };
+        if (useNoThink) genConfig.thinkingConfig = { thinkingBudget: 0 };
+        const resp = await fetch(target.url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': geminiKey,
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: geminiContents,
+            generationConfig: genConfig,
+          }),
+          signal: controller.signal,
+        });
+        if (!resp.ok) {
+          const errTxt = await resp.text().catch(() => '');
+          return { ok: false, status: resp.status, errTxt };
+        }
+        const data = await resp.json();
+        const parts = data?.candidates?.[0]?.content?.parts || [];
+        const out = parts
+          .filter((p) => !p.thought && typeof p.text === 'string')
+          .map((p) => p.text)
+          .join('')
+          .trim()
+          .replace(/^["']|["']$/g, '')
+          .slice(0, 260);
+        return { ok: true, out };
+      } catch (e) {
+        return { ok: false, status: 0, errTxt: String(e?.message || e) };
+      } finally {
+        clearTimeout(timer);
+      }
+    };
 
     const attemptErrors = [];
-    for (const modelId of modelIds) {
-      for (const ep of endpointsFor(modelId)) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 7000);
-        try {
-          const resp = await fetch(ep.url, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': geminiKey,
-            },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: systemPrompt }] },
-              contents: geminiContents,
-              generationConfig: { maxOutputTokens: 220, temperature: 0.85 },
-            }),
-            signal: controller.signal,
-          });
-          if (resp.ok) {
-            const data = await resp.json();
-            const parts = data?.candidates?.[0]?.content?.parts || [];
-            const out = parts
-              .filter((p) => !p.thought && typeof p.text === 'string')
-              .map((p) => p.text)
-              .join('')
-              .trim()
-              .replace(/^["']|["']$/g, '')
-              .slice(0, 260);
-            if (out) {
-              llmDiag.successCount += 1;
-              llmDiag.lastOkModel = `${ep.tag}:${modelId}`;
-              llmDiag.lastOkAt = new Date().toISOString();
-              llmDiag.lastError = null;
-              llmDiag.lastErrors = [];
-              return out;
-            }
-          } else {
-            const errTxt = await resp.text().catch(() => '');
-            const summary = `${ep.tag}:${modelId} HTTP ${resp.status} ${errTxt.slice(0, 140)}`;
-            attemptErrors.push(summary);
-            console.warn('[CHAT GEMINI ERR]', summary);
-          }
-        } catch (e) {
-          const summary = `${ep.tag}:${modelId} EXC ${e?.message || e}`;
-          attemptErrors.push(summary);
-          console.warn('[CHAT GEMINI EXC]', summary);
-        } finally {
-          clearTimeout(timer);
-        }
+    for (const target of candidates) {
+      // Thử tắt thinkingBudget trước để phản hồi siêu nhanh & không đốt hết token vào suy nghĩ ẩn
+      let res = await callGeminiOnce(target, true);
+      if (!res.ok && res.status === 400 && /thinking/i.test(res.errTxt || '')) {
+        res = await callGeminiOnce(target, false);
+      }
+      if (res.ok && res.out) {
+        pinnedGeminiTarget = target;
+        llmDiag.successCount += 1;
+        llmDiag.lastOkModel = `${target.tag}:${target.modelId}`;
+        llmDiag.lastOkAt = new Date().toISOString();
+        llmDiag.lastError = null;
+        llmDiag.lastErrors = [];
+        return res.out;
+      }
+      if (res.ok && !res.out) {
+        llmDiag.emptyReplyCount += 1;
+        attemptErrors.push(`${target.tag}:${target.modelId} EMPTY_TEXT`);
+      } else {
+        const summary = `${target.tag}:${target.modelId} HTTP ${res.status} ${String(res.errTxt || '').slice(0, 140)}`;
+        attemptErrors.push(summary);
+        console.warn('[CHAT GEMINI ERR]', summary);
       }
     }
     if (attemptErrors.length) {
