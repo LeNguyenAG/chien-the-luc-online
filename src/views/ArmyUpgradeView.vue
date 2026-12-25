@@ -350,106 +350,108 @@ onMounted(() => {
           </div>
         </header>
 
-        <div v-if="!g.isUnlocked" class="lock-banner">
-          <Lock :size="15" />
-          <span>{{ t('army.unlockGeneral', { ch: generalUnlockChapter(g.role) }) }}</span>
+        <!-- Đặt tên / Ngẫu nhiên (khóa gọn cùng chiều cao khi chưa chiêu mộ) -->
+        <div v-if="g.isUnlocked" class="rename-row">
+          <input
+            :value="getDraftName(g)"
+            type="text"
+            maxlength="40"
+            :placeholder="t('army.namePh')"
+            @input="nameDrafts[g.role] = $event.target.value"
+          />
+          <button type="button" class="icon-button sm" :title="t('army.randomNameTip')" @click="randomizeName(g)">
+            <Dices :size="15" />
+          </button>
+          <button
+            type="button"
+            class="button button-secondary sm"
+            :disabled="army.busy || (nameDrafts[g.role] || '').trim() === (g.customName ? localizeGeneralRole(g.customName, 'barracks', g.customName) : localizeGeneralRole(g.role, 'barracks', g.roleName)) || (nameDrafts[g.role] || '').trim().length < 2"
+            @click="saveGeneralName(g)"
+          >
+            <Save :size="13" /> {{ t('army.saveShort') }}
+          </button>
+        </div>
+        <div v-else class="rename-row rename-locked" aria-hidden="true">
+          <Lock :size="13" />
+          <span>Chưa chiêu mộ · Thông số cơ bản đang khóa</span>
         </div>
 
-        <template v-else>
-          <!-- Đặt tên / Ngẫu nhiên -->
-          <div class="rename-row">
-            <input
-              :value="getDraftName(g)"
-              type="text"
-              maxlength="40"
-              :placeholder="t('army.namePh')"
-              @input="nameDrafts[g.role] = $event.target.value"
-            />
-            <button type="button" class="icon-button sm" :title="t('army.randomNameTip')" @click="randomizeName(g)">
-              <Dices :size="15" />
-            </button>
-            <button
-              type="button"
-              class="button button-secondary sm"
-              :disabled="army.busy || (nameDrafts[g.role] || '').trim() === (g.customName ? localizeGeneralRole(g.customName, 'barracks', g.customName) : localizeGeneralRole(g.role, 'barracks', g.roleName)) || (nameDrafts[g.role] || '').trim().length < 2"
-              @click="saveGeneralName(g)"
-            >
-              <Save :size="13" /> {{ t('army.saveShort') }}
-            </button>
+        <!-- 4 chỉ số thực tế (luôn giữ bố cục đồng đều; mờ khóa khi chưa mở) -->
+        <div class="stats-4 gen-stats" :class="{ 'locked-section': !g.isUnlocked }">
+          <div class="stat-item st-atk">
+            <span><Swords :size="11" /> {{ t('army.statAtk') }}</span>
+            <b>{{ g.stats.attack }}</b>
+            <i class="stat-bar"><em :style="{ width: `${statBarPct(g.stats.attack, 160)}%` }" /></i>
           </div>
-
-          <!-- 4 chỉ số thực tế -->
-          <div class="stats-4 gen-stats">
-            <div class="stat-item st-atk">
-              <span><Swords :size="11" /> {{ t('army.statAtk') }}</span>
-              <b>{{ g.stats.attack }}</b>
-              <i class="stat-bar"><em :style="{ width: `${statBarPct(g.stats.attack, 160)}%` }" /></i>
-            </div>
-            <div class="stat-item st-def">
-              <span><Shield :size="11" /> {{ t('army.statDef') }}</span>
-              <b>{{ g.stats.defense }}</b>
-              <i class="stat-bar"><em :style="{ width: `${statBarPct(g.stats.defense, 160)}%` }" /></i>
-            </div>
-            <div class="stat-item st-spd">
-              <span><Zap :size="11" /> {{ t('army.statSpd') }}</span>
-              <b>{{ g.stats.speed }}</b>
-              <i class="stat-bar"><em :style="{ width: `${statBarPct(g.stats.speed, 140)}%` }" /></i>
-            </div>
-            <div class="stat-item st-lead">
-              <span><Crown :size="11" /> {{ t('army.statLead') }}</span>
-              <b>{{ g.stats.leadership }}</b>
-              <i class="stat-bar"><em :style="{ width: `${statBarPct(g.stats.leadership, 180)}%` }" /></i>
-            </div>
+          <div class="stat-item st-def">
+            <span><Shield :size="11" /> {{ t('army.statDef') }}</span>
+            <b>{{ g.stats.defense }}</b>
+            <i class="stat-bar"><em :style="{ width: `${statBarPct(g.stats.defense, 160)}%` }" /></i>
           </div>
-
-          <!-- Ô kỹ năng (Slots) -->
-          <div class="slots-section">
-            <small>{{ t('army.skillSlots', { used: g.skills.length, open: g.unlockedSlots, max: maxSlots }) }}</small>
-            <div class="slots-row">
-              <template v-for="idx in maxSlots" :key="idx">
-                <button
-                  v-if="g.skills[idx - 1]"
-                  type="button"
-                  class="skill-slot filled"
-                  :title="`${getSkillMeta('GENERAL', g.skills[idx - 1])?.summary || ''}${t('army.clickToSwap')}`"
-                  @click="openSkillPicker('GENERAL', g, g.skills[idx - 1])"
-                >
-                  <span>{{ getSkillMeta('GENERAL', g.skills[idx - 1])?.icon }}</span>
-                  <b>{{ getSkillMeta('GENERAL', g.skills[idx - 1])?.name }}</b>
-                </button>
-                <button
-                  v-else-if="idx <= g.unlockedSlots"
-                  type="button"
-                  class="skill-slot open"
-                  @click="openSkillPicker('GENERAL', g, null)"
-                >
-                  <Plus :size="14" /> {{ t('army.learnSkill') }}
-                </button>
-                <div v-else class="skill-slot closed" :title="slotUnlockHint(idx - 1)">
-                  <Lock :size="13" /> {{ t('army.slotN', { n: idx }) }}
-                </div>
-              </template>
-            </div>
+          <div class="stat-item st-spd">
+            <span><Zap :size="11" /> {{ t('army.statSpd') }}</span>
+            <b>{{ g.stats.speed }}</b>
+            <i class="stat-bar"><em :style="{ width: `${statBarPct(g.stats.speed, 140)}%` }" /></i>
           </div>
+          <div class="stat-item st-lead">
+            <span><Crown :size="11" /> {{ t('army.statLead') }}</span>
+            <b>{{ g.stats.leadership }}</b>
+            <i class="stat-bar"><em :style="{ width: `${statBarPct(g.stats.leadership, 180)}%` }" /></i>
+          </div>
+        </div>
 
-          <footer class="card-foot">
-            <button
-              type="button"
-              class="button button-full"
-              :class="getGeneralUpgradeCost(g.level) !== null && army.gold >= getGeneralUpgradeCost(g.level) ? 'button-primary' : 'button-secondary'"
-              :disabled="army.busy || getGeneralUpgradeCost(g.level) === null || army.gold < getGeneralUpgradeCost(g.level)"
-              @click="army.upgradeGeneral(g.role)"
-            >
-              <template v-if="getGeneralUpgradeCost(g.level) === null">
-                <Check :size="15" /> {{ t('army.maxLevel') }}
-              </template>
-              <template v-else>
-                <ArrowUpCircle :size="15" />
-                {{ t('army.upgradeLv', { lv: g.level + 1, cost: getGeneralUpgradeCost(g.level).toLocaleString('vi-VN') }) }}
-              </template>
-            </button>
-          </footer>
-        </template>
+        <!-- Ô kỹ năng (Slots) -->
+        <div class="slots-section" :class="{ 'locked-section': !g.isUnlocked }">
+          <small>{{ t('army.skillSlots', { used: g.isUnlocked ? g.skills.length : 0, open: g.isUnlocked ? g.unlockedSlots : 0, max: maxSlots }) }}</small>
+          <div class="slots-row">
+            <template v-for="idx in maxSlots" :key="idx">
+              <button
+                v-if="g.isUnlocked && g.skills[idx - 1]"
+                type="button"
+                class="skill-slot filled"
+                :title="`${getSkillMeta('GENERAL', g.skills[idx - 1])?.summary || ''}${t('army.clickToSwap')}`"
+                @click="openSkillPicker('GENERAL', g, g.skills[idx - 1])"
+              >
+                <span>{{ getSkillMeta('GENERAL', g.skills[idx - 1])?.icon }}</span>
+                <b>{{ getSkillMeta('GENERAL', g.skills[idx - 1])?.name }}</b>
+              </button>
+              <button
+                v-else-if="g.isUnlocked && idx <= g.unlockedSlots"
+                type="button"
+                class="skill-slot open"
+                @click="openSkillPicker('GENERAL', g, null)"
+              >
+                <Plus :size="14" /> {{ t('army.learnSkill') }}
+              </button>
+              <div v-else class="skill-slot closed" :title="g.isUnlocked ? slotUnlockHint(idx - 1) : t('army.unlockGeneral', { ch: generalUnlockChapter(g.role) })">
+                <Lock :size="13" /> {{ t('army.slotN', { n: idx }) }}
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <footer class="card-foot">
+          <div v-if="!g.isUnlocked" class="lock-banner lock-banner-foot">
+            <Lock :size="15" />
+            <span>{{ t('army.unlockGeneral', { ch: generalUnlockChapter(g.role) }) }}</span>
+          </div>
+          <button
+            v-else
+            type="button"
+            class="button button-full"
+            :class="getGeneralUpgradeCost(g.level) !== null && army.gold >= getGeneralUpgradeCost(g.level) ? 'button-primary' : 'button-secondary'"
+            :disabled="army.busy || getGeneralUpgradeCost(g.level) === null || army.gold < getGeneralUpgradeCost(g.level)"
+            @click="army.upgradeGeneral(g.role)"
+          >
+            <template v-if="getGeneralUpgradeCost(g.level) === null">
+              <Check :size="15" /> {{ t('army.maxLevel') }}
+            </template>
+            <template v-else>
+              <ArrowUpCircle :size="15" />
+              {{ t('army.upgradeLv', { lv: g.level + 1, cost: getGeneralUpgradeCost(g.level).toLocaleString('vi-VN') }) }}
+            </template>
+          </button>
+        </footer>
       </article>
     </div>
 
@@ -509,78 +511,76 @@ onMounted(() => {
             </div>
           </header>
 
-          <div v-if="!u.isUnlocked" class="lock-banner">
-            <Lock :size="15" />
-            <span>{{ t('army.unlockUnit', { ch: u.meta.unlockChapter }) }}</span>
+          <!-- 2. Cặp tag Khắc chế nằm ngang (luôn giữ bố cục đồng đều) -->
+          <div class="counter-tags" :class="{ 'locked-section': !u.isUnlocked }">
+            <span class="tag-strong">{{ t('army.strongAgainst') }} {{ (u.meta.strongAgainst || []).map((id) => id === 'WALL' ? t('army.wall') : UNIT_TYPES[id]?.name || id).join(', ') }}</span>
+            <span class="tag-weak">{{ t('army.weakAgainst') }} {{ (u.meta.weakAgainst || []).map((id) => UNIT_TYPES[id]?.name || id).join(', ') }}</span>
           </div>
 
-          <template v-else>
-            <!-- 2. Cặp tag Khắc chế nằm ngang -->
-            <div class="counter-tags">
-              <span class="tag-strong">{{ t('army.strongAgainst') }} {{ (u.meta.strongAgainst || []).map((id) => id === 'WALL' ? t('army.wall') : UNIT_TYPES[id]?.name || id).join(', ') }}</span>
-              <span class="tag-weak">{{ t('army.weakAgainst') }} {{ (u.meta.weakAgainst || []).map((id) => UNIT_TYPES[id]?.name || id).join(', ') }}</span>
-            </div>
+          <!-- 3. Lưới chỉ số 3 cột × 2 hàng -->
+          <div class="stats-4 unit-stats" :class="{ 'locked-section': !u.isUnlocked }">
+            <div class="stat-item st-hp"><span><Heart :size="11" /> {{ t('army.statHp') }}</span><b>{{ u.scaledHp }}</b></div>
+            <div class="stat-item st-atk"><span><Swords :size="11" /> {{ t('army.statAtk') }}</span><b>{{ u.scaledAttack }}</b></div>
+            <div class="stat-item st-def"><span><Shield :size="11" /> {{ t('army.statDef') }}</span><b>{{ u.scaledDefense }}</b></div>
+            <div class="stat-item st-spd"><span><Zap :size="11" /> {{ t('army.statSpd') }}</span><b>×{{ u.meta.stats?.speedMult }}</b></div>
+            <div class="stat-item st-wall"><span><Hammer :size="11" /> {{ t('army.statWall') }}</span><b>×{{ u.meta.stats?.wallDamageMult }}</b></div>
+            <div class="stat-item st-gar"><span><Castle :size="11" /> {{ t('army.statGar') }}</span><b>{{ (u.meta.stats?.wallDefenseBonus || 0) >= 0 ? '+' : '' }}{{ Math.round((u.meta.stats?.wallDefenseBonus || 0) * 100) }}%</b></div>
+          </div>
 
-            <!-- 3. Lưới chỉ số 3 cột × 2 hàng -->
-            <div class="stats-4 unit-stats">
-              <div class="stat-item st-hp"><span><Heart :size="11" /> {{ t('army.statHp') }}</span><b>{{ u.scaledHp }}</b></div>
-              <div class="stat-item st-atk"><span><Swords :size="11" /> {{ t('army.statAtk') }}</span><b>{{ u.scaledAttack }}</b></div>
-              <div class="stat-item st-def"><span><Shield :size="11" /> {{ t('army.statDef') }}</span><b>{{ u.scaledDefense }}</b></div>
-              <div class="stat-item st-spd"><span><Zap :size="11" /> {{ t('army.statSpd') }}</span><b>×{{ u.meta.stats?.speedMult }}</b></div>
-              <div class="stat-item st-wall"><span><Hammer :size="11" /> {{ t('army.statWall') }}</span><b>×{{ u.meta.stats?.wallDamageMult }}</b></div>
-              <div class="stat-item st-gar"><span><Castle :size="11" /> {{ t('army.statGar') }}</span><b>{{ (u.meta.stats?.wallDefenseBonus || 0) >= 0 ? '+' : '' }}{{ Math.round((u.meta.stats?.wallDefenseBonus || 0) * 100) }}%</b></div>
+          <!-- 4. Khu vực 3 ô Kỹ năng nằm ngang -->
+          <div class="slots-section" :class="{ 'locked-section': !u.isUnlocked }">
+            <small>{{ t('army.unitSkillSlots', { used: u.isUnlocked ? u.skills.length : 0, open: u.isUnlocked ? u.unlockedSlots : 0, max: maxSlots }) }}</small>
+            <div class="slots-row">
+              <template v-for="idx in maxSlots" :key="idx">
+                <button
+                  v-if="u.isUnlocked && u.skills[idx - 1]"
+                  type="button"
+                  class="skill-slot filled unit-skill-filled"
+                  :title="`${getSkillMeta('UNIT', u.skills[idx - 1])?.summary || ''}${t('army.clickToSwap')}`"
+                  @click="openSkillPicker('UNIT', u, u.skills[idx - 1])"
+                >
+                  <span class="sk-slot-ico">{{ getSkillMeta('UNIT', u.skills[idx - 1])?.icon }}</span>
+                  <b>{{ getSkillMeta('UNIT', u.skills[idx - 1])?.name }}</b>
+                  <em class="sk-slot-tier">{{ t('army.tierN', { n: getSkillMeta('UNIT', u.skills[idx - 1])?.tier || 1 }) }}</em>
+                </button>
+                <button
+                  v-else-if="u.isUnlocked && idx <= u.unlockedSlots"
+                  type="button"
+                  class="skill-slot open"
+                  @click="openSkillPicker('UNIT', u, null)"
+                >
+                  <Plus :size="14" /> {{ t('army.learnSkill') }}
+                </button>
+                <div v-else class="skill-slot closed" :title="u.isUnlocked ? slotUnlockHint(idx - 1) : t('army.unlockUnit', { ch: u.meta.unlockChapter })">
+                  <Lock :size="13" /> {{ t('army.slotN', { n: idx }) }}
+                </div>
+              </template>
             </div>
+          </div>
 
-            <!-- 4. Khu vực 3 ô Kỹ năng nằm ngang -->
-            <div class="slots-section">
-              <small>{{ t('army.unitSkillSlots', { used: u.skills.length, open: u.unlockedSlots, max: maxSlots }) }}</small>
-              <div class="slots-row">
-                <template v-for="idx in maxSlots" :key="idx">
-                  <button
-                    v-if="u.skills[idx - 1]"
-                    type="button"
-                    class="skill-slot filled unit-skill-filled"
-                    :title="`${getSkillMeta('UNIT', u.skills[idx - 1])?.summary || ''}${t('army.clickToSwap')}`"
-                    @click="openSkillPicker('UNIT', u, u.skills[idx - 1])"
-                  >
-                    <span class="sk-slot-ico">{{ getSkillMeta('UNIT', u.skills[idx - 1])?.icon }}</span>
-                    <b>{{ getSkillMeta('UNIT', u.skills[idx - 1])?.name }}</b>
-                    <em class="sk-slot-tier">{{ t('army.tierN', { n: getSkillMeta('UNIT', u.skills[idx - 1])?.tier || 1 }) }}</em>
-                  </button>
-                  <button
-                    v-else-if="idx <= u.unlockedSlots"
-                    type="button"
-                    class="skill-slot open"
-                    @click="openSkillPicker('UNIT', u, null)"
-                  >
-                    <Plus :size="14" /> {{ t('army.learnSkill') }}
-                  </button>
-                  <div v-else class="skill-slot closed" :title="slotUnlockHint(idx - 1)">
-                    <Lock :size="13" /> {{ t('army.slotN', { n: idx }) }}
-                  </div>
-                </template>
-              </div>
+          <!-- 5. Footer: nút Nâng cấp hoặc thanh khóa đồng bộ chiều cao -->
+          <footer class="card-foot unit-card-foot">
+            <div v-if="!u.isUnlocked" class="lock-banner lock-banner-foot">
+              <Lock :size="15" />
+              <span>{{ t('army.unlockUnit', { ch: u.meta.unlockChapter }) }}</span>
             </div>
-
-            <!-- 5. Footer: nút Nâng cấp trải rộng ngang -->
-            <footer class="card-foot unit-card-foot">
-              <button
-                type="button"
-                class="button button-full unit-upgrade-btn"
-                :class="u.canAfford ? 'affordable' : 'button-secondary'"
-                :disabled="army.busy || !u.canAfford"
-                @click="army.upgradeUnit(u.unitId)"
-              >
-                <template v-if="u.isMax">
-                  <Check :size="16" /> {{ t('army.maxLevel') }}
-                </template>
-                <template v-else>
-                  <ArrowUpCircle :size="16" />
-                  {{ t('army.upgradeLv', { lv: u.level + 1, cost: u.cost.toLocaleString('vi-VN') }) }}
-                </template>
-              </button>
-            </footer>
-          </template>
+            <button
+              v-else
+              type="button"
+              class="button button-full unit-upgrade-btn"
+              :class="u.canAfford ? 'affordable' : 'button-secondary'"
+              :disabled="army.busy || !u.canAfford"
+              @click="army.upgradeUnit(u.unitId)"
+            >
+              <template v-if="u.isMax">
+                <Check :size="16" /> {{ t('army.maxLevel') }}
+              </template>
+              <template v-else>
+                <ArrowUpCircle :size="16" />
+                {{ t('army.upgradeLv', { lv: u.level + 1, cost: u.cost.toLocaleString('vi-VN') }) }}
+              </template>
+            </button>
+          </footer>
         </article>
       </div>
     </div>
@@ -1287,7 +1287,7 @@ onMounted(() => {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr));
   gap: 15px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .gen-card {
@@ -1415,6 +1415,33 @@ onMounted(() => {
 .lock-banner svg {
   color: var(--gold);
   flex-shrink: 0;
+}
+.lock-banner-foot {
+  width: 100%;
+  min-height: 40px;
+  justify-content: center;
+  font-size: 12px;
+}
+.rename-locked {
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  background: rgba(8, 11, 18, 0.42);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.locked-section {
+  opacity: 0.48;
+  pointer-events: none;
+  user-select: none;
+}
+.gen-card .card-foot,
+.unit-card .card-foot {
+  margin-top: auto;
 }
 
 .rename-row {
