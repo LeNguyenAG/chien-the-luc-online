@@ -2805,9 +2805,14 @@ export function createChatGroup(owner, { name = '', initialMembers = [] } = {}) 
   return { ok: true, group: serializeGroup(group) };
 }
 
-export function updateChatGroup(user, { groupId, name = null, avatarIcon = null, avatarUrl = undefined } = {}) {
-  const g = chatGroups.get(groupId);
-  if (!g || !g.members.has(user?.id)) return { ok: false, error: 'Không tìm thấy nhóm.' };
+export async function updateChatGroup(user, { groupId, name = null, avatarIcon = null, avatarUrl = undefined } = {}) {
+  if (!user?.id || !groupId) return { ok: false, error: 'Thiếu thông tin nhóm.' };
+  let g = chatGroups.get(groupId);
+  if (!g) {
+    await hydrateUserChatFromDb(user.id);
+    g = chatGroups.get(groupId);
+  }
+  if (!g || !g.members.has(user.id)) return { ok: false, error: 'Không tìm thấy nhóm.' };
   if (g.ownerId !== user.id) return { ok: false, error: 'Chỉ chủ nhóm mới có quyền tùy chỉnh nhóm.' };
 
   const changes = [];
@@ -2870,10 +2875,27 @@ export function updateChatGroup(user, { groupId, name = null, avatarIcon = null,
   return { ok: true, group: serializeGroup(g) };
 }
 
-export function deleteChatGroup(user, { groupId } = {}) {
-  const g = chatGroups.get(groupId);
-  if (!g || !g.members.has(user?.id)) return { ok: false, error: 'Không tìm thấy nhóm.' };
-  if (g.ownerId !== user.id) return { ok: false, error: 'Chỉ chủ nhóm mới có quyền giải tán nhóm.' };
+export async function deleteChatGroup(user, { groupId } = {}) {
+  if (!user?.id || !groupId) return { ok: false, error: 'Thiếu mã nhóm.' };
+  let g = chatGroups.get(groupId);
+  if (!g) {
+    await hydrateUserChatFromDb(user.id);
+    g = chatGroups.get(groupId);
+  }
+  if (!g) {
+    // Nhóm cũ tạo trước khi server restart hoặc đã bị xóa -> dọn sạch khỏi DB (nếu là chủ nhóm) và cho phép client gỡ khỏi danh sách
+    try {
+      const [rows] = await pool.query('SELECT owner_id FROM chat_groups WHERE id = ? LIMIT 1', [groupId]);
+      if (rows?.length && rows[0].owner_id !== user.id) {
+        return { ok: false, error: 'Chỉ chủ nhóm mới có quyền giải tán nhóm.' };
+      }
+      if (rows?.length) deleteChatGroupFromDb(groupId);
+    } catch { /* ignore */ }
+    return { ok: true, deleted: true, groupId };
+  }
+  if (!g.members.has(user.id) || g.ownerId !== user.id) {
+    return { ok: false, error: 'Chỉ chủ nhóm mới có quyền giải tán nhóm.' };
+  }
 
   const memberIds = Array.from(g.members.values()).filter((m) => !m.isBot).map((m) => m.id);
   const groupName = g.name;

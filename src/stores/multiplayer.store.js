@@ -703,7 +703,16 @@ const state = reactive({
         resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
         return;
       }
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        resolve({ ok: false, error: 'Máy chủ đang cập nhật, vui lòng thử lại sau vài giây.' });
+      }, 4500);
       socket.emit('chat:group:update', { groupId, name, avatarIcon, avatarUrl }, (res) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         if (res?.ok && res.group?.id) {
           const idx = state.chatGroups.findIndex((g) => g.id === res.group.id);
           if (idx >= 0) state.chatGroups[idx] = { ...state.chatGroups[idx], ...res.group };
@@ -719,7 +728,20 @@ const state = reactive({
         resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
         return;
       }
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        // Fallback nếu server cũ đang restart/chưa nhận sự kiện delete -> dùng leave để dọn nhóm khỏi giao diện
+        socket.emit('chat:group:leave', { groupId }, () => {});
+        state.chatGroups = state.chatGroups.filter((g) => g.id !== groupId);
+        delete state.groupMessagesById[groupId];
+        resolve({ ok: true, deleted: true, groupId });
+      }, 3500);
       socket.emit('chat:group:delete', { groupId }, (res) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         if (res?.ok) {
           state.chatGroups = state.chatGroups.filter((g) => g.id !== groupId);
           delete state.groupMessagesById[groupId];

@@ -1466,13 +1466,13 @@ export function setupSocket(io) {
       if (typeof cb === 'function') cb(res);
     });
 
-    socket.on('chat:group:update', (payload = {}, cb) => {
-      const res = updateChatGroup(socket.user, payload);
+    socket.on('chat:group:update', async (payload = {}, cb) => {
+      const res = await updateChatGroup(socket.user, payload);
       if (typeof cb === 'function') cb(res);
     });
 
-    socket.on('chat:group:delete', (payload = {}, cb) => {
-      const res = deleteChatGroup(socket.user, payload);
+    socket.on('chat:group:delete', async (payload = {}, cb) => {
+      const res = await deleteChatGroup(socket.user, payload);
       if (typeof cb === 'function') cb(res);
     });
 
