@@ -2,6 +2,7 @@ import { reactive } from 'vue';
 import api, { apiError } from '../api/axios.js';
 import { t } from '../i18n/index.js';
 import { createDefaultCitadelUpgrades } from '../data/campaign.data.js';
+import { GENERAL_HERO_BY_ID } from '../data/generalsRoster.data.js';
 import { useCampaignStore } from './campaign.store.js';
 
 const campaign = useCampaignStore();
@@ -164,12 +165,28 @@ const state = reactive({
   async appointGeneral(role, heroId) {
     state.busy = true;
     state.clearFeedback();
+    // Optimistic update: đổi chân dung & tên tướng tức thì (0ms) để người chơi không thấy khựng chờ mạng
+    const prevSnapshot = state.generals.map((g) => ({ ...g }));
+    const targetGen = state.generals.find((g) => g.role === role);
+    const nextHero = GENERAL_HERO_BY_ID[heroId];
+    if (targetGen && nextHero) {
+      const oldHeroId = targetGen.heroId;
+      const otherGen = state.generals.find((g) => g.role !== role && g.heroId === heroId);
+      if (otherGen && oldHeroId) {
+        const oldHero = GENERAL_HERO_BY_ID[oldHeroId];
+        otherGen.heroId = oldHeroId;
+        if (oldHero) otherGen.customName = oldHero.name;
+      }
+      targetGen.heroId = heroId;
+      targetGen.customName = nextHero.name;
+    }
     try {
       const { data } = await api.patch(`/player/generals/${encodeURIComponent(role)}/appoint`, { heroId });
       state.applyProfile(data.profile);
-      state.notice = `Đã bổ nhiệm ${data.appointedHero?.name || 'võ tướng'} đảm nhiệm chức vụ!`;
+      state.notice = `Đã bổ nhiệm ${data.appointedHero?.name || nextHero?.name || 'võ tướng'} đảm nhiệm chức vụ!`;
       return data.profile;
     } catch (err) {
+      state.generals = prevSnapshot;
       state.error = apiError(err, 'Không thể bổ nhiệm võ tướng.');
       throw err;
     } finally {
