@@ -958,13 +958,48 @@ function detectViIntent(lower) {
 
 const MAX_CONCURRENT_LLM = 8; // Tối đa 8 yêu cầu gọi Gemini/Groq song song, vượt ngưỡng tự dùng bộ nội bộ 0ms
 let activeLlmCalls = 0;
+let discoveredGeminiModels = null; // Cache danh sách model Flash đang sống từ /v1beta/models
 const llmDiag = {
   successCount: 0,
   lastOkModel: null,
   lastOkAt: null,
   lastError: null,
+  lastErrors: [],
   lastErrorAt: null,
 };
+
+async function discoverLiveGeminiModels(geminiKey) {
+  if (Array.isArray(discoveredGeminiModels) && discoveredGeminiModels.length) {
+    return discoveredGeminiModels;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
+      method: 'GET',
+      headers: { 'x-goog-api-key': geminiKey },
+      signal: controller.signal,
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const list = (data?.models || [])
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter((name) => /flash/i.test(name) && !/image|audio|tts|live|exp/i.test(name));
+    if (list.length) {
+      // Ưu tiên bản mới nhất (3.x -> 2.5 -> lite -> bản khác)
+      list.sort((a, b) => {
+        const score = (n) => (n.includes('3.') ? 30 : n.includes('2.5') ? 20 : 10) + (n.includes('lite') ? 3 : 5) - (n.includes('preview') ? 1 : 0);
+        return score(b) - score(a);
+      });
+      discoveredGeminiModels = list.slice(0, 4);
+      return discoveredGeminiModels;
+    }
+  } catch { /* ignore */ } finally {
+    clearTimeout(timer);
+  }
+  return null;
+}
 
 export function getActiveLlmCalls() {
   return activeLlmCalls;
@@ -1060,29 +1095,24 @@ async function tryLlmReply(persona, historyMessages, userText) {
       geminiContents.shift();
     }
 
-    const models = [
-      { id: 'gemini-2.5-flash', noThink: true },
-      { id: 'gemini-2.5-flash-lite', noThink: false },
-      { id: 'gemini-2.0-flash', noThink: false },
+    const discovered = await discoverLiveGeminiModels(geminiKey);
+    const defaultModels = ['gemini-3.0-flash', 'gemini-3.0-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+    const modelIds = discovered?.length
+      ? Array.from(new Set([...discovered, ...defaultModels]))
+      : defaultModels;
+    const endpointsFor = (modelId) => [
+      { tag: 'aistudio', url: `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent` },
+      ...(isVertexExpressKey
+        ? [{ tag: 'vertex', url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${modelId}:generateContent` }]
+        : []),
     ];
-    const endpointsFor = (modelId) => (
-      isVertexExpressKey
-        ? [
-            { tag: 'vertex', url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${modelId}:generateContent` },
-            { tag: 'aistudio', url: `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent` },
-          ]
-        : [
-            { tag: 'aistudio', url: `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent` },
-          ]
-    );
 
-    for (const m of models) {
-      for (const ep of endpointsFor(m.id)) {
+    const attemptErrors = [];
+    for (const modelId of modelIds) {
+      for (const ep of endpointsFor(modelId)) {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 7000);
         try {
-          const genConfig = { maxOutputTokens: 180, temperature: 0.85 };
-          if (m.noThink) genConfig.thinkingConfig = { thinkingBudget: 0 };
           const resp = await fetch(ep.url, {
             method: 'POST',
             headers: {
@@ -1090,9 +1120,9 @@ async function tryLlmReply(persona, historyMessages, userText) {
               'x-goog-api-key': geminiKey,
             },
             body: JSON.stringify({
-              systemInstruction: { role: 'system', parts: [{ text: systemPrompt }] },
+              systemInstruction: { parts: [{ text: systemPrompt }] },
               contents: geminiContents,
-              generationConfig: genConfig,
+              generationConfig: { maxOutputTokens: 220, temperature: 0.85 },
             }),
             signal: controller.signal,
           });
@@ -1108,27 +1138,31 @@ async function tryLlmReply(persona, historyMessages, userText) {
               .slice(0, 260);
             if (out) {
               llmDiag.successCount += 1;
-              llmDiag.lastOkModel = `${ep.tag}:${m.id}`;
+              llmDiag.lastOkModel = `${ep.tag}:${modelId}`;
               llmDiag.lastOkAt = new Date().toISOString();
               llmDiag.lastError = null;
+              llmDiag.lastErrors = [];
               return out;
             }
           } else {
             const errTxt = await resp.text().catch(() => '');
-            const summary = `${ep.tag}:${m.id} HTTP ${resp.status} ${errTxt.slice(0, 160)}`;
-            llmDiag.lastError = summary;
-            llmDiag.lastErrorAt = new Date().toISOString();
+            const summary = `${ep.tag}:${modelId} HTTP ${resp.status} ${errTxt.slice(0, 140)}`;
+            attemptErrors.push(summary);
             console.warn('[CHAT GEMINI ERR]', summary);
           }
         } catch (e) {
-          const summary = `${ep.tag}:${m.id} EXC ${e?.message || e}`;
-          llmDiag.lastError = summary;
-          llmDiag.lastErrorAt = new Date().toISOString();
+          const summary = `${ep.tag}:${modelId} EXC ${e?.message || e}`;
+          attemptErrors.push(summary);
           console.warn('[CHAT GEMINI EXC]', summary);
         } finally {
           clearTimeout(timer);
         }
       }
+    }
+    if (attemptErrors.length) {
+      llmDiag.lastError = attemptErrors[0];
+      llmDiag.lastErrors = attemptErrors.slice(0, 4);
+      llmDiag.lastErrorAt = new Date().toISOString();
     }
   }
   return null;
