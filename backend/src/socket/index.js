@@ -47,9 +47,11 @@ import {
 import {
   attachWorldChatIO,
   createChatGroup,
+  deleteChatGroup,
   getDmHistory,
   getGroupMessages,
   getRecentWorldMessages,
+  hydrateUserChatFromDb,
   inviteToChatGroup,
   joinChatGroupByCode,
   leaveChatGroup,
@@ -62,6 +64,7 @@ import {
   sendGroupMessage,
   toggleMessageReaction,
   translateMessageText,
+  updateChatGroup,
 } from '../services/worldChat.service.js';
 
 const roomSnapshots = new Map();
@@ -1405,7 +1408,8 @@ export function setupSocket(io) {
     });
 
     // ====== KÊNH CHAT THẾ GIỚI, DỊCH TIN NHẮN, NHẮN RIÊNG, NHÓM CHAT & CHAT TRONG TRẬN ======
-    socket.on('chat:world:join', (cb) => {
+    socket.on('chat:world:join', async (cb) => {
+      await hydrateUserChatFromDb(socket.user.id);
       if (typeof cb === 'function') {
         cb({
           ok: true,
@@ -1432,11 +1436,13 @@ export function setupSocket(io) {
     });
 
     // Nhắn tin riêng (DM 1-1)
-    socket.on('chat:dm:list', (cb) => {
+    socket.on('chat:dm:list', async (cb) => {
+      await hydrateUserChatFromDb(socket.user.id);
       if (typeof cb === 'function') cb({ ok: true, threads: listDmThreadsForUser(socket.user.id) });
     });
 
-    socket.on('chat:dm:history', ({ peerId } = {}, cb) => {
+    socket.on('chat:dm:history', async ({ peerId } = {}, cb) => {
+      await hydrateUserChatFromDb(socket.user.id);
       if (typeof cb === 'function') cb({ ok: true, messages: getDmHistory(socket.user.id, peerId) });
     });
 
@@ -1446,7 +1452,8 @@ export function setupSocket(io) {
     });
 
     // Nhóm chat (Groups)
-    socket.on('chat:group:list', (cb) => {
+    socket.on('chat:group:list', async (cb) => {
+      await hydrateUserChatFromDb(socket.user.id);
       if (typeof cb === 'function') cb({ ok: true, groups: listGroupsForUser(socket.user.id) });
     });
 
@@ -1456,6 +1463,16 @@ export function setupSocket(io) {
         return;
       }
       const res = createChatGroup(socket.user, payload);
+      if (typeof cb === 'function') cb(res);
+    });
+
+    socket.on('chat:group:update', (payload = {}, cb) => {
+      const res = updateChatGroup(socket.user, payload);
+      if (typeof cb === 'function') cb(res);
+    });
+
+    socket.on('chat:group:delete', (payload = {}, cb) => {
+      const res = deleteChatGroup(socket.user, payload);
       if (typeof cb === 'function') cb(res);
     });
 
@@ -1478,7 +1495,8 @@ export function setupSocket(io) {
       if (typeof cb === 'function') cb(res);
     });
 
-    socket.on('chat:group:history', ({ groupId } = {}, cb) => {
+    socket.on('chat:group:history', async ({ groupId } = {}, cb) => {
+      await hydrateUserChatFromDb(socket.user.id);
       if (typeof cb === 'function') cb({ ok: true, messages: getGroupMessages(socket.user.id, groupId) });
     });
 

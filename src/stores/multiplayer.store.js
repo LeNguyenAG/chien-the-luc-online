@@ -235,6 +235,12 @@ const state = reactive({
       }
     });
 
+    socket.on('chat:group:deleted', ({ groupId } = {}) => {
+      if (!groupId) return;
+      state.chatGroups = state.chatGroups.filter((g) => g.id !== groupId);
+      delete state.groupMessagesById[groupId];
+    });
+
     socket.on('chat:group:msg', (msg) => {
       if (!msg?.id || !msg?.groupId) return;
       const list = state.groupMessagesById[msg.groupId] || [];
@@ -687,6 +693,38 @@ const state = reactive({
           delete state.groupMessagesById[groupId];
         }
         resolve(res || { ok: false });
+      });
+    });
+  },
+
+  updateChatGroup({ groupId, name = null, avatarIcon = null, avatarUrl = undefined } = {}) {
+    return new Promise((resolve) => {
+      if (!socket || !socket.connected) {
+        resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
+        return;
+      }
+      socket.emit('chat:group:update', { groupId, name, avatarIcon, avatarUrl }, (res) => {
+        if (res?.ok && res.group?.id) {
+          const idx = state.chatGroups.findIndex((g) => g.id === res.group.id);
+          if (idx >= 0) state.chatGroups[idx] = { ...state.chatGroups[idx], ...res.group };
+        }
+        resolve(res || { ok: false, error: 'Không thể cập nhật nhóm.' });
+      });
+    });
+  },
+
+  deleteChatGroup(groupId) {
+    return new Promise((resolve) => {
+      if (!socket || !socket.connected) {
+        resolve({ ok: false, error: 'Chưa kết nối máy chủ.' });
+        return;
+      }
+      socket.emit('chat:group:delete', { groupId }, (res) => {
+        if (res?.ok) {
+          state.chatGroups = state.chatGroups.filter((g) => g.id !== groupId);
+          delete state.groupMessagesById[groupId];
+        }
+        resolve(res || { ok: false, error: 'Không thể giải tán nhóm.' });
       });
     });
   },

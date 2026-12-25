@@ -358,6 +358,43 @@ export async function initDatabase() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
 
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`chat_groups\` (
+        \`id\` varchar(48) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`code\` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`name\` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`avatar_icon\` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '👥',
+        \`avatar_url\` mediumtext COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`owner_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`members_json\` json NOT NULL,
+        \`created_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        UNIQUE KEY \`chat_groups_code_key\` (\`code\`),
+        KEY \`chat_groups_updated_idx\` (\`updated_at\`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`chat_messages\` (
+        \`id\` varchar(48) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`scope\` enum('DM','GROUP') COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`thread_key\` varchar(96) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`sender_id\` varchar(48) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`sender_name\` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`sender_icon\` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT '⚔️',
+        \`peer_id\` varchar(48) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`lang\` varchar(12) COLLATE utf8mb4_unicode_ci DEFAULT 'vi',
+        \`text\` varchar(320) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+        \`meta_json\` json DEFAULT NULL,
+        \`recalled\` tinyint(1) NOT NULL DEFAULT '0',
+        \`created_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`id\`),
+        KEY \`chat_messages_scope_thread_idx\` (\`scope\`,\`thread_key\`,\`created_at\`),
+        KEY \`chat_messages_created_idx\` (\`created_at\`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
     // Tự nâng cấp cột cho DB cũ đã tạo trước đó (idempotent)
     await ensureColumn(conn, 'users', 'email', 'varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL');
     await conn.query('ALTER TABLE `users` ADD UNIQUE KEY `users_email_key` (`email`)').catch(() => {});

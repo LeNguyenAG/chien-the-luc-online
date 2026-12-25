@@ -61,6 +61,12 @@ const activeGroupId = ref('');
 const showCreateGroup = ref(false);
 const newGroupName = ref('');
 const joinGroupCode = ref('');
+const showGroupSettings = ref(false);
+const editGroupName = ref('');
+const editGroupIcon = ref('👥');
+const editGroupAvatarUrl = ref(null);
+const confirmDeleteGroup = ref(false);
+const GROUP_ICON_CHOICES = ['👥', '⚔️', '👑', '🐉', '🔥', '🛡️', '🏯', '🐎', '🏹', '🌙', '🌸', '🔮'];
 const selectedInviteIds = ref([]);
 
 // ====== BẠN BÈ (API + CHAT BOT FRIENDS) ======
@@ -395,6 +401,8 @@ async function openDmWith(person) {
 async function selectGroup(groupId) {
   activeGroupId.value = groupId;
   showCreateGroup.value = false;
+  showGroupSettings.value = false;
+  confirmDeleteGroup.value = false;
   await mp.fetchGroupHistory(groupId);
   scrollToBottom();
 }
@@ -480,8 +488,84 @@ async function handleLeaveGroup() {
   if (!activeGroupId.value) return;
   const gid = activeGroupId.value;
   await mp.leaveChatGroup(gid);
+  showGroupSettings.value = false;
   activeGroupId.value = mp.chatGroups[0]?.id || '';
   showToast('Đã rời nhóm chat.');
+}
+
+function toggleGroupSettings() {
+  if (!activeGroup.value) return;
+  showGroupSettings.value = !showGroupSettings.value;
+  confirmDeleteGroup.value = false;
+  if (showGroupSettings.value) {
+    editGroupName.value = activeGroup.value.name || '';
+    editGroupIcon.value = activeGroup.value.avatarIcon || '👥';
+    editGroupAvatarUrl.value = activeGroup.value.avatarUrl || null;
+  }
+}
+
+function handleGroupAvatarFile(e) {
+  const file = e?.target?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const size = 96;
+      const c = document.createElement('canvas');
+      c.width = size;
+      c.height = size;
+      const g = c.getContext('2d');
+      if (!g) return;
+      const side = Math.min(img.width, img.height);
+      const sx = (img.width - side) / 2;
+      const sy = (img.height - side) / 2;
+      g.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+      const dataUrl = c.toDataURL('image/jpeg', 0.78);
+      if (dataUrl.length > 30000) {
+        editGroupAvatarUrl.value = c.toDataURL('image/jpeg', 0.55);
+      } else {
+        editGroupAvatarUrl.value = dataUrl;
+      }
+    };
+    img.src = String(reader.result || '');
+  };
+  reader.readAsDataURL(file);
+  e.target.value = '';
+}
+
+async function handleSaveGroupSettings() {
+  if (!activeGroup.value) return;
+  const res = await mp.updateChatGroup({
+    groupId: activeGroup.value.id,
+    name: editGroupName.value.trim(),
+    avatarIcon: editGroupIcon.value,
+    avatarUrl: editGroupAvatarUrl.value,
+  });
+  if (!res?.ok) {
+    showToast(res?.error || 'Không thể lưu tùy chỉnh nhóm.');
+    return;
+  }
+  showGroupSettings.value = false;
+  showToast('Đã cập nhật thông tin nhóm!');
+}
+
+async function handleDeleteGroup() {
+  if (!activeGroup.value) return;
+  if (!confirmDeleteGroup.value) {
+    confirmDeleteGroup.value = true;
+    return;
+  }
+  const gid = activeGroup.value.id;
+  const res = await mp.deleteChatGroup(gid);
+  if (!res?.ok) {
+    showToast(res?.error || 'Không thể giải tán nhóm.');
+    return;
+  }
+  showGroupSettings.value = false;
+  confirmDeleteGroup.value = false;
+  activeGroupId.value = mp.chatGroups[0]?.id || '';
+  showToast('Đã giải tán nhóm chat.');
 }
 
 function startReply(msg) {
@@ -1166,7 +1250,11 @@ onMounted(() => {
                 :class="{ active: activeGroupId === g.id && !showCreateGroup }"
                 @click="selectGroup(g.id)"
               >
-                <span class="wsb-name">👥 {{ g.name }}</span>
+                <span class="wsb-name">
+                  <img v-if="g.avatarUrl" :src="g.avatarUrl" alt="" class="wgrp-mini-ava" />
+                  <span v-else>{{ g.avatarIcon || '👥' }}</span>
+                  {{ g.name }}
+                </span>
                 <small class="wsb-preview">Mã: {{ g.code }} · {{ g.members?.length || 1 }} TV</small>
               </button>
             </aside>
@@ -1210,13 +1298,62 @@ onMounted(() => {
               <!-- Khung chat nhóm đang mở -->
               <template v-else-if="activeGroup">
                 <div class="wtp-head">
-                  <div>
-                    <b>👥 {{ activeGroup.name }}</b>
-                    <small class="wtp-sub">Mã mời: <code>{{ activeGroup.code }}</code> · {{ activeGroup.members?.length || 1 }} thành viên</small>
+                  <div class="wgrp-head-left">
+                    <img v-if="activeGroup.avatarUrl" :src="activeGroup.avatarUrl" alt="" class="wgrp-head-ava" />
+                    <span v-else class="wgrp-head-ico">{{ activeGroup.avatarIcon || '👥' }}</span>
+                    <div>
+                      <b>{{ activeGroup.name }}</b>
+                      <small class="wtp-sub">Mã mời: <code>{{ activeGroup.code }}</code> · {{ activeGroup.members?.length || 1 }} thành viên</small>
+                    </div>
                   </div>
-                  <button type="button" class="wpb-leave" title="Rời nhóm" @click="handleLeaveGroup">
-                    <LogOut :size="12" /> Rời
-                  </button>
+                  <div class="wgrp-head-acts">
+                    <button
+                      v-if="activeGroup.ownerId === auth.user?.id"
+                      type="button"
+                      class="wpb-edit-grp"
+                      :class="{ active: showGroupSettings }"
+                      title="Đổi tên, ảnh đại diện hoặc giải tán nhóm"
+                      @click="toggleGroupSettings"
+                    >
+                      ⚙️ Tùy chỉnh
+                    </button>
+                    <button type="button" class="wpb-leave" title="Rời nhóm" @click="handleLeaveGroup">
+                      <LogOut :size="12" /> Rời
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Panel Tùy Chỉnh / Xóa Nhóm (chỉ chủ nhóm) -->
+                <div v-if="showGroupSettings && activeGroup.ownerId === auth.user?.id" class="wgrp-settings-box">
+                  <div class="wgs-row">
+                    <label>Tên nhóm:</label>
+                    <input v-model="editGroupName" type="text" maxlength="48" class="wgrp-input" placeholder="Nhập tên nhóm..." />
+                  </div>
+                  <div class="wgs-row">
+                    <label>Biểu tượng hoặc ảnh nhóm:</label>
+                    <div class="wgs-icons">
+                      <button
+                        v-for="ic in GROUP_ICON_CHOICES"
+                        :key="ic"
+                        type="button"
+                        class="wgs-ico-btn"
+                        :class="{ active: !editGroupAvatarUrl && editGroupIcon === ic }"
+                        @click="editGroupIcon = ic; editGroupAvatarUrl = null"
+                      >{{ ic }}</button>
+                      <label class="wgs-upload-btn" title="Tải ảnh đại diện nhóm (tự nén nhẹ)">
+                        📷 Tải ảnh
+                        <input type="file" accept="image/*" hidden @change="handleGroupAvatarFile" />
+                      </label>
+                      <button v-if="editGroupAvatarUrl" type="button" class="wgs-clear-btn" @click="editGroupAvatarUrl = null">Gỡ ảnh</button>
+                    </div>
+                  </div>
+                  <div class="wgs-foot">
+                    <button type="button" class="wpb-btn dm" @click="handleSaveGroupSettings">Lưu thay đổi</button>
+                    <button type="button" class="wpb-close-txt" @click="showGroupSettings = false">Đóng</button>
+                    <button type="button" class="wgs-del-btn" @click="handleDeleteGroup">
+                      {{ confirmDeleteGroup ? '⚠️ Bấm lại để xóa hẳn' : '🗑️ Xóa nhóm' }}
+                    </button>
+                  </div>
                 </div>
                 <div ref="listEl" class="wchat-list">
                   <article
@@ -2465,6 +2602,145 @@ onMounted(() => {
 .wchat-send:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.wgrp-mini-ava {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  object-fit: cover;
+  vertical-align: middle;
+  margin-right: 4px;
+  border: 1px solid rgba(230, 184, 92, 0.5);
+}
+
+.wgrp-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wgrp-head-ava {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1.5px solid rgba(230, 184, 92, 0.65);
+  flex: none;
+}
+
+.wgrp-head-ico {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.wgrp-head-acts {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.wpb-edit-grp {
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(230, 184, 92, 0.4);
+  background: rgba(230, 184, 92, 0.12);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wpb-edit-grp.active,
+.wpb-edit-grp:hover {
+  border-color: #e6b85c;
+  background: rgba(230, 184, 92, 0.24);
+}
+
+.wgrp-settings-box {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  margin-bottom: 6px;
+  border-radius: 9px;
+  background: rgba(12, 16, 26, 0.94);
+  border: 1px solid rgba(230, 184, 92, 0.35);
+}
+
+.wgs-row {
+  display: grid;
+  gap: 4px;
+}
+
+.wgs-row label {
+  font-size: 11px;
+  color: #cbd5e1;
+  font-weight: 700;
+}
+
+.wgs-icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.wgs-ico-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.wgs-ico-btn.active {
+  border-color: #e6b85c;
+  background: rgba(230, 184, 92, 0.24);
+}
+
+.wgs-upload-btn,
+.wgs-clear-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(14, 165, 233, 0.16);
+  color: #bae6fd;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wgs-clear-btn {
+  border-color: rgba(148, 163, 184, 0.4);
+  background: rgba(148, 163, 184, 0.14);
+  color: #e2e8f0;
+}
+
+.wgs-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.wgs-del-btn {
+  margin-left: auto;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  background: rgba(185, 28, 28, 0.26);
+  color: #fecaca;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.wgs-del-btn:hover {
+  background: rgba(220, 38, 38, 0.42);
 }
 
 @media (max-width: 600px) {

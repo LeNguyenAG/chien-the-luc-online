@@ -2051,6 +2051,245 @@ function sweepIdleChatMemory() {
       botMemoryCache.delete(k);
     }
   }
+  // 6. Dọn cache hydratedUsers quá hạn 30 phút & chạy dọn DB nhẹ mỗi 6 giờ (giữ DM/Group 14 ngày, nhóm 30 ngày)
+  for (const [uid, ts] of hydratedUsersAt.entries()) {
+    if (now - ts > 30 * 60 * 1000) hydratedUsersAt.delete(uid);
+  }
+  if (now - lastDbPruneAt > 6 * 3600 * 1000) {
+    lastDbPruneAt = now;
+    pruneExpiredChatDb().catch(() => {});
+  }
+}
+
+// ============================================================================
+// 4B. LƯU BỀN VỮNG TIN NHẮN RIÊNG & NHÓM CHAT (14 NGÀY · TỐI ĐA 80 TIN/LUỒNG)
+// ============================================================================
+const hydratedUsersAt = new Map();
+let lastDbPruneAt = 0;
+
+async function pruneExpiredChatDb() {
+  try {
+    await pool.query('DELETE FROM chat_messages WHERE created_at < NOW() - INTERVAL 14 DAY');
+    await pool.query('DELETE FROM chat_groups WHERE updated_at < NOW() - INTERVAL 30 DAY');
+  } catch { /* ignore */ }
+}
+
+function persistChatMessage(scope, threadKey, msg) {
+  if (!msg?.id || !threadKey) return;
+  const senderId = msg.fromUserId || msg.userId || 'system';
+  const senderName = String(msg.fromName || msg.displayName || 'Lãnh Chúa').slice(0, 64);
+  const senderIcon = String(msg.fromIcon || msg.rankIcon || '⚔️').slice(0, 16);
+  const peerId = msg.toUserId ? String(msg.toUserId).slice(0, 48) : null;
+  const meta = {};
+  if (msg.invite) meta.invite = msg.invite;
+  if (msg.replyTo) meta.replyTo = msg.replyTo;
+  if (msg.reactions && Object.keys(msg.reactions).length) meta.reactions = msg.reactions;
+  pool.query(
+    `INSERT IGNORE INTO chat_messages
+      (id, scope, thread_key, sender_id, sender_name, sender_icon, peer_id, lang, text, meta_json, recalled, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      String(msg.id).slice(0, 48),
+      scope,
+      String(threadKey).slice(0, 96),
+      String(senderId).slice(0, 48),
+      senderName,
+      senderIcon,
+      peerId,
+      String(msg.lang || 'vi').slice(0, 12),
+      String(msg.text || '').slice(0, 320),
+      Object.keys(meta).length ? JSON.stringify(meta) : null,
+      msg.recalled ? 1 : 0,
+      new Date(msg.createdAt || Date.now()),
+    ],
+  ).catch(() => {});
+}
+
+function persistChatMessageState(msg) {
+  if (!msg?.id) return;
+  const meta = {};
+  if (msg.invite) meta.invite = msg.invite;
+  if (msg.replyTo) meta.replyTo = msg.replyTo;
+  if (msg.reactions && Object.keys(msg.reactions).length) meta.reactions = msg.reactions;
+  pool.query(
+    'UPDATE chat_messages SET text = ?, meta_json = ?, recalled = ? WHERE id = ?',
+    [
+      String(msg.text || '').slice(0, 320),
+      Object.keys(meta).length ? JSON.stringify(meta) : null,
+      msg.recalled ? 1 : 0,
+      String(msg.id).slice(0, 48),
+    ],
+  ).catch(() => {});
+}
+
+function persistChatGroup(g) {
+  if (!g?.id) return;
+  const membersArr = Array.from(g.members.values());
+  pool.query(
+    `INSERT INTO chat_groups (id, code, name, avatar_icon, avatar_url, owner_id, members_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       name = VALUES(name),
+       avatar_icon = VALUES(avatar_icon),
+       avatar_url = VALUES(avatar_url),
+       members_json = VALUES(members_json),
+       updated_at = VALUES(updated_at)`,
+    [
+      g.id,
+      g.code,
+      String(g.name || 'Nhóm').slice(0, 64),
+      String(g.avatarIcon || '👥').slice(0, 16),
+      g.avatarUrl || null,
+      g.ownerId,
+      JSON.stringify(membersArr),
+      new Date(g.createdAt || Date.now()),
+      new Date(g.updatedAt || Date.now()),
+    ],
+  ).catch(() => {});
+}
+
+function deleteChatGroupFromDb(groupId) {
+  if (!groupId) return;
+  pool.query('DELETE FROM chat_groups WHERE id = ?', [groupId]).catch(() => {});
+  pool.query("DELETE FROM chat_messages WHERE scope = 'GROUP' AND thread_key = ?", [groupId]).catch(() => {});
+}
+
+function parseMetaSafe(raw) {
+  if (!raw) return {};
+  if (typeof raw === 'object') return raw;
+  try { return JSON.parse(String(raw)); } catch { return {}; }
+}
+
+export async function hydrateUserChatFromDb(userId) {
+  if (!userId) return;
+  const now = Date.now();
+  const prevAt = hydratedUsersAt.get(userId) || 0;
+  if (now - prevAt < 60000) return;
+  hydratedUsersAt.set(userId, now);
+
+  try {
+    // 1. Nạp lại các cuộc trò chuyện DM gần đây của user (trong 14 ngày)
+    const [dmRows] = await pool.query(
+      `SELECT id, thread_key, sender_id, sender_name, sender_icon, peer_id, lang, text, meta_json, recalled, created_at
+       FROM chat_messages
+       WHERE scope = 'DM'
+         AND (sender_id = ? OR peer_id = ?)
+         AND created_at >= NOW() - INTERVAL 14 DAY
+       ORDER BY created_at DESC
+       LIMIT 240`,
+      [userId, userId],
+    );
+    if (dmRows?.length) {
+      const byThread = new Map();
+      for (const r of dmRows) {
+        if (!byThread.has(r.thread_key)) byThread.set(r.thread_key, []);
+        byThread.get(r.thread_key).push(r);
+      }
+      for (const [tKey, rows] of byThread.entries()) {
+        if (dmThreads.has(tKey) && dmThreads.get(tKey).messages.length >= rows.length) continue;
+        rows.reverse();
+        const parts = tKey.split('__');
+        const otherId = parts.find((p) => p !== userId) || parts[0];
+        const botPeer = getBotPersonaById(otherId);
+        const existing = dmThreads.get(tKey);
+        const participants = existing ? existing.participants : new Map();
+        if (!participants.has(userId)) {
+          const selfRow = rows.find((r) => r.sender_id === userId);
+          participants.set(userId, {
+            id: userId,
+            displayName: selfRow?.sender_name || 'Lãnh Chúa',
+            rankIcon: '⚔️',
+            isBot: false,
+          });
+        }
+        if (!participants.has(otherId)) {
+          const otherRow = rows.find((r) => r.sender_id === otherId);
+          participants.set(otherId, botPeer
+            ? { id: botPeer.id, displayName: botPeer.name, rankIcon: botPeer.rankIcon, isBot: true }
+            : { id: otherId, displayName: otherRow?.sender_name || 'Lãnh Chúa', rankIcon: otherRow?.sender_icon || '⚔️', isBot: false });
+        }
+        const hydratedMsgs = rows.slice(-80).map((r) => {
+          const meta = parseMetaSafe(r.meta_json);
+          return {
+            id: r.id,
+            threadId: tKey,
+            fromUserId: r.sender_id,
+            fromName: r.sender_name,
+            fromIcon: r.sender_icon || '⚔️',
+            toUserId: r.peer_id || (r.sender_id === userId ? otherId : userId),
+            lang: r.lang || 'vi',
+            text: r.recalled ? '' : (r.text || ''),
+            invite: r.recalled ? null : (meta.invite || null),
+            replyTo: r.recalled ? null : (meta.replyTo || null),
+            reactions: r.recalled ? {} : (meta.reactions || undefined),
+            recalled: Boolean(r.recalled),
+            createdAt: new Date(r.created_at).toISOString(),
+          };
+        });
+        dmThreads.set(tKey, {
+          id: tKey,
+          participants,
+          messages: hydratedMsgs,
+          updatedAt: hydratedMsgs[hydratedMsgs.length - 1]?.createdAt || new Date().toISOString(),
+        });
+      }
+    }
+
+    // 2. Nạp lại các Nhóm Chat mà user là thành viên
+    const [grpRows] = await pool.query(
+      `SELECT id, code, name, avatar_icon, avatar_url, owner_id, members_json, created_at, updated_at
+       FROM chat_groups
+       WHERE updated_at >= NOW() - INTERVAL 30 DAY
+       ORDER BY updated_at DESC
+       LIMIT 120`,
+    );
+    for (const gr of grpRows || []) {
+      const mList = parseMetaSafe(gr.members_json);
+      if (!Array.isArray(mList) || !mList.some((m) => m?.id === userId)) continue;
+      if (chatGroups.has(gr.id)) continue;
+      const membersMap = new Map();
+      for (const m of mList) {
+        if (m?.id) membersMap.set(m.id, m);
+      }
+      const [gMsgRows] = await pool.query(
+        `SELECT id, sender_id, sender_name, sender_icon, lang, text, meta_json, recalled, created_at
+         FROM chat_messages
+         WHERE scope = 'GROUP' AND thread_key = ? AND created_at >= NOW() - INTERVAL 14 DAY
+         ORDER BY created_at DESC
+         LIMIT 80`,
+        [gr.id],
+      );
+      const msgs = (gMsgRows || []).reverse().map((r) => {
+        const meta = parseMetaSafe(r.meta_json);
+        return {
+          id: r.id,
+          groupId: gr.id,
+          userId: r.sender_id,
+          displayName: r.sender_name,
+          rankIcon: r.sender_icon || '⚔️',
+          lang: r.lang || 'vi',
+          text: r.recalled ? '' : (r.text || ''),
+          invite: r.recalled ? null : (meta.invite || null),
+          replyTo: r.recalled ? null : (meta.replyTo || null),
+          reactions: r.recalled ? {} : (meta.reactions || undefined),
+          recalled: Boolean(r.recalled),
+          createdAt: new Date(r.created_at).toISOString(),
+        };
+      });
+      chatGroups.set(gr.id, {
+        id: gr.id,
+        code: gr.code,
+        name: gr.name,
+        avatarIcon: gr.avatar_icon || '👥',
+        avatarUrl: gr.avatar_url || null,
+        ownerId: gr.owner_id,
+        members: membersMap,
+        messages: msgs,
+        createdAt: new Date(gr.created_at).toISOString(),
+        updatedAt: new Date(gr.updated_at).toISOString(),
+      });
+    }
+  } catch { /* fallback silently to RAM */ }
 }
 
 export function attachWorldChatIO(io) {
@@ -2401,6 +2640,7 @@ export function sendDirectMessage(sender, { peerId, peerName, peerIcon = '⚔️
     thread.messages.splice(0, thread.messages.length - MAX_THREAD_MESSAGES);
   }
   thread.updatedAt = msg.createdAt;
+  persistChatMessage('DM', thread.id, msg);
 
   if (ioRef) {
     ioRef.to(`user:${sender.id}`).emit('chat:dm:msg', { msg, peer: peerInfo });
@@ -2450,6 +2690,7 @@ export function sendDirectMessage(sender, { peerId, peerName, peerIcon = '⚔️
         thread.messages.splice(0, thread.messages.length - MAX_THREAD_MESSAGES);
       }
       thread.updatedAt = replyMsg.createdAt;
+      persistChatMessage('DM', thread.id, replyMsg);
       if (ioRef) {
         ioRef.to(`user:${sender.id}`).emit('chat:dm:msg', { msg: replyMsg, peer: peerInfo });
       }
@@ -2467,6 +2708,8 @@ function serializeGroup(g) {
     id: g.id,
     code: g.code,
     name: g.name,
+    avatarIcon: g.avatarIcon || '👥',
+    avatarUrl: g.avatarUrl || null,
     ownerId: g.ownerId,
     members: Array.from(g.members.values()),
     lastMessage: g.messages[g.messages.length - 1] || null,
@@ -2534,6 +2777,8 @@ export function createChatGroup(owner, { name = '', initialMembers = [] } = {}) 
     id,
     code,
     name: cleanName,
+    avatarIcon: '👥',
+    avatarUrl: null,
     ownerId: owner.id,
     members,
     messages: [
@@ -2554,8 +2799,93 @@ export function createChatGroup(owner, { name = '', initialMembers = [] } = {}) 
   };
 
   chatGroups.set(id, group);
+  persistChatGroup(group);
+  persistChatMessage('GROUP', group.id, group.messages[0]);
   broadcastGroupUpdate(group);
   return { ok: true, group: serializeGroup(group) };
+}
+
+export function updateChatGroup(user, { groupId, name = null, avatarIcon = null, avatarUrl = undefined } = {}) {
+  const g = chatGroups.get(groupId);
+  if (!g || !g.members.has(user?.id)) return { ok: false, error: 'Không tìm thấy nhóm.' };
+  if (g.ownerId !== user.id) return { ok: false, error: 'Chỉ chủ nhóm mới có quyền tùy chỉnh nhóm.' };
+
+  const changes = [];
+  if (typeof name === 'string') {
+    const cleanName = name.trim().slice(0, 48);
+    if (cleanName.length < 2) return { ok: false, error: 'Tên nhóm cần ít nhất 2 ký tự.' };
+    if (cleanName !== g.name) {
+      g.name = cleanName;
+      changes.push(`đổi tên thành "${cleanName}"`);
+    }
+  }
+  if (typeof avatarIcon === 'string' && avatarIcon.trim()) {
+    const cleanIcon = avatarIcon.trim().slice(0, 8);
+    if (cleanIcon !== g.avatarIcon) {
+      g.avatarIcon = cleanIcon;
+      changes.push(`đổi biểu tượng thành ${cleanIcon}`);
+    }
+  }
+  if (avatarUrl !== undefined) {
+    if (avatarUrl === null || avatarUrl === '') {
+      if (g.avatarUrl) {
+        g.avatarUrl = null;
+        changes.push('gỡ ảnh đại diện nhóm');
+      }
+    } else if (typeof avatarUrl === 'string' && /^data:image\/(webp|jpeg|jpg|png);base64,/i.test(avatarUrl) && avatarUrl.length <= 32000) {
+      g.avatarUrl = avatarUrl;
+      changes.push('cập nhật ảnh đại diện nhóm');
+    } else {
+      return { ok: false, error: 'Ảnh nhóm không hợp lệ hoặc vượt quá giới hạn nhẹ (<24KB).' };
+    }
+  }
+
+  if (changes.length) {
+    const now = new Date().toISOString();
+    const sysMsg = {
+      id: `gm_${crypto.randomUUID().slice(0, 10)}`,
+      groupId: g.id,
+      userId: 'system',
+      displayName: 'Hệ Thống',
+      rankIcon: '⚙️',
+      lang: 'vi',
+      text: `${user.displayName || user.username} đã ${changes.join(', ')}.`,
+      invite: null,
+      createdAt: now,
+    };
+    g.messages.push(sysMsg);
+    if (g.messages.length > MAX_THREAD_MESSAGES) {
+      g.messages.splice(0, g.messages.length - MAX_THREAD_MESSAGES);
+    }
+    g.updatedAt = now;
+    persistChatGroup(g);
+    persistChatMessage('GROUP', g.id, sysMsg);
+    broadcastGroupUpdate(g);
+    if (ioRef) {
+      for (const m of g.members.values()) {
+        if (!m.isBot) ioRef.to(`user:${m.id}`).emit('chat:group:msg', sysMsg);
+      }
+    }
+  }
+  return { ok: true, group: serializeGroup(g) };
+}
+
+export function deleteChatGroup(user, { groupId } = {}) {
+  const g = chatGroups.get(groupId);
+  if (!g || !g.members.has(user?.id)) return { ok: false, error: 'Không tìm thấy nhóm.' };
+  if (g.ownerId !== user.id) return { ok: false, error: 'Chỉ chủ nhóm mới có quyền giải tán nhóm.' };
+
+  const memberIds = Array.from(g.members.values()).filter((m) => !m.isBot).map((m) => m.id);
+  const groupName = g.name;
+  chatGroups.delete(groupId);
+  deleteChatGroupFromDb(groupId);
+
+  if (ioRef) {
+    for (const uid of memberIds) {
+      ioRef.to(`user:${uid}`).emit('chat:group:deleted', { groupId, groupName });
+    }
+  }
+  return { ok: true, deleted: true, groupId };
 }
 
 export function joinChatGroupByCode(user, { code = '' } = {}) {
@@ -2666,6 +2996,7 @@ export function leaveChatGroup(user, { groupId } = {}) {
   const realLeft = Array.from(g.members.values()).filter((m) => !m.isBot);
   if (!realLeft.length) {
     chatGroups.delete(groupId);
+    deleteChatGroupFromDb(groupId);
     return { ok: true, deleted: true };
   }
   const sysMsg = {
@@ -2681,6 +3012,8 @@ export function leaveChatGroup(user, { groupId } = {}) {
   };
   g.messages.push(sysMsg);
   g.updatedAt = sysMsg.createdAt;
+  persistChatGroup(g);
+  persistChatMessage('GROUP', g.id, sysMsg);
   broadcastGroupUpdate(g);
   if (ioRef) {
     for (const m of g.members.values()) {
@@ -2720,6 +3053,8 @@ export function sendGroupMessage(sender, { groupId, text = '', invite = null, re
     g.messages.splice(0, g.messages.length - MAX_THREAD_MESSAGES);
   }
   g.updatedAt = msg.createdAt;
+  persistChatGroup(g);
+  persistChatMessage('GROUP', g.id, msg);
 
   if (ioRef) {
     for (const m of g.members.values()) {
@@ -2759,6 +3094,8 @@ export function sendGroupMessage(sender, { groupId, text = '', invite = null, re
         g.messages.splice(0, g.messages.length - MAX_THREAD_MESSAGES);
       }
       g.updatedAt = reply.createdAt;
+      persistChatGroup(g);
+      persistChatMessage('GROUP', g.id, reply);
       if (ioRef) {
         for (const m of g.members.values()) {
           if (!m.isBot) ioRef.to(`user:${m.id}`).emit('chat:group:msg', reply);
@@ -2835,6 +3172,7 @@ export function toggleMessageReaction(user, { scope = 'WORLD', messageId, emoji,
     reactions: { ...found.msg.reactions },
   };
   broadcastToScope(found, 'chat:msg:reacted', payload);
+  if (found.scope === 'DM' || found.scope === 'GROUP') persistChatMessageState(found.msg);
   return { ok: true, ...payload };
 }
 
@@ -2864,6 +3202,7 @@ export function recallMessage(user, { scope = 'WORLD', messageId, peerId, groupI
     groupId: groupId || null,
   };
   broadcastToScope(found, 'chat:msg:recalled', payload);
+  if (found.scope === 'DM' || found.scope === 'GROUP') persistChatMessageState(found.msg);
   return { ok: true, ...payload };
 }
 
