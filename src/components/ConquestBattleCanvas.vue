@@ -324,38 +324,58 @@ function computeBattleDayNight(elapsedSec = 0, weatherCode = 'QUANG_DANG') {
   else if (dayInYearFloat >= 6.0 && dayInYearFloat < 9.0) solarTerm = '🍂 Thu Phân';
   else if (dayInYearFloat >= 9.0) solarTerm = '❄️ Đông Chí (Đêm dài)';
 
-  // Xác định đêm hiện tại có phải Đêm Không Trăng hay không (ổn định theo đêm)
-  const nightIndex = Math.floor((totalHours + 6.0) / 24);
-  const stormyWeather = weatherCode === 'MUA_BAO' || weatherCode === 'SUONG_MU';
-  const moonlessRoll = ((nightIndex * 2654435761) >>> 0) % 10;
-  const isMoonlessCandidate = stormyWeather || moonlessRoll < 3;
-  const deepNightStart = Math.min(23.2, sunsetHour + 1.8);
-  const deepNightEnd = Math.max(0.8, sunriseHour - 1.6);
+  // Pha Mặt Trăng theo ÂM LỊCH THỰC TẾ NGOÀI ĐỜI (chu kỳ giao hội 29.53058867 ngày từ mốc Sóc 2000-01-06 18:14 UTC)
+  const SYNODIC_MS = 29.53058867 * 86400000;
+  const REF_NEW_MOON_MS = Date.UTC(2000, 0, 6, 18, 14, 0);
+  const phaseMs = (((Date.now() - REF_NEW_MOON_MS) % SYNODIC_MS) + SYNODIC_MS) % SYNODIC_MS;
+  const lunarAgeDays = phaseMs / 86400000;
+  const lunarDay = Math.min(30, Math.floor(lunarAgeDays) + 1);
+  // Đêm Không Trăng CHỈ xảy ra khi lịch thực tế ngoài đời là kỳ Trăng Non / Sóc (Mùng 30, Mùng 1, Mùng 2 Âm lịch)
+  const isRealMoonless = lunarAgeDays <= 1.8 || lunarAgeDays >= 27.7;
+  let moonIcon = '🌙';
+  let moonName = 'Trăng Khuyết';
+  if (isRealMoonless) { moonIcon = '🌑'; moonName = 'Đêm Không Trăng'; }
+  else if (lunarAgeDays < 6.4) { moonIcon = '🌒'; moonName = 'Trăng Lưỡi Liềm'; }
+  else if (lunarAgeDays < 8.4) { moonIcon = '🌓'; moonName = 'Trăng Thượng Huyền'; }
+  else if (lunarAgeDays < 13.5) { moonIcon = '🌔'; moonName = 'Trăng Khuyết Sáng'; }
+  else if (lunarAgeDays < 16.2) { moonIcon = '🌕'; moonName = 'Trăng Rằm'; }
+  else if (lunarAgeDays < 21.2) { moonIcon = '🌖'; moonName = 'Trăng Sau Rằm'; }
+  else if (lunarAgeDays < 23.2) { moonIcon = '🌗'; moonName = 'Trăng Hạ Huyền'; }
+  else { moonIcon = '🌘'; moonName = 'Trăng Tàn'; }
+
+  const isMoonlessCandidate = isRealMoonless;
+  const deepNightStart = Math.min(23.2, sunsetHour + 1.9);
+  const deepNightEnd = Math.max(0.8, sunriseHour - 1.7);
   const isNightWindow = hourFloat >= deepNightStart || hourFloat <= deepNightEnd;
   const isMoonlessNight = isNightWindow && isMoonlessCandidate;
 
-  // Các mốc chuyển sắc mềm kéo dài ~3 giờ quanh bình minh & hoàng hôn -> chuyển tối cực kỳ êm ái!
-  const nightRgb = isMoonlessCandidate ? [74, 84, 118] : [136, 152, 194];
-  const nightTorch = isMoonlessCandidate ? 1.0 : 0.74;
-  const preDawn = Math.max(0.4, sunriseHour - 1.8);
-  const dawnMid = sunriseHour - 0.5;
-  const fullDayStart = Math.min(11.0, sunriseHour + 1.4);
-  const preSunset = Math.max(13.0, sunsetHour - 1.4);
-  const duskMid = sunsetHour + 0.35;
-  const twilightMid = Math.min(22.4, sunsetHour + 1.15);
-  const fullNightStart = Math.min(23.5, sunsetHour + 2.2);
+  // Chuyển sắc Ngày -> Hoàng Hôn -> Đêm -> Bình Minh êm dịu, KHÔNG chói mắt (tắt đèn screen khi trời còn sáng!)
+  const nightRgb = isMoonlessCandidate ? [76, 86, 120] : [124, 138, 176];
+  const nightTorch = isMoonlessCandidate ? 0.82 : 0.54;
+  // Tầm bắn Pháo & Cung ban đêm giảm do không thấy địch hành quân từ xa
+  const nightCannonMult = isMoonlessCandidate ? 0.50 : 0.65;
+  const nightArcherMult = isMoonlessCandidate ? 0.62 : 0.76;
+
+  const preDawn = Math.max(0.4, sunriseHour - 2.0);
+  const dawnMid = sunriseHour - 0.7;
+  const sunriseSoft = sunriseHour + 0.35;
+  const fullDayStart = Math.min(11.0, sunriseHour + 1.6);
+  const preSunset = Math.max(13.0, sunsetHour - 1.7);
+  const duskMid = sunsetHour + 0.15;
+  const twilightMid = Math.min(22.4, sunsetHour + 1.25);
+  const fullNightStart = Math.min(23.5, sunsetHour + 2.35);
 
   const keyframes = [
-    { h: 0.0, rgb: nightRgb, torch: nightTorch },
-    { h: preDawn, rgb: nightRgb, torch: nightTorch },
-    { h: dawnMid, rgb: [192, 182, 202], torch: 0.42 },
-    { h: sunriseHour + 0.35, rgb: [244, 224, 198], torch: 0.14 },
-    { h: fullDayStart, rgb: [255, 255, 255], torch: 0.0 },
-    { h: preSunset, rgb: [255, 255, 255], torch: 0.0 },
-    { h: duskMid, rgb: [244, 214, 184], torch: 0.22 },
-    { h: twilightMid, rgb: [190, 178, 206], torch: 0.52 },
-    { h: fullNightStart, rgb: nightRgb, torch: nightTorch },
-    { h: 24.0, rgb: nightRgb, torch: nightTorch },
+    { h: 0.0, rgb: nightRgb, torch: nightTorch, cMult: nightCannonMult, aMult: nightArcherMult },
+    { h: preDawn, rgb: nightRgb, torch: nightTorch, cMult: nightCannonMult, aMult: nightArcherMult },
+    { h: dawnMid, rgb: [168, 166, 194], torch: 0.18, cMult: 0.84, aMult: 0.89 },
+    { h: sunriseSoft, rgb: [228, 212, 194], torch: 0.0, cMult: 0.94, aMult: 0.96 },
+    { h: fullDayStart, rgb: [255, 255, 255], torch: 0.0, cMult: 1.0, aMult: 1.0 },
+    { h: preSunset, rgb: [255, 255, 255], torch: 0.0, cMult: 1.0, aMult: 1.0 },
+    { h: duskMid, rgb: [224, 200, 180], torch: 0.0, cMult: 0.90, aMult: 0.94 },
+    { h: twilightMid, rgb: [164, 162, 192], torch: 0.22, cMult: 0.78, aMult: 0.85 },
+    { h: fullNightStart, rgb: nightRgb, torch: nightTorch, cMult: nightCannonMult, aMult: nightArcherMult },
+    { h: 24.0, rgb: nightRgb, torch: nightTorch, cMult: nightCannonMult, aMult: nightArcherMult },
   ];
 
   let k0 = keyframes[0];
@@ -374,6 +394,8 @@ function computeBattleDayNight(elapsedSec = 0, weatherCode = 'QUANG_DANG') {
   const mg = k0.rgb[1] + (k1.rgb[1] - k0.rgb[1]) * t;
   const mb = k0.rgb[2] + (k1.rgb[2] - k0.rgb[2]) * t;
   const torchAlpha = k0.torch + (k1.torch - k0.torch) * t;
+  const cannonRangeMult = k0.cMult + (k1.cMult - k0.cMult) * t;
+  const archerRangeMult = k0.aMult + (k1.aMult - k0.aMult) * t;
 
   let phase = 'DAY';
   let icon = '☀️';
@@ -384,8 +406,8 @@ function computeBattleDayNight(elapsedSec = 0, weatherCode = 'QUANG_DANG') {
     phase = 'DUSK'; icon = '🌇'; label = 'Hoàng Hôn';
   } else if (isNightWindow) {
     phase = isMoonlessNight ? 'MOONLESS' : 'NIGHT';
-    icon = isMoonlessNight ? '🌑' : '🌙';
-    label = isMoonlessNight ? 'Đêm Không Trăng' : 'Đêm Trăng';
+    icon = moonIcon;
+    label = isMoonlessNight ? `Đêm Không Trăng (${lunarDay} ÂL)` : `Đêm ${moonName} (${lunarDay} ÂL)`;
   } else {
     phase = 'DAWN'; icon = '🌅'; label = 'Bình Minh';
   }
@@ -397,6 +419,8 @@ function computeBattleDayNight(elapsedSec = 0, weatherCode = 'QUANG_DANG') {
     phase,
     icon,
     label,
+    lunarDay,
+    moonName,
     solarTerm,
     daylightHours,
     nightHours,
@@ -405,6 +429,8 @@ function computeBattleDayNight(elapsedSec = 0, weatherCode = 'QUANG_DANG') {
     mb,
     needsMultiply: mr < 254.2 || mg < 254.2 || mb < 254.2,
     torchAlpha,
+    cannonRangeMult,
+    archerRangeMult,
     isMoonless: isMoonlessNight,
     isNight: isNightWindow,
   };
@@ -4776,7 +4802,12 @@ function updateSimulation(dt) {
     }
   }
 
-  // Pháo Mai Phục dọc đường: tự phục kích bắn nổ lan đoàn quân địch trong tầm 330px!
+  // Hệ số tầm bắn Pháo & Cung theo Ngày/Đêm (ban đêm thiếu ánh sáng -> phải lại gần hơn mới bắn được!)
+  const simDayNight = computeDayNightCycle(state.elapsed, state.weather?.code);
+  const cannonNightMult = simDayNight.cannonRangeMult ?? 1.0;
+  const archerNightMult = simDayNight.archerRangeMult ?? 1.0;
+
+  // Pháo Mai Phục dọc đường: tự phục kích bắn nổ lan đoàn quân địch (giảm tầm ban đêm)
   for (let i = state.ambushCannons.length - 1; i >= 0; i -= 1) {
     const ac = state.ambushCannons[i];
     ac.timer -= dt;
@@ -4791,7 +4822,7 @@ function updateSimulation(dt) {
     ac.cd = (ac.cd || 0) - dt;
     if (ac.cd <= 0 && state.convoys.length > 0) {
       let bestTarget = null;
-      let bestDist = ac.range || ENGINEERING_RULES.CONQUEST.CANNON_RANGE;
+      let bestDist = (ac.range || ENGINEERING_RULES.CONQUEST.CANNON_RANGE) * cannonNightMult;
       for (let k = 0; k < state.convoys.length; k += 1) {
         const cv = state.convoys[k];
         if (isAllyOwner(cv.ownerId, ac.ownerId) || cv.troops <= 0) continue;
@@ -4847,7 +4878,7 @@ function updateSimulation(dt) {
     tw.cd = (tw.cd || 0) - dt;
     if (tw.cd <= 0 && state.convoys.length > 0) {
       let bestTarget = null;
-      let bestDist = tw.range || ENGINEERING_RULES.CONQUEST.TOWER_RANGE;
+      let bestDist = (tw.range || ENGINEERING_RULES.CONQUEST.TOWER_RANGE) * archerNightMult;
       for (let k = 0; k < state.convoys.length; k += 1) {
         const cv = state.convoys[k];
         if (isAllyOwner(cv.ownerId, tw.ownerId) || cv.troops <= 0) continue;
@@ -4954,7 +4985,7 @@ function updateSimulation(dt) {
       node.turretCd = (node.turretCd || 0) - dt;
       if (node.turretCd <= 0 && Math.floor(node.troops) >= turret.minTroops) {
         let bestTarget = null;
-        let bestDist = turret.range;
+        let bestDist = turret.range * (turret.kind === 'CANNON' ? cannonNightMult : archerNightMult);
         for (let k = 0; k < state.convoys.length; k += 1) {
           const cv = state.convoys[k];
           if (isAllyOwner(cv.ownerId, node.ownerId) || cv.troops <= 0) continue;
@@ -6689,7 +6720,8 @@ function drawArcherTower(ctx, tw) {
     ctx.lineWidth = 2.6;
     ctx.setLineDash([12, 10]);
     ctx.beginPath();
-    ctx.arc(x, y, tw.range || 380, 0, Math.PI * 2);
+    const twRangeMult = computeDayNightCycle(state?.elapsed || 0, state?.weather?.code).archerRangeMult ?? 1;
+    ctx.arc(x, y, (tw.range || 380) * twRangeMult, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
@@ -6879,7 +6911,8 @@ function drawAmbushCannon(ctx, ac) {
     ctx.lineWidth = 3;
     ctx.setLineDash([14, 10]);
     ctx.beginPath();
-    ctx.arc(x, y, ac.range || 470, 0, Math.PI * 2);
+    const acRangeMult = computeDayNightCycle(state?.elapsed || 0, state?.weather?.code).cannonRangeMult ?? 1;
+    ctx.arc(x, y, (ac.range || 470) * acRangeMult, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -8302,7 +8335,7 @@ function render() {
   const nowLightingMs = performance.now();
   const lDt = smoothLightingState.lastPerfMs > 0 ? Math.min(0.25, Math.max(0.004, (nowLightingMs - smoothLightingState.lastPerfMs) / 1000)) : 0.016;
   smoothLightingState.lastPerfMs = nowLightingMs;
-  const lBlend = 1 - Math.exp(-lDt * 1.35);
+  const lBlend = 1 - Math.exp(-lDt * 0.78);
   smoothLightingState.mr += (dayNightNow.mr - smoothLightingState.mr) * lBlend;
   smoothLightingState.mg += (dayNightNow.mg - smoothLightingState.mg) * lBlend;
   smoothLightingState.mb += (dayNightNow.mb - smoothLightingState.mb) * lBlend;
@@ -8321,30 +8354,30 @@ function render() {
     if (smoothLightingState.torch > 0.04) {
       ctx.globalCompositeOperation = 'screen';
       const tAlpha = smoothLightingState.torch;
-      // 1) Ánh đuốc quanh thành trì (Đêm Không Trăng: chỉ thành ta & đồng minh tỏa sáng soi tầm nhìn!)
+      // 1) Ánh đuốc quanh thành trì êm dịu, không chói mắt
       for (let i = 0; i < state.nodes.length; i += 1) {
         const nd = state.nodes[i];
         if (!nd) continue;
         const isFriendlyNode = !viewerFid || isObserver.value || isAllyOwner(nd.ownerId, viewerFid);
         if (isMoonlessDarkForViewer && !isFriendlyNode) continue;
-        const rGlow = isFriendlyNode ? 285 : 120;
+        const rGlow = isFriendlyNode ? 275 : 115;
         const g = ctx.createRadialGradient(nd.x, nd.y, 12, nd.x, nd.y, rGlow);
-        g.addColorStop(0, `rgba(255, 204, 114, ${(tAlpha * (isFriendlyNode ? 0.28 : 0.10)).toFixed(3)})`);
+        g.addColorStop(0, `rgba(255, 200, 118, ${(tAlpha * (isFriendlyNode ? 0.21 : 0.08)).toFixed(3)})`);
         g.addColorStop(1, 'rgba(255, 180, 80, 0)');
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.arc(nd.x, nd.y, rGlow, 0, Math.PI * 2);
         ctx.fill();
       }
-      // 2) Ánh đuốc di động của CÁC ĐẠO QUÂN TA ĐANG HÀNH QUÂN (đi tới đâu chiếu đèn soi sáng đường & lộ thành địch tới đó!)
+      // 2) Ánh đuốc di động của các đạo quân ta đang hành quân
       for (let i = 0; i < state.convoys.length; i += 1) {
         const cv = state.convoys[i];
         if (!cv || cv.isBandit) continue;
         const isFriendlyArmy = !viewerFid || isObserver.value || isAllyOwner(cv.ownerId, viewerFid);
         if (!isFriendlyArmy) continue;
-        const rArmy = isMoonlessDarkForViewer ? 245 : 145;
+        const rArmy = isMoonlessDarkForViewer ? 245 : 140;
         const g = ctx.createRadialGradient(cv.x, cv.y, 8, cv.x, cv.y, rArmy);
-        g.addColorStop(0, `rgba(255, 214, 126, ${(tAlpha * (isMoonlessDarkForViewer ? 0.34 : 0.18)).toFixed(3)})`);
+        g.addColorStop(0, `rgba(255, 208, 128, ${(tAlpha * (isMoonlessDarkForViewer ? 0.26 : 0.14)).toFixed(3)})`);
         g.addColorStop(1, 'rgba(255, 185, 85, 0)');
         ctx.fillStyle = g;
         ctx.beginPath();
@@ -10023,13 +10056,13 @@ onBeforeUnmount(() => {
           class="hud-cluster day-clock-pill"
           :class="{ moonless: hud.dayNight?.isMoonless, collapsed: !showDayClock }"
           tabindex="-1"
-          :title="showDayClock ? `${hud.dayNight?.label || 'Ban Ngày'} · ${hud.dayNight?.solarTerm || ''} (Ngày ${hud.dayNight?.daylightHours || 12}h / Đêm ${hud.dayNight?.nightHours || 12}h) · Bấm để thu gọn` : 'Bấm để hiện đồng hồ Ngày/Đêm'"
+          :title="showDayClock ? `${hud.dayNight?.label || 'Ban Ngày'} · ${hud.dayNight?.solarTerm || ''} (Ngày ${hud.dayNight?.daylightHours || 12}h / Đêm ${hud.dayNight?.nightHours || 12}h)${hud.dayNight?.isNight ? ` · Ban đêm: Tầm Pháo ${Math.round((hud.dayNight?.cannonRangeMult || 0.65) * 100)}%, Cung ${Math.round((hud.dayNight?.archerRangeMult || 0.76) * 100)}%` : ''} · Bấm để thu gọn` : 'Bấm để hiện đồng hồ Ngày/Đêm'"
           @click="showDayClock = !showDayClock"
         >
           <span>{{ hud.dayNight?.icon || '☀️' }}</span>
           <template v-if="showDayClock">
             <b ref="clockDesktopEl" class="clock-digits">{{ hud.dayNight?.clockStr || '08:00' }}</b>
-            <small>{{ hud.dayNight?.isMoonless ? 'Không Trăng' : `N${hud.dayNight?.dayNum || 1}` }}</small>
+            <small>{{ hud.dayNight?.isMoonless ? 'Không Trăng' : (hud.dayNight?.isNight ? `${hud.dayNight?.moonName || 'Trăng'}` : `N${hud.dayNight?.dayNum || 1}`) }}</small>
           </template>
         </button>
 
@@ -10855,6 +10888,40 @@ onBeforeUnmount(() => {
           <span>{{ t('cb.h.6') }}</span>
           <span><b>{{ t('cb.h.7') }}</b> {{ REGION_LEGACY_MILESTONES.map((m) => `${m.icon}${m.name}`).join(' · ') }}.</span>
         </div>
+
+        <!-- CẨM NANG CHIẾN TRƯỜNG CHI TIẾT: NGÀY/ĐÊM · KHẮC CHẾ BINH CHỦNG · VẬT PHẨM & CÔNG TRÌNH -->
+        <div class="help-codex">
+          <section class="codex-box">
+            <h4>🌓 Chu Kỳ Ngày / Đêm & Pha Trăng Thực Tế</h4>
+            <ul>
+              <li><b>Lịch Âm thực tế ngoài đời:</b> <b>Đêm Không Trăng (🌑)</b> chỉ xuất hiện vào đúng kỳ Sóc ngoài đời (Mùng 30 – Mùng 1 – Mùng 2 Âm lịch). Các đêm khác là <b>Đêm Có Trăng</b> (Trăng Khuyết / Trăng Rằm) với ánh sáng dịu mắt.</li>
+              <li><b>Giảm tầm bắn Pháo & Cung ban đêm:</b> Ban đêm khó thấy địch hành quân từ xa nên vũ khí tầm xa bị giảm tầm bắn (địch phải lại gần hơn mới bị bắn):
+                <br>• <i>Đêm Có Trăng:</i> Pháo giảm <b>35%</b> tầm · Cung / Tháp Cung giảm <b>24%</b> tầm.
+                <br>• <i>Đêm Không Trăng:</i> Pháo giảm <b>50%</b> tầm · Cung / Tháp Cung giảm <b>38%</b> tầm; đồng thời <b>ẩn toàn bộ thành & quân địch</b> ngoài tầm ánh đuốc của thành/quân ta!
+              </li>
+              <li><b>Mẹo chiến thuật:</b> Ban đêm rất lợi để Kỵ Binh đột kích cánh hoặc hành quân bí mật sát vào thành địch.</li>
+            </ul>
+          </section>
+
+          <section class="codex-box">
+            <h4>⚔️ Khắc Chế 4 Binh Chủng</h4>
+            <ul>
+              <li><b>🛡️ Bộ Binh</b> khắc <b>🏹 Cung Thủ</b> & <b>🐎 Kỵ Binh lao thành</b>: Khiên dày, thủ thành bền bỉ, giữ tuyến đầu cực tốt.</li>
+              <li><b>🐎 Kỵ Binh</b> khắc <b>💣 Công Thành / Pháo</b> & <b>🏹 Cung Thủ</b>: Cơ động cao, đột kích móc lốp nhanh, cắt tuyến vận lương; nhưng dễ hao quân khi húc thẳng Bộ Binh thủ thành.</li>
+              <li><b>🏹 Cung Thủ</b> khắc <b>🛡️ Bộ Binh</b> từ xa: Bắn rỉa mạnh trước khi áp sát, hỗ trợ thủ thành tốt; máu mỏng và bị giảm tầm bắn vào ban đêm.</li>
+              <li><b>💣 Công Thành / Pháo</b> khắc <b>🏰 Tường Thành & Công Trình</b>: Sát thương phá thành và nổ lan cực mạnh; đi chậm, cần Bộ Binh hộ tống và giảm tầm mạnh ban đêm.</li>
+            </ul>
+          </section>
+
+          <section class="codex-box">
+            <h4>🎒 Vật Phẩm, Công Trình & Tuyến Vận Lương</h4>
+            <ul>
+              <li><b>Túi Vật Phẩm (phím <code>I</code> hoặc nút <code>🎒</code>):</b> Nhặt từ Kho Vật Tư / sự kiện trên bản đồ. Bấm chọn vật phẩm (<i>Hồi Lương</i>, <i>Hỏa Công</i>, <i>Độc Kế</i>, <i>Thần Hành</i>...) rồi chạm vào thành mục tiêu để kích hoạt.</li>
+              <li><b>Công trình dọc đường:</b> <b>Pháo Mai Phục</b> (bắn nổ lan đoàn quân đi qua), <b>Tháp Cung Thủ</b> (bắn liên châu 2 tên), <b>Rào Chắn / Mai Phục</b> (chặn & phục kích địch), <b>Cọc Ngầm</b> (trong Thủy Chiến).</li>
+              <li><b>Võ Tướng & Tuyến Vận Lương:</b> Đưa quân từ thành hậu phương sang tiền tuyến để tiếp viện liên tục; giữ thành nối để không bị cắt đứt lương thảo và tận dụng kỹ năng Chủ Công / Phó Tướng.</li>
+            </ul>
+          </section>
+        </div>
       </div>
     </div>
 
@@ -11149,6 +11216,11 @@ onBeforeUnmount(() => {
 .active-binds span{padding:3px 7px;border-radius:6px;background:#1e1812;border:1px solid #443928}
 .help-traits{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;padding:10px;border-radius:10px;background:#211a12;border:1px solid #594932;font-size:.76rem;color:#e6d8bc}
 .help-traits b{color:#f5d98e}
+.help-codex{margin-top:10px;display:grid;gap:8px}
+.codex-box{padding:9px 11px;border-radius:9px;background:rgba(255,255,255,0.035);border:1px solid rgba(230,184,92,0.25)}
+.codex-box h4{margin:0 0 6px;font-size:.82rem;color:#f6dc9b}
+.codex-box ul{margin:0;padding-left:16px;display:grid;gap:4px;font-size:.75rem;line-height:1.48;color:#e4d8c0}
+.codex-box code{padding:1px 4px;border-radius:4px;background:rgba(230,184,92,0.16);color:#fde68a;font-size:.72rem}
 .battle-feed-list{display:grid;gap:6px;max-height:60dvh;overflow:auto}
 .battle-feed-list p{margin:0;padding:7px 10px;border-radius:8px;background:#14100c;border-left:3px solid #d4aa5a;color:#e6d6b5;font-size:.8rem}
 .battle-feed-list small{color:#a89678;margin-right:8px;font-weight:700}
