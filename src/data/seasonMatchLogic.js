@@ -8,11 +8,28 @@
 
 import { tr } from '../i18n/runtime.js';
 
-export function resolveControllingEmpireClient(season, regionCode, fallbackLocalRecords = null) {
+export function resolveControllingEmpireClient(season, regionCode, fallbackLocalRecords = null, options = {}) {
+  const excludeEmp = options?.excludeEmpireCode || null;
+  const forcedEmp = options?.forcedEmpireCode || null;
+  if (forcedEmp) return forcedEmp;
+
   const terr = season?.territories?.[regionCode];
-  if (terr?.dominantEmpireCode) return terr.dominantEmpireCode;
-  if (terr?.shares?.[0]?.empireCode) return terr.shares[0].empireCode;
-  if (fallbackLocalRecords?.[regionCode]?.ownerCode) return fallbackLocalRecords[regionCode].ownerCode;
+  if (terr) {
+    const shares = Array.isArray(terr.shares)
+      ? [...terr.shares].filter((s) => s?.empireCode).sort((a, b) => Number(b.share || 0) - Number(a.share || 0))
+      : [];
+    if (excludeEmp) {
+      if (terr.dominantEmpireCode && terr.dominantEmpireCode !== excludeEmp) return terr.dominantEmpireCode;
+      if (terr.ownerEmpireCode && terr.ownerEmpireCode !== excludeEmp) return terr.ownerEmpireCode;
+      const otherShare = shares.find((s) => s.empireCode !== excludeEmp && Number(s.share || 0) > 0);
+      if (otherShare) return otherShare.empireCode;
+    }
+    if (terr.dominantEmpireCode) return terr.dominantEmpireCode;
+    if (terr.ownerEmpireCode) return terr.ownerEmpireCode;
+    if (shares[0]?.empireCode) return shares[0].empireCode;
+  }
+  const localOwner = fallbackLocalRecords?.[regionCode]?.ownerCode;
+  if (localOwner && (!excludeEmp || localOwner !== excludeEmp)) return localOwner;
   return regionCode;
 }
 
@@ -25,8 +42,8 @@ export function isRegionFullyOwnedClient(season, regionCode, empireCode, fallbac
   return owner === empireCode;
 }
 
-export function resolveEmpireBundleClient(season, regionCode, regionsByCode = {}, fallbackLocalRecords = null) {
-  const empireCode = resolveControllingEmpireClient(season, regionCode, fallbackLocalRecords);
+export function resolveEmpireBundleClient(season, regionCode, regionsByCode = {}, fallbackLocalRecords = null, options = {}) {
+  const empireCode = resolveControllingEmpireClient(season, regionCode, fallbackLocalRecords, options);
   const extraRegionShares = [];
   const seenExtra = new Set([regionCode]);
   const territories = season?.territories || {};

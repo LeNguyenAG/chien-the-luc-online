@@ -1865,14 +1865,16 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
       });
     }
 
-    const cleanEmpireOwner = String(faction.empireName || faction.regionName || faction.baseName || faction.name || '')
+    const cleanEmpireOwner = String(faction.empireName || faction.baseName || faction.regionName || faction.name || '')
       .replace(/\s*\([^)]*\)\s*$/g, '')
       .trim() || faction.name;
+    const ownerEmpireCode = faction.empireCode || faction.regionCode;
     const regionEntries = [{
       regionCode: faction.regionCode,
       regionName: reg?.name || mainPoly?.name || faction.name,
       regionShort: reg?.short || mainPoly?.short || faction.regionCode,
       ownerFactionId: faction.id,
+      ownerEmpireCode,
       ownerName: cleanEmpireOwner,
       ownerColor: faction.color,
       isSubordinate: false,
@@ -1901,6 +1903,7 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
         regionName: exReg?.name || exPoly?.name || exCode,
         regionShort: exReg?.short || exPoly?.short || exCode,
         ownerFactionId: faction.id,
+        ownerEmpireCode,
         ownerName: cleanEmpireOwner,
         ownerColor: faction.color,
         isSubordinate: true,
@@ -2240,7 +2243,9 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
 
     const lblFallback = poly?.label ? projectGeo(poly.label[0], poly.label[1]) : { x: W / 2, y: H / 2 };
     const cleanOwner = String(re.ownerName || '').replace(/\s*\([^)]*\)\s*$/g, '').trim();
-    const sameOwner = !cleanOwner || cleanOwner.toLowerCase() === String(re.regionName || '').toLowerCase();
+    const sameOwner = !cleanOwner
+      || (re.ownerEmpireCode && re.ownerEmpireCode === re.regionCode)
+      || cleanOwner.toLowerCase() === String(re.regionName || '').toLowerCase();
     const bannerText = sameOwner ? re.regionName : `${re.regionName} (${cleanOwner})`;
 
     // Nếu 1 vùng bị chia thành 2 cụm thành cách xa nhau trên bản đồ lớn (>1500px), đặt nhãn tại cả cụm chính lẫn cụm phụ để không bị trống vùng!
@@ -2286,6 +2291,7 @@ export function buildCityTheaterGraph(selectedFactions, regionsByCode, W = 5400,
       regionName: re.regionName,
       regionShort: re.regionShort,
       ownerFactionId: re.ownerFactionId,
+      ownerEmpireCode: re.ownerEmpireCode || null,
       ownerName: cleanOwner || re.regionName,
       ownerColor: re.ownerColor,
       isSubordinate: re.isSubordinate,

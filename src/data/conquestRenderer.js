@@ -3138,9 +3138,10 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
       const cleanOwner = (raw) => String(raw || '').replace(/\s*\([^)]*\)\s*$/g, '').trim();
       const baseRegionTitle = String(tp.regionName || tp.regionCode || '').trim();
       const initOwner = cleanOwner(tp.ownerName);
-      let liveBanner = (initOwner && initOwner.toLowerCase() !== baseRegionTitle.toLowerCase())
-        ? `${baseRegionTitle} (${initOwner})`
-        : baseRegionTitle;
+      const initSameOwner = !initOwner
+        || (tp.ownerEmpireCode && tp.ownerEmpireCode === tp.regionCode)
+        || initOwner.toLowerCase() === baseRegionTitle.toLowerCase();
+      let liveBanner = initSameOwner ? baseRegionTitle : `${baseRegionTitle} (${initOwner})`;
       let isLiveSplit = false;
 
       if (Array.isArray(liveNodes) && factionById) {
@@ -3155,12 +3156,13 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
           const ranked = Array.from(counts.entries())
             .map(([fid, cnt]) => {
               const fObj = factionById[fid];
-              const ownerClean = cleanOwner(fObj?.empireName || fObj?.regionName || fObj?.baseName || fid);
+              const ownerClean = cleanOwner(fObj?.empireName || fObj?.baseName || fObj?.regionName || fid);
               return {
                 fid,
                 cnt,
                 pct: Math.round((cnt / regCities.length) * 100),
                 color: fObj?.color || tp.ownerColor || '#c9a65a',
+                empireCode: fObj?.empireCode || null,
                 short: ownerClean || fid,
               };
             })
@@ -3169,7 +3171,9 @@ export function drawTacticalTerrainOverlay(ctx, terrainFeatures, weather, elapse
           if (ranked.length === 1) {
             fillStyle = ranked[0].color;
             strokeColor = ranked[0].color;
-            liveBanner = ranked[0].short.toLowerCase() === baseRegionTitle.toLowerCase()
+            const isSelfOwned = (ranked[0].empireCode && ranked[0].empireCode === tp.regionCode)
+              || ranked[0].short.toLowerCase() === baseRegionTitle.toLowerCase();
+            liveBanner = isSelfOwned
               ? baseRegionTitle
               : `${baseRegionTitle} (${ranked[0].short})`;
           } else if (ranked.length >= 2) {

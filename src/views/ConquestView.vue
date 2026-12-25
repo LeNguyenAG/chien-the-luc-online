@@ -857,8 +857,8 @@ const controlProfiles = ref(loadControlProfiles('PVE_1P'));
 const stage = ref('LOBBY'); // LOBBY | BATTLE | RESULT
 const canAdvanceSeason = computed(() => ['ADMIN', 'KING'].includes(auth.user?.systemRole));
 
-function resolveSeasonEmpire(regionCode) {
-  return resolveEmpireBundleClient(mp.season, regionCode, regionsByCode.value, regionRecords.value);
+function resolveSeasonEmpire(regionCode, options = {}) {
+  return resolveEmpireBundleClient(mp.season, regionCode, regionsByCode.value, regionRecords.value, options);
 }
 
 const empireFrontierSuggestion = computed(() => {
@@ -986,8 +986,14 @@ const battleScopePlan = computed(() => {
   const p2 = selectedParticipants.value[1];
   if (!p1 || !p2) return null;
 
-  const emp1 = resolveSeasonEmpire(p1.regionCode);
-  const emp2 = resolveSeasonEmpire(p2.regionCode);
+  const liveSpec = spectatingLiveBattle.value;
+  const emp1 = resolveSeasonEmpire(p1.regionCode, {
+    forcedEmpireCode: liveSpec?.attackerEmpireCode || null,
+  });
+  const emp2 = resolveSeasonEmpire(p2.regionCode, {
+    forcedEmpireCode: liveSpec?.defenderEmpireCode || null,
+    excludeEmpireCode: emp1.empireCode,
+  });
   const emp1Name = localizeEmpireLabel(emp1.empireName, emp1.empireCode);
   const emp2Name = localizeEmpireLabel(emp2.empireName, emp2.empireCode);
 
@@ -1365,8 +1371,19 @@ const battleConfig = computed(() => {
   const isDisguisedWorld = activeWorld.value?.mode === 'PUBLIC_MATCH';
 
   const scopePlan = !effectiveRoom ? battleScopePlan.value : null;
+  const liveSpecForFactions = spectatingLiveBattle.value;
+  let firstResolvedEmpireCode = null;
   const factions = selectedParticipants.value.map((p, idx) => {
-    const emp = resolveSeasonEmpire(p.regionCode);
+    const forcedEmp = idx === 0
+      ? (liveSpecForFactions?.attackerEmpireCode || null)
+      : idx === 1
+        ? (liveSpecForFactions?.defenderEmpireCode || null)
+        : null;
+    const emp = resolveSeasonEmpire(p.regionCode, {
+      forcedEmpireCode: forcedEmp,
+      excludeEmpireCode: idx === 1 ? firstResolvedEmpireCode : null,
+    });
+    if (idx === 0) firstResolvedEmpireCode = emp.empireCode;
     const cleanEmpireName = localizeEmpireLabel(emp.empireName, emp.empireCode);
 
     // Áp dụng Quy Mô Mặt Trận (Tổng Lực / Thỏa Hiệp 1v1 / Tự Chọn Vùng Giáp Nhau) cho Phe 1 & Phe 2
