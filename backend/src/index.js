@@ -19,6 +19,7 @@ import { broadcastRooms, cleanupStaleRooms } from './services/room.service.js';
 import { createRateLimiter } from './middleware/rateLimit.middleware.js';
 import { jsonGzipMiddleware } from './middleware/gzip.middleware.js';
 import { setupSocket } from './socket/index.js';
+import { getLlmDiagnostic } from './services/worldChat.service.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
@@ -71,7 +72,12 @@ const globalApiLimiter = createRateLimiter({
 app.use('/api', globalApiLimiter);
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'chien-the-luc-backend', time: new Date().toISOString() });
+  res.json({
+    ok: true,
+    service: 'chien-the-luc-backend',
+    time: new Date().toISOString(),
+    llm: getLlmDiagnostic(),
+  });
 });
 
 app.use('/api/auth', authRoutes);

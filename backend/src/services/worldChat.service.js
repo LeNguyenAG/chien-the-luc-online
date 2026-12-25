@@ -958,9 +958,28 @@ function detectViIntent(lower) {
 
 const MAX_CONCURRENT_LLM = 8; // Tối đa 8 yêu cầu gọi Gemini/Groq song song, vượt ngưỡng tự dùng bộ nội bộ 0ms
 let activeLlmCalls = 0;
+const llmDiag = {
+  successCount: 0,
+  lastOkModel: null,
+  lastOkAt: null,
+  lastError: null,
+  lastErrorAt: null,
+};
 
 export function getActiveLlmCalls() {
   return activeLlmCalls;
+}
+
+export function getLlmDiagnostic() {
+  const g = String(process.env.GEMINI_API_KEY || '').trim();
+  const q = String(process.env.GROQ_API_KEY || '').trim();
+  return {
+    hasGemini: Boolean(g),
+    geminiKeyPrefix: g ? g.slice(0, 4) : null,
+    hasGroq: Boolean(q),
+    activeCalls: activeLlmCalls,
+    ...llmDiag,
+  };
 }
 
 async function tryLlmReply(persona, historyMessages, userText) {
@@ -1042,51 +1061,73 @@ async function tryLlmReply(persona, historyMessages, userText) {
     }
 
     const models = [
-      { id: 'gemini-2.5-flash-lite', noThink: false },
       { id: 'gemini-2.5-flash', noThink: true },
+      { id: 'gemini-2.5-flash-lite', noThink: false },
       { id: 'gemini-2.0-flash', noThink: false },
     ];
+    const endpointsFor = (modelId) => (
+      isVertexExpressKey
+        ? [
+            { tag: 'vertex', url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${modelId}:generateContent` },
+            { tag: 'aistudio', url: `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent` },
+          ]
+        : [
+            { tag: 'aistudio', url: `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent` },
+          ]
+    );
+
     for (const m of models) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 7000);
-      try {
-        const genConfig = { maxOutputTokens: 180, temperature: 0.85 };
-        if (m.noThink) genConfig.thinkingConfig = { thinkingBudget: 0 };
-        const endpoint = isVertexExpressKey
-          ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${m.id}:generateContent?key=${encodeURIComponent(geminiKey)}`
-          : `https://generativelanguage.googleapis.com/v1beta/models/${m.id}:generateContent?key=${encodeURIComponent(geminiKey)}`;
-        const resp = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': geminiKey,
-          },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: geminiContents,
-            generationConfig: genConfig,
-          }),
-          signal: controller.signal,
-        });
-        if (resp.ok) {
-          const data = await resp.json();
-          const parts = data?.candidates?.[0]?.content?.parts || [];
-          const out = parts
-            .filter((p) => !p.thought && typeof p.text === 'string')
-            .map((p) => p.text)
-            .join('')
-            .trim()
-            .replace(/^["']|["']$/g, '')
-            .slice(0, 260);
-          if (out) return out;
-        } else {
-          const errTxt = await resp.text().catch(() => '');
-          console.warn('[CHAT GEMINI ERR]', isVertexExpressKey ? 'vertex' : 'aistudio', m.id, resp.status, errTxt.slice(0, 200));
+      for (const ep of endpointsFor(m.id)) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 7000);
+        try {
+          const genConfig = { maxOutputTokens: 180, temperature: 0.85 };
+          if (m.noThink) genConfig.thinkingConfig = { thinkingBudget: 0 };
+          const resp = await fetch(ep.url, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': geminiKey,
+            },
+            body: JSON.stringify({
+              systemInstruction: { role: 'system', parts: [{ text: systemPrompt }] },
+              contents: geminiContents,
+              generationConfig: genConfig,
+            }),
+            signal: controller.signal,
+          });
+          if (resp.ok) {
+            const data = await resp.json();
+            const parts = data?.candidates?.[0]?.content?.parts || [];
+            const out = parts
+              .filter((p) => !p.thought && typeof p.text === 'string')
+              .map((p) => p.text)
+              .join('')
+              .trim()
+              .replace(/^["']|["']$/g, '')
+              .slice(0, 260);
+            if (out) {
+              llmDiag.successCount += 1;
+              llmDiag.lastOkModel = `${ep.tag}:${m.id}`;
+              llmDiag.lastOkAt = new Date().toISOString();
+              llmDiag.lastError = null;
+              return out;
+            }
+          } else {
+            const errTxt = await resp.text().catch(() => '');
+            const summary = `${ep.tag}:${m.id} HTTP ${resp.status} ${errTxt.slice(0, 160)}`;
+            llmDiag.lastError = summary;
+            llmDiag.lastErrorAt = new Date().toISOString();
+            console.warn('[CHAT GEMINI ERR]', summary);
+          }
+        } catch (e) {
+          const summary = `${ep.tag}:${m.id} EXC ${e?.message || e}`;
+          llmDiag.lastError = summary;
+          llmDiag.lastErrorAt = new Date().toISOString();
+          console.warn('[CHAT GEMINI EXC]', summary);
+        } finally {
+          clearTimeout(timer);
         }
-      } catch (e) {
-        console.warn('[CHAT GEMINI EXC]', m.id, e?.message || e);
-      } finally {
-        clearTimeout(timer);
       }
     }
   }
