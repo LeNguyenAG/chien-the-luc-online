@@ -1702,10 +1702,9 @@ onMounted(() => {
   border-radius: var(--radius-chamfer);
   border: 1px solid color-mix(in srgb, var(--dc, var(--gold)) 42%, var(--line));
   border-top: 3px solid var(--dc, var(--gold));
-  background:
-    radial-gradient(circle at 92% 8%, color-mix(in srgb, var(--dc, var(--gold)) 15%, transparent), transparent 46%),
-    linear-gradient(162deg, rgba(25, 32, 46, 0.96), rgba(13, 17, 26, 0.98));
-  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.12), 0 8px 20px rgba(3, 6, 12, 0.4);
+  background: linear-gradient(162deg, rgba(25, 32, 46, 0.96), rgba(13, 17, 26, 0.98));
+  box-shadow: 0 6px 16px rgba(3, 6, 12, 0.34);
+  contain: layout style paint;
   transition: transform var(--dur-base) var(--ease-out), border-color var(--dur-base) ease;
 }
 
@@ -1826,13 +1825,12 @@ onMounted(() => {
   gap: 7px;
   border: 1px solid color-mix(in srgb, var(--t1) 50%, var(--t2));
   border-radius: var(--radius-chamfer);
-  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
   background: linear-gradient(120deg, color-mix(in srgb, var(--t1) 24%, #131824), color-mix(in srgb, var(--t2) 24%, #101520));
   color: #f4ebd8;
   font-size: 13px;
   font-weight: 750;
   cursor: pointer;
-  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, filter var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .army-tabs button:nth-child(1) { --t1: #b83227; --t2: #d48224; }
@@ -1947,10 +1945,9 @@ onMounted(() => {
   border: 1px solid color-mix(in srgb, var(--gc, var(--gold)) 42%, var(--line));
   border-top: 2.5px solid color-mix(in srgb, var(--gc, var(--gold)) 78%, var(--gold-light));
   border-radius: var(--radius-chamfer);
-  background:
-    radial-gradient(circle at 92% 6%, color-mix(in srgb, var(--gc, var(--gold)) 13%, transparent), transparent 46%),
-    linear-gradient(162deg, rgba(25, 32, 46, 0.95), rgba(13, 17, 26, 0.98));
-  box-shadow: inset 0 1px 0 rgba(255, 242, 204, 0.14), 0 10px 24px rgba(3, 6, 12, 0.44);
+  background: linear-gradient(162deg, rgba(25, 32, 46, 0.96), rgba(13, 17, 26, 0.98));
+  box-shadow: 0 6px 16px rgba(3, 6, 12, 0.36);
+  contain: layout style paint;
   display: grid;
   gap: 12px;
   align-content: start;
@@ -2380,10 +2377,9 @@ onMounted(() => {
   border-radius: var(--radius-chamfer);
   border: 1px solid color-mix(in srgb, var(--uc-a) 46%, var(--line));
   border-top: 3px solid var(--uc-a);
-  background:
-    radial-gradient(circle at 92% 6%, color-mix(in srgb, var(--uc-a) 15%, transparent), transparent 46%),
-    linear-gradient(162deg, rgba(25, 32, 46, 0.96), rgba(13, 17, 26, 0.98) 78%);
-  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.12), 0 10px 24px rgba(3, 6, 12, 0.42);
+  background: linear-gradient(162deg, rgba(25, 32, 46, 0.96), rgba(13, 17, 26, 0.98) 78%);
+  box-shadow: 0 6px 16px rgba(3, 6, 12, 0.36);
+  contain: layout style paint;
   transition: transform var(--dur-base) var(--ease-out), border-color var(--dur-base) ease;
 }
 
@@ -2562,10 +2558,9 @@ onMounted(() => {
   border-radius: var(--radius-chamfer);
   border: 1px solid color-mix(in srgb, var(--cc, var(--gold)) 42%, var(--line));
   border-top: 2.5px solid color-mix(in srgb, var(--cc, var(--gold)) 78%, var(--gold-light));
-  background:
-    radial-gradient(circle at 92% 8%, color-mix(in srgb, var(--cc, var(--gold)) 12%, transparent), transparent 44%),
-    linear-gradient(162deg, rgba(25, 32, 46, 0.96), rgba(13, 17, 26, 0.98));
-  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.12), 0 8px 20px rgba(3, 6, 12, 0.4);
+  background: linear-gradient(162deg, rgba(25, 32, 46, 0.96), rgba(13, 17, 26, 0.98));
+  box-shadow: 0 6px 16px rgba(3, 6, 12, 0.34);
+  contain: layout style paint;
   transition: transform var(--dur-base) var(--ease-out), border-color var(--dur-base) ease;
 }
 
@@ -2598,7 +2593,6 @@ onMounted(() => {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: contrast(1.08) saturate(1.12);
   transition: transform var(--dur-base) var(--ease-out);
 }
 
@@ -2854,7 +2848,7 @@ onMounted(() => {
 }
 
 .hero-portrait-img.locked {
-  filter: grayscale(0.9) brightness(0.38);
+  opacity: 0.38;
 }
 
 .gen-name-line {
@@ -2918,6 +2912,7 @@ onMounted(() => {
   color: #f4ebd6;
   text-align: left;
   cursor: pointer;
+  contain: layout style paint;
   transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
 
@@ -3067,31 +3062,6 @@ onMounted(() => {
   color: #fdf2f8;
 }
 
-.rh-drop-banner {
-  padding: 9px 11px;
-  border-radius: 9px;
-  background: rgba(14, 165, 233, 0.1);
-  border: 1px solid rgba(56, 189, 248, 0.4);
-  display: grid;
-  gap: 6px;
-}
-
-.rh-drop-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 12px;
-  color: #bae6fd;
-}
-
-.rh-mini-x {
-  border: 0;
-  background: transparent;
-  color: #cbd5e1;
-  font-size: 16px;
-  cursor: pointer;
-}
-
 .rh-drop-list {
   display: flex;
   flex-wrap: wrap;
@@ -3195,23 +3165,6 @@ onMounted(() => {
   box-shadow: 0 8px 20px rgba(217, 119, 6, 0.34);
 }
 
-.rh-reveal-box {
-  padding: 14px;
-  border-radius: 12px;
-  background: rgba(11, 15, 25, 0.96);
-  border: 1.5px solid rgba(250, 204, 21, 0.5);
-  display: grid;
-  gap: 10px;
-}
-
-.rh-reveal-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  color: #fef08a;
-  font-size: 13.5px;
-}
-
 .rh-reveal-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
@@ -3308,12 +3261,13 @@ onMounted(() => {
   color: #f4ebd6;
   text-align: left;
   cursor: pointer;
+  contain: layout style paint;
   transition: transform 0.15s ease, border-color 0.15s ease;
 }
 
 .vault-hero-card:hover:not(.locked) {
   transform: translateY(-2px);
-  box-shadow: 0 6px 16px var(--rg);
+  border-color: var(--rc);
 }
 
 .vault-hero-card.locked {
@@ -3322,7 +3276,7 @@ onMounted(() => {
 }
 
 .vault-hero-card.locked .vhc-img {
-  filter: grayscale(0.88) brightness(0.45);
+  opacity: 0.42;
 }
 
 .vhc-ava-wrap {

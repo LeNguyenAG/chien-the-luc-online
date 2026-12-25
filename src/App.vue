@@ -13,7 +13,7 @@ import LobbyView from './views/LobbyView.vue';
 const ConquestView = defineAsyncComponent(() => import('./views/ConquestView.vue'));
 import LoadingState from './components/LoadingState.vue';
 import MobileLandscapeGuard from './components/MobileLandscapeGuard.vue';
-import WorldChatDrawer from './components/WorldChatDrawer.vue';
+const WorldChatDrawer = defineAsyncComponent(() => import('./components/WorldChatDrawer.vue'));
 
 const auth = useAuthStore();
 const army = useArmyStore();
@@ -641,13 +641,7 @@ onBeforeUnmount(() => {
   border-radius: 14px;
   border: 2px solid #f59e0b;
   background: linear-gradient(155deg, rgba(64, 16, 14, 0.97), rgba(26, 12, 10, 0.98));
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72), 0 0 28px rgba(239, 68, 68, 0.42);
-  animation: challengePulse 1.6s ease-in-out infinite;
-}
-
-@keyframes challengePulse {
-  0%, 100% { box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72), 0 0 18px rgba(239, 68, 68, 0.35); }
-  50% { box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72), 0 0 34px rgba(245, 158, 11, 0.65); }
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.7), 0 0 22px rgba(239, 68, 68, 0.38);
 }
 
 .gct-ico {

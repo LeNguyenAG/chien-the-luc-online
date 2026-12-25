@@ -1269,8 +1269,7 @@ onMounted(() => {
   position: fixed;
   inset: 0;
   z-index: 90;
-  background: rgba(5, 4, 3, 0.78);
-  backdrop-filter: blur(4px);
+  background: rgba(5, 4, 3, 0.82);
   display: grid;
   place-items: center;
   padding: 18px;

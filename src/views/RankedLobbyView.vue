@@ -1279,8 +1279,7 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   z-index: 170;
-  background: rgba(6, 6, 10, 0.76);
-  backdrop-filter: blur(5px);
+  background: rgba(6, 6, 10, 0.82);
   display: grid;
   place-items: center;
   padding: 16px;

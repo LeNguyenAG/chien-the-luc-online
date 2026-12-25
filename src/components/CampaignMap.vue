@@ -202,24 +202,6 @@ function handleNodeClick(node) {
   selectedStageId.value = node.id;
 }
 
-// DEBUG TẠM: in tọa độ { x, y } theo % ra Console khi click lên ảnh bản đồ
-function handleMapDebugClick(event) {
-  if (event.target?.closest?.('.stage-node')) return;
-  const rect = event.currentTarget.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
-  const x = Number((((event.clientX - rect.left) / rect.width) * 100).toFixed(1));
-  const y = Number((((event.clientY - rect.top) / rect.height) * 100).toFixed(1));
-  const squareCoords = isWide.value
-    ? [Number(((x - 31.35) / 0.459).toFixed(1)), Number(((y - 2.5) / 0.797).toFixed(1))]
-    : [x, y];
-  console.log('[CampaignMap Debug]', {
-    x,
-    y,
-    mode: isWide.value ? 'wide' : 'square',
-    squareCoords,
-  });
-}
-
 function handleDeploy() {
   if (!selectedStage.value || selectedStage.value.state === 'locked') return;
   emit('deploy', CAMPAIGN_STAGE_BY_ID[selectedStage.value.id]);
@@ -307,13 +289,14 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="campaign-body" :class="{ 'has-panel': Boolean(selectedStage) }">
-      <div class="map-stage" :class="{ wide: isWide }" @click="handleMapDebugClick">
+      <div class="map-stage" :class="{ wide: isWide }">
         <picture class="map-picture">
           <source :media="WIDE_QUERY" srcset="/assets/han-imperial-atlas-wide-v1.25.0.webp" type="image/webp" />
           <img
-            src="/assets/han-imperial-atlas-v1.5.1.png"
+            src="/assets/han-imperial-atlas-v1.5.1.jpg"
             :alt="t('campaign.mapAlt')"
             class="map-bg"
+            decoding="async"
             draggable="false"
           />
         </picture>
@@ -810,7 +793,6 @@ onBeforeUnmount(() => {
   stroke: #ffe07d;
   stroke-width: 3.4;
   stroke-dasharray: 8 6;
-  animation: routeDash 1.1s linear infinite;
 }
 
 .route-path.cross {
@@ -819,12 +801,6 @@ onBeforeUnmount(() => {
 
 .route-path.muted {
   opacity: 0.18;
-}
-
-@keyframes routeDash {
-  to {
-    stroke-dashoffset: -14;
-  }
 }
 
 /* Điểm thành */

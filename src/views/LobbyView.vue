@@ -867,13 +867,12 @@ onBeforeUnmount(() => {
   gap: 8px;
   border: 1px solid color-mix(in srgb, var(--t1) 50%, var(--t2));
   border-radius: var(--radius-chamfer);
-  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
   background: linear-gradient(120deg, color-mix(in srgb, var(--t1) 24%, #131824), color-mix(in srgb, var(--t2) 24%, #101520));
   color: #f4ebd8;
   font-size: 13px;
   font-weight: 750;
   cursor: pointer;
-  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, filter var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 .lobby-tabs button:nth-child(1) { --t1: #b83227; --t2: #d47c24; }
@@ -1158,7 +1157,6 @@ onBeforeUnmount(() => {
 .nh-launch-btn:not(:disabled):hover {
   transform: translateY(-2px);
   border-color: var(--gold-light);
-  filter: brightness(1.08);
 }
 
 .nh-launch-btn:not(:disabled):active {
@@ -1232,32 +1230,17 @@ onBeforeUnmount(() => {
   border: 1px solid var(--line);
   border-left: 3.5px solid var(--gold);
   border-radius: var(--radius-chamfer);
-  background:
-    radial-gradient(circle at 94% 12%, rgba(230, 184, 92, 0.1), transparent 44%),
-    linear-gradient(160deg, var(--surface-elevated), rgba(17, 22, 34, 0.96));
-  box-shadow: inset 0 1px 0 rgba(255, 238, 192, 0.14), 0 8px 20px rgba(4, 6, 12, 0.36);
+  background: linear-gradient(160deg, var(--surface-elevated), rgba(17, 22, 34, 0.96));
+  box-shadow: 0 6px 16px rgba(4, 6, 12, 0.34);
+  contain: layout style paint;
   display: grid;
   gap: 10px;
   transition: border-color var(--dur-base) ease, transform var(--dur-base) var(--ease-out);
 }
 
-.room-card::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(112deg, transparent 30%, rgba(255, 236, 188, 0.06) 50%, transparent 70%);
-  transform: translateX(-130%);
-  transition: transform 0.45s ease;
-  pointer-events: none;
-}
-
 .room-card:hover {
   border-color: var(--line-strong);
   transform: translateY(-2px);
-}
-
-.room-card:hover::before {
-  transform: translateX(130%);
 }
 
 .room-card-top, .room-badges {
