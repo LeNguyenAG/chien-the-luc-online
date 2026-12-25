@@ -46,7 +46,18 @@ import {
   pickRandomRulerName,
 } from '../data/warfare.data.js';
 import { GENERAL_ROLE_META } from '../stores/campaign.store.js';
-import { GENERAL_HERO_ROSTER, getHeroById } from '../data/generalsRoster.data.js';
+import {
+  GACHA_PITY_RULES,
+  GEAR_SLOTS,
+  GENERAL_HERO_BY_ID,
+  GENERAL_HERO_ROSTER,
+  HERO_RARITY_META,
+  STAR_UPGRADE_RULES,
+  computeHeroPowerBonuses,
+  getGearTierMeta,
+  getGearUpgradeCost,
+  getHeroById,
+} from '../data/generalsRoster.data.js';
 import { useArmyStore } from '../stores/army.store.js';
 import { useCampaignStore } from '../stores/campaign.store.js';
 import { TACTICAL_DOCTRINES, useStrategyStore } from '../stores/strategy.store.js';
@@ -83,9 +94,68 @@ const nameDrafts = reactive({});
 const skillPicker = ref(null); // { entityType: 'GENERAL'|'UNIT', entityId, title, equippedIds, replaceSkillId }
 const pickerCategory = ref('ALL');
 const appointPickerRole = ref(null); // role đang mở modal bổ nhiệm võ tướng
+const inspectHeroId = ref(null); // heroId đang mở modal bồi dưỡng (Sao + Trang Bị + Thiên Phú)
+const gachaRevealResults = ref(null); // mảng kết quả chiêu mộ gần nhất để chạy hiệu ứng mở thẻ
+const chestRevealDrops = ref(null); // mảng quà vừa mở từ rương
+
+const ownedHeroMap = computed(() =>
+  Object.fromEntries((army.ownedHeroes || []).map((h) => [h.heroId, h])),
+);
+
+const hasRecruitAlert = computed(() =>
+  Boolean(
+    army.heroWallet?.canClaimDailyEvent
+    || (army.heroWallet?.chests || 0) > 0
+    || (army.heroWallet?.recruitOrders || 0) > 0,
+  ),
+);
+
+const heroVaultCards = computed(() =>
+  GENERAL_HERO_ROSTER.map((hero) => {
+    const owned = ownedHeroMap.value[hero.id] || null;
+    const rMeta = HERO_RARITY_META[hero.rarity] || HERO_RARITY_META.R;
+    const bonuses = computeHeroPowerBonuses(hero.id, owned);
+    const starRule = owned ? STAR_UPGRADE_RULES.costs[owned.stars] : null;
+    const nextNeedShards = starRule?.shards || null;
+    const totalAvailShards = owned ? Number(owned.shards || 0) + Number(army.heroWallet?.universalShards || 0) : 0;
+    const canStarUp = Boolean(
+      owned
+      && nextNeedShards !== null
+      && totalAvailShards >= nextNeedShards
+      && army.gold >= Number(starRule?.gold || 0),
+    );
+    return {
+      ...hero,
+      rMeta,
+      owned,
+      isOwned: Boolean(owned),
+      stars: owned ? owned.stars : 0,
+      shards: owned ? owned.shards : 0,
+      bonuses,
+      nextNeedShards,
+      nextStarGold: starRule?.gold || null,
+      totalAvailShards,
+      canStarUp,
+      holdingRole: roleHoldingHero(hero.id),
+    };
+  }),
+);
+
+const inspectedHeroCard = computed(() =>
+  inspectHeroId.value ? heroVaultCards.value.find((c) => c.id === inspectHeroId.value) || null : null,
+);
 
 function getHeroForGeneral(g) {
   return getHeroById(g?.heroId, g?.role);
+}
+
+function getOwnedForGeneral(g) {
+  const hero = getHeroForGeneral(g);
+  return ownedHeroMap.value[hero.id] || null;
+}
+
+function getHeroRarityMeta(hero) {
+  return HERO_RARITY_META[hero?.rarity] || HERO_RARITY_META.SR;
 }
 
 function roleHoldingHero(heroId) {
@@ -98,12 +168,31 @@ function openAppointPicker(g) {
   appointPickerRole.value = g.role;
 }
 
-async function handleSelectHeroForRole(hero) {
+async function handleSelectHeroForRole(heroCard) {
   const role = appointPickerRole.value;
-  if (!role || !hero?.id) return;
-  await army.appointGeneral(role, hero.id);
-  nameDrafts[role] = hero.name;
+  if (!role || !heroCard?.id) return;
+  if (!heroCard.isOwned) {
+    appointPickerRole.value = null;
+    activeTab.value = 'RECRUIT';
+    return;
+  }
+  await army.appointGeneral(role, heroCard.id);
+  nameDrafts[role] = heroCard.name;
   appointPickerRole.value = null;
+}
+
+async function handleOpenChest(count) {
+  try {
+    const res = await army.openHeroChest(count);
+    if (res?.drops?.length) chestRevealDrops.value = res.drops;
+  } catch { /* handled in store */ }
+}
+
+async function handleRecruit(count) {
+  try {
+    const res = await army.recruitHeroes(count);
+    if (res?.results?.length) gachaRevealResults.value = res.results;
+  } catch { /* handled in store */ }
 }
 
 const maxLv = CAMPAIGN_ECONOMY.maxLevel;
@@ -312,6 +401,10 @@ onMounted(() => {
       <button type="button" :class="{ active: activeTab === 'GENERALS' }" @click="activeTab = 'GENERALS'">
         <Crown :size="16" /> {{ t('army.tabGenerals', { cur: army.generals.filter((g) => g.isUnlocked).length, total: army.generals.length }) }}
       </button>
+      <button type="button" class="tab-recruit" :class="{ active: activeTab === 'RECRUIT' }" @click="activeTab = 'RECRUIT'">
+        <Sparkles :size="16" /> Điểm Tướng Đài ({{ army.ownedHeroes.length }}/{{ GENERAL_HERO_ROSTER.length }})
+        <span v-if="hasRecruitAlert" class="afford-dot" />
+      </button>
       <button type="button" :class="{ active: activeTab === 'UNITS' }" @click="activeTab = 'UNITS'">
         <Swords :size="16" /> {{ t('army.tabUnits', { cur: army.units.filter((u) => u.isUnlocked).length, total: army.units.length }) }}
       </button>
@@ -382,7 +475,11 @@ onMounted(() => {
             </div>
             <p class="gen-focus">
               <template v-if="g.isUnlocked">
-                <b class="hero-title-tag">{{ getHeroForGeneral(g).title }}</b> · {{ GENERAL_ROLE_META[g.role]?.focus }}
+                <span class="rarity-mini-pill" :style="{ color: getHeroRarityMeta(getHeroForGeneral(g)).color, borderColor: getHeroRarityMeta(getHeroForGeneral(g)).border, background: getHeroRarityMeta(getHeroForGeneral(g)).bg }">
+                  {{ getHeroForGeneral(g).rarity }}
+                </span>
+                <span class="stars-mini">{{ '★'.repeat(getOwnedForGeneral(g)?.stars || 1) }}</span>
+                <b class="hero-title-tag">{{ getHeroForGeneral(g).talent?.icon }} {{ getHeroForGeneral(g).talent?.name }}</b>
               </template>
               <template v-else>
                 {{ GENERAL_ROLE_META[g.role]?.focus }}
@@ -497,6 +594,190 @@ onMounted(() => {
           </button>
         </footer>
       </article>
+    </div>
+
+    <!-- TAB ĐIỂM TƯỚNG ĐÀI: CHIÊU MỘ · RƯƠNG · SỰ KIỆN · KHO VÕ TƯỚNG (SAO & TRANG BỊ) -->
+    <div v-else-if="activeTab === 'RECRUIT'" key="RECRUIT" class="recruit-hub">
+      <!-- 1. TÀI NGUYÊN CHIÊU MỘ + SỰ KIỆN + MỞ RƯƠNG -->
+      <section class="rh-top-strip">
+        <div class="rh-wallet-grid">
+          <div class="rh-res-card gold-glow">
+            <span>🎟️ Lệnh Chiêu Mộ</span>
+            <b>{{ army.heroWallet.recruitOrders }}</b>
+            <small>Chỉ nhận qua Sự Kiện &amp; Rương</small>
+          </div>
+          <div class="rh-res-card cyan-glow">
+            <span>🎁 Rương Chiến Lợi</span>
+            <b>{{ army.heroWallet.chests }}</b>
+            <small>Mỗi ải thắng lần đầu tặng +1</small>
+          </div>
+          <div class="rh-res-card purple-glow">
+            <span>💎 Mảnh Vạn Năng</span>
+            <b>{{ army.heroWallet.universalShards }}</b>
+            <small>Bù đột phá sao cho mọi tướng</small>
+          </div>
+          <div class="rh-res-card amber-glow">
+            <span>⚒️ Đá Rèn Trang Bị</span>
+            <b>{{ army.heroWallet.forgeStones }}</b>
+            <small>Rèn Vũ Khí · Giáp · Bảo Vật</small>
+          </div>
+        </div>
+
+        <div class="rh-event-actions">
+          <button
+            type="button"
+            class="rh-act-btn event"
+            :disabled="army.busy || !army.heroWallet.canClaimDailyEvent"
+            @click="army.claimDailyEvent()"
+          >
+            🎉 {{ army.heroWallet.canClaimDailyEvent ? 'Nhận Sự Kiện Hôm Nay (+2 Lệnh · +1 Rương · +10 Đá)' : 'Đã nhận Quà Sự Kiện hôm nay' }}
+          </button>
+          <button
+            type="button"
+            class="rh-act-btn chest"
+            :disabled="army.busy || army.heroWallet.chests < 1"
+            @click="handleOpenChest(1)"
+          >
+            🎁 Mở Rương ×1
+          </button>
+          <button
+            v-if="army.heroWallet.chests >= 5"
+            type="button"
+            class="rh-act-btn chest-multi"
+            :disabled="army.busy"
+            @click="handleOpenChest(5)"
+          >
+            ✨ Mở Nhanh ×5
+          </button>
+        </div>
+
+        <div v-if="chestRevealDrops?.length" class="rh-drop-banner">
+          <div class="rh-drop-head">
+            <b>🎁 Phần Thưởng Vừa Mở Rương:</b>
+            <button type="button" class="rh-mini-x" @click="chestRevealDrops = null">×</button>
+          </div>
+          <div class="rh-drop-list">
+            <span
+              v-for="(d, di) in chestRevealDrops"
+              :key="di"
+              class="rh-drop-chip"
+              :style="{ borderColor: HERO_RARITY_META[d.rarity]?.border || '#e6b85c', color: HERO_RARITY_META[d.rarity]?.color || '#fef08a' }"
+            >
+              {{ d.icon }} {{ d.label }}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. ĐÀI CHIÊU MỘ CỔ PHONG (GACHA + BẢO HIỂM) -->
+      <section class="rh-summon-stage">
+        <div class="rh-summon-copy">
+          <span class="role-tag">🏯 ĐIỂM TƯỚNG ĐÀI TAM QUỐC</span>
+          <h3>Chiêu Mộ Danh Tướng — Tụ Nghĩa Thiên Hạ</h3>
+          <p>
+            Tỷ lệ minh bạch:
+            <b style="color:#fb7185">UR 2.5%</b> ·
+            <b style="color:#facc15">SSR 12.5%</b> ·
+            <b style="color:#c084fc">SR 35%</b> ·
+            <b style="color:#38bdf8">R 50%</b>.
+            Chiêu mộ trùng tự động hóa <b>Mảnh Tướng + Mảnh Vạn Năng</b> để Đột Phá 5★!
+          </p>
+          <div class="rh-pity-bars">
+            <div class="rh-pity-item">
+              <span>Bảo Hiểm Danh/Thần Tướng: <b>{{ army.heroWallet.pitySr }}/{{ GACHA_PITY_RULES.srOrHigherAt }}</b></span>
+              <i><em :style="{ width: `${Math.min(100, (army.heroWallet.pitySr / GACHA_PITY_RULES.srOrHigherAt) * 100)}%`, background: 'linear-gradient(90deg,#a855f7,#facc15)' }" /></i>
+            </div>
+            <div class="rh-pity-item">
+              <span>Bảo Hiểm UR Tuyệt Thế: <b>{{ army.heroWallet.pityUr }}/{{ GACHA_PITY_RULES.urGuaranteedAt }}</b></span>
+              <i><em :style="{ width: `${Math.min(100, (army.heroWallet.pityUr / GACHA_PITY_RULES.urGuaranteedAt) * 100)}%`, background: 'linear-gradient(90deg,#f59e0b,#fb7185)' }" /></i>
+            </div>
+          </div>
+        </div>
+
+        <div class="rh-summon-btns">
+          <button
+            type="button"
+            class="summon-cta one"
+            :disabled="army.busy || army.heroWallet.recruitOrders < 1"
+            @click="handleRecruit(1)"
+          >
+            <span>✨ Chiêu Mộ ×1</span>
+            <small>1 Lệnh Chiêu Mộ</small>
+          </button>
+          <button
+            type="button"
+            class="summon-cta ten"
+            :disabled="army.busy || army.heroWallet.recruitOrders < 10"
+            @click="handleRecruit(10)"
+          >
+            <span>🔥 Chiêu Mộ ×10</span>
+            <small>10 Lệnh · Chắc chắn SR+/SSR</small>
+          </button>
+        </div>
+      </section>
+
+      <!-- KẾT QUẢ MỞ THẺ CHIÊU MỘ (HIỆU ỨNG PHÁT SÁNG MƯỢT GPU) -->
+      <section v-if="gachaRevealResults?.length" class="rh-reveal-box">
+        <header class="rh-reveal-head">
+          <b>✨ Kết Quả Chiêu Mộ ({{ gachaRevealResults.length }} Lượt)</b>
+          <button type="button" class="button button-ghost sm" @click="gachaRevealResults = null">Đóng</button>
+        </header>
+        <div class="rh-reveal-grid">
+          <div
+            v-for="(r, ri) in gachaRevealResults"
+            :key="`${r.heroId}_${ri}`"
+            class="rh-reveal-card"
+            :class="`rar-${r.rarity.toLowerCase()}`"
+            :style="{ '--rc': HERO_RARITY_META[r.rarity]?.color || '#e6b85c', '--rg': HERO_RARITY_META[r.rarity]?.glow || 'rgba(230,184,92,.35)' }"
+          >
+            <span class="rrc-rarity">{{ r.rarity }}</span>
+            <img :src="r.portrait" :alt="r.name" class="rrc-img" />
+            <b>{{ r.name }}</b>
+            <small v-if="r.isNew" class="rrc-new">✨ TƯỚNG MỚI!</small>
+            <small v-else class="rrc-dup">+{{ r.shardsGained }} Mảnh · +{{ r.universalGained }}💎</small>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. TỦ VÕ TƯỚNG (10 VÕ TƯỚNG: THIÊN PHÚ · SAO · 3 Ô TRANG BỊ) -->
+      <section class="rh-vault">
+        <div class="rh-vault-head">
+          <h4>📚 Tủ Võ Tướng ({{ army.ownedHeroes.length }}/{{ GENERAL_HERO_ROSTER.length }} Đã Sở Hữu)</h4>
+          <small>Bấm vào võ tướng đã sở hữu để <b>Đột Phá Sao (1★–5★)</b> &amp; <b>Rèn 3 Món Trang Bị</b></small>
+        </div>
+        <div class="rh-vault-grid">
+          <button
+            v-for="hc in heroVaultCards"
+            :key="hc.id"
+            type="button"
+            class="vault-hero-card"
+            :class="{ locked: !hc.isOwned, 'can-up': hc.canStarUp }"
+            :style="{ '--rc': hc.rMeta.color, '--rb': hc.rMeta.border, '--rg': hc.rMeta.glow }"
+            @click="hc.isOwned ? (inspectHeroId = hc.id) : null"
+          >
+            <div class="vhc-ava-wrap">
+              <img :src="hc.portrait" :alt="hc.name" class="vhc-img" loading="lazy" />
+              <span class="vhc-rar" :style="{ background: hc.rMeta.color }">{{ hc.rarity }}</span>
+              <span v-if="!hc.isOwned" class="vhc-lock"><Lock :size="15" /></span>
+              <span v-else-if="hc.canStarUp" class="vhc-up-dot" title="Đủ mảnh đột phá sao!" />
+            </div>
+            <div class="vhc-body">
+              <div class="vhc-name-row">
+                <b>{{ hc.name }}</b>
+                <span v-if="hc.isOwned" class="vhc-stars">{{ '★'.repeat(hc.stars) }}</span>
+              </div>
+              <span class="vhc-style">{{ hc.playstyleTag }}</span>
+              <div class="vhc-talent">{{ hc.talent.icon }} <b>{{ hc.talent.name }}</b></div>
+              <small v-if="hc.isOwned" class="vhc-meta">
+                Mảnh: <b>{{ hc.shards }}</b><template v-if="hc.nextNeedShards">/{{ hc.nextNeedShards }}</template>
+                · Trang bị: Lv.{{ hc.owned.weaponLv }}/{{ hc.owned.armorLv }}/{{ hc.owned.relicLv }}
+              </small>
+              <small v-else class="vhc-unlock-hint">🔒 {{ hc.unlockHint }}</small>
+              <em v-if="hc.holdingRole" class="hpc-holding">Đang giữ: {{ hc.holdingRole }}</em>
+            </div>
+          </button>
+        </div>
+      </section>
     </div>
 
     <!-- TAB 4 BINH CHỦNG -->
@@ -834,23 +1115,126 @@ onMounted(() => {
         </p>
         <div class="hero-roster-grid">
           <button
-            v-for="hero in GENERAL_HERO_ROSTER"
-            :key="hero.id"
+            v-for="hc in heroVaultCards"
+            :key="hc.id"
             type="button"
             class="hero-pick-card"
-            :class="{ current: (army.generals.find((x) => x.role === appointPickerRole)?.heroId) === hero.id }"
-            :style="{ '--hc': hero.accent }"
+            :class="{ current: (army.generals.find((x) => x.role === appointPickerRole)?.heroId) === hc.id, 'is-locked': !hc.isOwned }"
+            :style="{ '--hc': hc.rMeta.color }"
             :disabled="army.busy"
-            @click="handleSelectHeroForRole(hero)"
+            @click="handleSelectHeroForRole(hc)"
           >
-            <img :src="hero.portrait" :alt="hero.name" class="hpc-img" loading="lazy" />
+            <div class="hpc-ava-box">
+              <img :src="hc.portrait" :alt="hc.name" class="hpc-img" loading="lazy" />
+              <span class="hpc-rar-tag" :style="{ background: hc.rMeta.color }">{{ hc.rarity }}</span>
+            </div>
             <div class="hpc-info">
-              <b>{{ hero.name }}</b>
-              <span class="hpc-title">{{ hero.title }}</span>
-              <small>{{ hero.bio }}</small>
-              <em v-if="roleHoldingHero(hero.id)" class="hpc-holding">Đang giữ: {{ roleHoldingHero(hero.id) }}</em>
+              <div class="hpc-head-line">
+                <b>{{ hc.name }}</b>
+                <span v-if="hc.isOwned" class="vhc-stars">{{ '★'.repeat(hc.stars) }}</span>
+              </div>
+              <span class="hpc-title">{{ hc.talent.icon }} {{ hc.talent.name }}</span>
+              <small v-if="hc.isOwned">{{ hc.talent.summary }}</small>
+              <small v-else class="vhc-unlock-hint">🔒 {{ hc.unlockHint }} (Bấm để sang Điểm Tướng Đài)</small>
+              <em v-if="hc.holdingRole" class="hpc-holding">Đang giữ: {{ hc.holdingRole }}</em>
             </div>
           </button>
+        </div>
+      </div>
+    </div>
+    </Transition>
+
+    <!-- MODAL BỒI DƯỠNG VÕ TƯỚNG: THIÊN PHÚ · ĐỘT PHÁ SAO (1★-5★) · RÈN 3 Ô TRANG BỊ -->
+    <Transition name="modal-fade">
+    <div v-if="inspectedHeroCard" class="skill-modal-backdrop" @click.self="inspectHeroId = null">
+      <div class="skill-modal hero-detail-modal">
+        <header class="modal-head">
+          <div class="hdm-head-left">
+            <img :src="inspectedHeroCard.portrait" :alt="inspectedHeroCard.name" class="hdm-ava" :style="{ borderColor: inspectedHeroCard.rMeta.color }" />
+            <div>
+              <div class="hdm-badges">
+                <span class="rarity-mini-pill" :style="{ color: inspectedHeroCard.rMeta.color, borderColor: inspectedHeroCard.rMeta.border, background: inspectedHeroCard.rMeta.bg }">{{ inspectedHeroCard.rarity }} · {{ inspectedHeroCard.rMeta.label }}</span>
+                <span class="vhc-stars big">{{ '★'.repeat(inspectedHeroCard.stars) }}{{ '☆'.repeat(5 - inspectedHeroCard.stars) }}</span>
+              </div>
+              <h3>{{ inspectedHeroCard.name }} <small>— {{ inspectedHeroCard.title }}</small></h3>
+              <span class="hdm-bio">{{ inspectedHeroCard.bio }}</span>
+            </div>
+          </div>
+          <button type="button" class="icon-button" @click="inspectHeroId = null"><X :size="16" /></button>
+        </header>
+
+        <!-- Thiên Phú Riêng -->
+        <div class="hdm-section talent-box">
+          <div class="hdm-sec-title">
+            <span>{{ inspectedHeroCard.talent.icon }} Thiên Phú Riêng: <b>{{ inspectedHeroCard.talent.name }}</b></span>
+            <small>Hệ số Sao hiện tại: ×{{ inspectedHeroCard.bonuses.talentMult.toFixed(2) }}</small>
+          </div>
+          <p>{{ inspectedHeroCard.talent.summary }}</p>
+          <div class="hdm-mod-chips">
+            <span v-if="inspectedHeroCard.bonuses.talentMods.attackPct > 0">⚔️ Công +{{ Math.round(inspectedHeroCard.bonuses.talentMods.attackPct * 100) }}%</span>
+            <span v-if="inspectedHeroCard.bonuses.talentMods.defensePct > 0">🛡️ Thủ +{{ Math.round(inspectedHeroCard.bonuses.talentMods.defensePct * 100) }}%</span>
+            <span v-if="inspectedHeroCard.bonuses.talentMods.regenPct > 0">💠 Hồi binh +{{ Math.round(inspectedHeroCard.bonuses.talentMods.regenPct * 100) }}%</span>
+            <span v-if="inspectedHeroCard.bonuses.talentMods.marchSpeedPct > 0">🐎 Hành quân +{{ Math.round(inspectedHeroCard.bonuses.talentMods.marchSpeedPct * 100) }}%</span>
+            <span v-if="inspectedHeroCard.bonuses.talentMods.grainBonus > 0">🌾 Lương mở màn +{{ inspectedHeroCard.bonuses.talentMods.grainBonus }}</span>
+          </div>
+        </div>
+
+        <!-- Đột Phá Sao -->
+        <div class="hdm-section">
+          <div class="hdm-sec-title">
+            <span>⭐ Đột Phá Sao ({{ inspectedHeroCard.stars }}/5★)</span>
+            <small>Mảnh riêng: <b>{{ inspectedHeroCard.shards }}</b> · Vạn năng: <b>{{ army.heroWallet.universalShards }}💎</b></small>
+          </div>
+          <div v-if="inspectedHeroCard.nextNeedShards" class="hdm-star-row">
+            <div class="hdm-star-info">
+              <span>Cần <b>{{ inspectedHeroCard.nextNeedShards }} mảnh</b> (tự bù 💎 Vạn Năng) + <b>{{ inspectedHeroCard.nextStarGold }} vàng</b></span>
+              <small>Lên {{ inspectedHeroCard.stars + 1 }}★ tăng mạnh hệ số Thiên Phú &amp; chỉ số chức vụ!</small>
+            </div>
+            <button
+              type="button"
+              class="button sm"
+              :class="inspectedHeroCard.canStarUp ? 'button-primary' : 'button-secondary'"
+              :disabled="army.busy || !inspectedHeroCard.canStarUp"
+              @click="army.starUpHero(inspectedHeroCard.id)"
+            >
+              ⭐ Đột Phá {{ inspectedHeroCard.stars + 1 }}★
+            </button>
+          </div>
+          <p v-else class="hdm-max-note">✨ Võ tướng đã đạt cực phẩm 5★ (Thiên Phú ×2.35, Chỉ số +34%)!</p>
+        </div>
+
+        <!-- 3 Ô Trang Bị -->
+        <div class="hdm-section">
+          <div class="hdm-sec-title">
+            <span>⚒️ Rèn 3 Ô Trang Bị</span>
+            <small>Đá Rèn hiện có: <b>{{ army.heroWallet.forgeStones }}⚒️</b> · Vàng: <b>{{ army.gold.toLocaleString('vi-VN') }}🪙</b></small>
+          </div>
+          <div class="hdm-gear-grid">
+            <div
+              v-for="slot in GEAR_SLOTS"
+              :key="slot.key"
+              class="hdm-gear-card"
+              :style="{ '--gc': getGearTierMeta(inspectedHeroCard.owned[`${slot.key}Lv`]).color }"
+            >
+              <div class="hgc-top">
+                <span>{{ slot.icon }} <b>{{ slot.name }}</b></span>
+                <em :style="{ color: getGearTierMeta(inspectedHeroCard.owned[`${slot.key}Lv`]).color }">
+                  Lv.{{ inspectedHeroCard.owned[`${slot.key}Lv`] }} · {{ getGearTierMeta(inspectedHeroCard.owned[`${slot.key}Lv`]).name }}
+                </em>
+              </div>
+              <small class="hgc-bonus">+{{ (inspectedHeroCard.owned[`${slot.key}Lv`] - 1) * slot.perLevelBonus }} {{ slot.statLabel }}</small>
+              <button
+                v-if="getGearUpgradeCost(inspectedHeroCard.owned[`${slot.key}Lv`])"
+                type="button"
+                class="hgc-btn"
+                :disabled="army.busy || army.heroWallet.forgeStones < getGearUpgradeCost(inspectedHeroCard.owned[`${slot.key}Lv`]).stones || army.gold < getGearUpgradeCost(inspectedHeroCard.owned[`${slot.key}Lv`]).gold"
+                @click="army.upgradeHeroGear(inspectedHeroCard.id, slot.key)"
+              >
+                Rèn Lv.{{ inspectedHeroCard.owned[`${slot.key}Lv`] + 1 }} ({{ getGearUpgradeCost(inspectedHeroCard.owned[`${slot.key}Lv`]).stones }}⚒️ · {{ getGearUpgradeCost(inspectedHeroCard.owned[`${slot.key}Lv`]).gold }}🪙)
+              </button>
+              <span v-else class="hgc-max">✨ Tối đa Lv.10</span>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -2404,5 +2788,473 @@ onMounted(() => {
   font-weight: 800;
   color: #86efac;
   margin-top: 2px;
+}
+
+.rarity-mini-pill {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 99px;
+  border: 1px solid;
+  font-size: 10px;
+  font-weight: 900;
+  margin-right: 4px;
+}
+
+.stars-mini,
+.vhc-stars {
+  color: #facc15;
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  margin-right: 4px;
+}
+
+.vhc-stars.big {
+  font-size: 14px;
+}
+
+/* ====== ĐIỂM TƯỚNG ĐÀI (CHIÊU MỘ · RƯƠNG · KHO VÕ TƯỚNG) ====== */
+.recruit-hub {
+  display: grid;
+  gap: 16px;
+}
+
+.rh-top-strip {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  background: linear-gradient(150deg, rgba(20, 26, 40, 0.94), rgba(11, 15, 24, 0.98));
+  border: 1px solid rgba(230, 184, 92, 0.28);
+}
+
+.rh-wallet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.rh-res-card {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 22, 36, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.rh-res-card.gold-glow { border-color: rgba(250, 204, 21, 0.5); }
+.rh-res-card.cyan-glow { border-color: rgba(56, 189, 248, 0.45); }
+.rh-res-card.purple-glow { border-color: rgba(192, 132, 252, 0.48); }
+.rh-res-card.amber-glow { border-color: rgba(251, 146, 60, 0.45); }
+.rh-res-card span { font-size: 11.5px; color: #cbd5e1; font-weight: 700; }
+.rh-res-card b { font-size: 22px; color: #fff6d6; line-height: 1.1; }
+.rh-res-card small { font-size: 10.5px; color: #94a3b8; }
+
+.rh-event-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rh-act-btn {
+  padding: 8px 13px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.rh-act-btn:hover:not(:disabled) { transform: translateY(-1px); }
+.rh-act-btn:disabled { opacity: 0.46; cursor: not-allowed; }
+.rh-act-btn.event {
+  background: linear-gradient(120deg, #b91c1c, #d97706);
+  border-color: rgba(253, 224, 71, 0.55);
+  color: #fffbeb;
+}
+.rh-act-btn.chest {
+  background: linear-gradient(120deg, #0369a1, #0d9488);
+  border-color: rgba(103, 232, 249, 0.5);
+  color: #ecfeff;
+}
+.rh-act-btn.chest-multi {
+  background: linear-gradient(120deg, #7e22ce, #db2777);
+  border-color: rgba(244, 114, 182, 0.55);
+  color: #fdf2f8;
+}
+
+.rh-drop-banner {
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: rgba(14, 165, 233, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  display: grid;
+  gap: 6px;
+}
+
+.rh-drop-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: #bae6fd;
+}
+
+.rh-mini-x {
+  border: 0;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.rh-drop-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rh-drop-chip {
+  padding: 4px 9px;
+  border-radius: 99px;
+  border: 1px solid;
+  background: rgba(10, 14, 24, 0.85);
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.rh-summon-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(240px, 0.9fr);
+  gap: 16px;
+  align-items: center;
+  padding: 18px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(250, 204, 21, 0.42);
+  background:
+    radial-gradient(circle at 85% 18%, rgba(251, 113, 133, 0.2), transparent 44%),
+    radial-gradient(circle at 15% 88%, rgba(250, 204, 21, 0.16), transparent 45%),
+    linear-gradient(145deg, #1a1324, #0e1320);
+}
+
+.rh-summon-copy h3 {
+  margin: 4px 0 6px;
+  font-size: 20px;
+  color: #fef08a;
+  font-family: var(--font-display);
+}
+
+.rh-summon-copy p {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  color: #cbd5e1;
+  line-height: 1.48;
+}
+
+.rh-pity-bars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.rh-pity-item {
+  display: grid;
+  gap: 4px;
+  font-size: 11.5px;
+  color: #e2e8f0;
+}
+
+.rh-pity-item i {
+  display: block;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.rh-pity-item em {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  transition: width 0.25s ease;
+}
+
+.rh-summon-btns {
+  display: grid;
+  gap: 10px;
+}
+
+.summon-cta {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 12px 16px;
+  border-radius: 11px;
+  cursor: pointer;
+  border: 1.5px solid;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.summon-cta span { font-size: 14.5px; font-weight: 900; }
+.summon-cta small { font-size: 11px; opacity: 0.9; }
+.summon-cta:hover:not(:disabled) { transform: translateY(-2px); }
+.summon-cta:disabled { opacity: 0.42; cursor: not-allowed; }
+.summon-cta.one {
+  border-color: #38bdf8;
+  background: linear-gradient(125deg, #0c4a6e, #1d4ed8);
+  color: #f0f9ff;
+}
+.summon-cta.ten {
+  border-color: #fde047;
+  background: linear-gradient(125deg, #b91c1c 0%, #d97706 55%, #ca8a04 100%);
+  color: #fffbeb;
+  box-shadow: 0 8px 20px rgba(217, 119, 6, 0.34);
+}
+
+.rh-reveal-box {
+  padding: 14px;
+  border-radius: 12px;
+  background: rgba(11, 15, 25, 0.96);
+  border: 1.5px solid rgba(250, 204, 21, 0.5);
+  display: grid;
+  gap: 10px;
+}
+
+.rh-reveal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #fef08a;
+  font-size: 13.5px;
+}
+
+.rh-reveal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 10px;
+}
+
+@keyframes gachaPopIn {
+  from { opacity: 0; transform: scale(0.88) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.rh-reveal-card {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1.5px solid var(--rc);
+  background: linear-gradient(160deg, rgba(24, 30, 46, 0.95), rgba(11, 15, 24, 0.98));
+  box-shadow: 0 4px 16px var(--rg);
+  animation: gachaPopIn 0.24s ease both;
+}
+
+.rrc-rarity {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--rc);
+  color: #0b0f19;
+  font-size: 9.5px;
+  font-weight: 900;
+}
+
+.rrc-img {
+  width: 78px;
+  height: 78px;
+  border-radius: 9px;
+  object-fit: cover;
+  border: 1px solid var(--rc);
+}
+
+.rh-reveal-card b { font-size: 12px; color: #fff7dc; text-align: center; }
+.rrc-new { font-size: 10px; font-weight: 900; color: #4ade80; }
+.rrc-dup { font-size: 10px; color: #cbd5e1; text-align: center; }
+
+.rh-vault {
+  display: grid;
+  gap: 10px;
+}
+
+.rh-vault-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.rh-vault-head h4 { margin: 0; font-size: 15px; color: #fef08a; }
+.rh-vault-head small { font-size: 11.5px; color: #94a3b8; }
+
+.rh-vault-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+}
+
+.vault-hero-card {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  border-radius: 11px;
+  border: 1px solid var(--rb, rgba(148, 163, 184, 0.28));
+  background: linear-gradient(155deg, rgba(20, 27, 42, 0.94), rgba(11, 15, 24, 0.98));
+  color: #f4ebd6;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.vault-hero-card:hover:not(.locked) {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px var(--rg);
+}
+
+.vault-hero-card.locked {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.vault-hero-card.locked .vhc-img {
+  filter: grayscale(0.88) brightness(0.45);
+}
+
+.vhc-ava-wrap {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  flex: none;
+}
+
+.vhc-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  object-fit: cover;
+  border: 1.5px solid var(--rc);
+}
+
+.vhc-rar {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  color: #0b0f19;
+  font-size: 9.5px;
+  font-weight: 900;
+}
+
+.vhc-lock {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fef08a;
+}
+
+.vhc-up-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 99px;
+  background: #4ade80;
+  box-shadow: 0 0 8px #4ade80;
+}
+
+.vhc-body { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.vhc-name-row { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+.vhc-name-row b { font-size: 13.5px; color: #fff6d6; }
+.vhc-style { font-size: 10.5px; color: var(--rc); font-weight: 700; }
+.vhc-talent { font-size: 11px; color: #e2e8f0; }
+.vhc-meta { font-size: 10.5px; color: #94a3b8; }
+.vhc-unlock-hint { font-size: 10.5px; color: #fca5a5; }
+
+.hpc-ava-box { position: relative; flex: none; }
+.hpc-rar-tag {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  padding: 1px 5px;
+  border-radius: 99px;
+  color: #0b0f19;
+  font-size: 9px;
+  font-weight: 900;
+}
+.hpc-head-line { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.hero-pick-card.is-locked { opacity: 0.62; }
+.hero-pick-card.is-locked .hpc-img { filter: grayscale(0.9) brightness(0.45); }
+
+.hero-detail-modal { width: min(680px, 95vw); }
+.hdm-head-left { display: flex; gap: 12px; align-items: center; }
+.hdm-ava { width: 76px; height: 76px; border-radius: 12px; object-fit: cover; border: 2px solid; flex: none; }
+.hdm-badges { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+.hdm-head-left h3 { margin: 0; font-size: 18px; color: #fff6d6; }
+.hdm-head-left h3 small { font-size: 12.5px; color: #cbd5e1; font-weight: 600; }
+.hdm-bio { font-size: 11.5px; color: #94a3b8; }
+.hdm-section {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(15, 22, 36, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+.hdm-section.talent-box { border-color: rgba(250, 204, 21, 0.35); }
+.hdm-sec-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: #fef08a; }
+.hdm-sec-title small { font-size: 11px; color: #cbd5e1; }
+.hdm-section p { margin: 0; font-size: 12px; color: #e2e8f0; }
+.hdm-mod-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.hdm-mod-chips span {
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: rgba(230, 184, 92, 0.14);
+  border: 1px solid rgba(230, 184, 92, 0.38);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 700;
+}
+.hdm-star-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hdm-star-info { display: grid; gap: 2px; font-size: 12px; color: #e2e8f0; }
+.hdm-star-info small { font-size: 11px; color: #94a3b8; }
+.hdm-max-note { color: #86efac !important; font-weight: 700; }
+.hdm-gear-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.hdm-gear-card {
+  display: grid;
+  gap: 6px;
+  padding: 9px;
+  border-radius: 9px;
+  background: rgba(10, 14, 24, 0.9);
+  border: 1px solid var(--gc, rgba(148, 163, 184, 0.3));
+}
+.hgc-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #f4ebd6; }
+.hgc-top em { font-style: normal; font-size: 10.5px; font-weight: 800; }
+.hgc-bonus { font-size: 11.5px; color: #86efac; font-weight: 700; }
+.hgc-btn {
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(230, 184, 92, 0.5);
+  background: rgba(230, 184, 92, 0.16);
+  color: #fef08a;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.hgc-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+.hgc-max { font-size: 11px; color: #fb7185; font-weight: 800; }
+
+@media (max-width: 720px) {
+  .rh-summon-stage { grid-template-columns: 1fr; }
+  .rh-pity-bars { grid-template-columns: 1fr; }
 }
 </style>

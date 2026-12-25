@@ -1,7 +1,13 @@
 import { Router } from 'express';
 import {
   DEFAULT_HERO_BY_ROLE,
+  GACHA_PITY_RULES,
+  GEAR_SLOTS,
   GENERAL_HERO_BY_ID,
+  GENERAL_HERO_ROSTER,
+  HERO_RARITY_META,
+  STAR_UPGRADE_RULES,
+  getGearUpgradeCost,
 } from '../../../src/data/generalsRoster.data.js';
 import pool from '../config/db.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
@@ -149,6 +155,8 @@ async function loadFullProfile(userId, displayName = '') {
     [userId],
   );
 
+  const { wallet: heroWallet, ownedHeroes } = await syncHeroWalletAndUnlocks(userId, clearedStages);
+
   return {
     campaign: {
       gold: Number(camp.gold || 0),
@@ -185,7 +193,99 @@ async function loadFullProfile(userId, displayName = '') {
       unlockedSlots: getUnlockedSkillSlots(unlocked.clearedChapters, Number(u.level)),
       updatedAt: u.updated_at,
     })),
+    heroWallet,
+    ownedHeroes,
     unlocked,
+  };
+}
+
+function todayDateKey() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+async function syncHeroWalletAndUnlocks(userId, clearedStages = []) {
+  await pool.query(
+    `INSERT IGNORE INTO player_hero_wallet
+      (user_id, recruit_orders, chests, universal_shards, forge_stones, pity_sr, pity_ur, claimed_stage_rewards)
+     VALUES (?, 3, 1, 10, 15, 0, 0, '[]')`,
+    [userId],
+  );
+  // Tặng sẵn tướng khởi đầu Lý Thanh Vân
+  await pool.query(
+    `INSERT IGNORE INTO player_heroes (user_id, hero_id, stars, shards, weapon_lv, armor_lv, relic_lv)
+     VALUES (?, 'hero_ly_thanh_van', 1, 0, 1, 1, 1)`,
+    [userId],
+  );
+
+  const [wRows] = await pool.query(
+    'SELECT recruit_orders, chests, universal_shards, forge_stones, pity_sr, pity_ur, last_event_claim_date, claimed_stage_rewards FROM player_hero_wallet WHERE user_id = ? LIMIT 1',
+    [userId],
+  );
+  const w = wRows[0] || {};
+  const claimedSet = new Set(parseJson(w.claimed_stage_rewards, []));
+  const stageList = Array.isArray(clearedStages) ? clearedStages : [];
+  let bonusChests = 0;
+  let changed = false;
+
+  for (const stId of stageList) {
+    if (!stId || claimedSet.has(stId)) continue;
+    claimedSet.add(stId);
+    bonusChests += 1;
+    changed = true;
+    // Nếu ải này là mốc mở khóa võ tướng cốt truyện -> tự cấp võ tướng đó ngay!
+    const stageHero = GENERAL_HERO_ROSTER.find((h) => h.unlockStageId === stId);
+    if (stageHero) {
+      await pool.query(
+        `INSERT INTO player_heroes (user_id, hero_id, stars, shards, weapon_lv, armor_lv, relic_lv)
+         VALUES (?, ?, 1, 0, 1, 1, 1)
+         ON DUPLICATE KEY UPDATE shards = shards + ?`,
+        [userId, stageHero.id, HERO_RARITY_META[stageHero.rarity]?.dupShards || 15],
+      );
+    }
+  }
+
+  if (changed) {
+    await pool.query(
+      'UPDATE player_hero_wallet SET chests = chests + ?, claimed_stage_rewards = ? WHERE user_id = ?',
+      [bonusChests, JSON.stringify(Array.from(claimedSet)), userId],
+    );
+  }
+
+  const [wFreshRows] = await pool.query(
+    'SELECT recruit_orders, chests, universal_shards, forge_stones, pity_sr, pity_ur, last_event_claim_date FROM player_hero_wallet WHERE user_id = ? LIMIT 1',
+    [userId],
+  );
+  const wf = wFreshRows[0] || w;
+  const [heroRows] = await pool.query(
+    'SELECT hero_id, stars, shards, weapon_lv, armor_lv, relic_lv, unlocked_at FROM player_heroes WHERE user_id = ? ORDER BY unlocked_at ASC',
+    [userId],
+  );
+
+  const today = todayDateKey();
+  return {
+    wallet: {
+      recruitOrders: Number(wf.recruit_orders || 0),
+      chests: Number(wf.chests || 0),
+      universalShards: Number(wf.universal_shards || 0),
+      forgeStones: Number(wf.forge_stones || 0),
+      pitySr: Number(wf.pity_sr || 0),
+      pityUr: Number(wf.pity_ur || 0),
+      lastEventClaimDate: wf.last_event_claim_date || null,
+      canClaimDailyEvent: wf.last_event_claim_date !== today,
+    },
+    ownedHeroes: heroRows.map((r) => ({
+      heroId: r.hero_id,
+      stars: Number(r.stars || 1),
+      shards: Number(r.shards || 0),
+      weaponLv: Number(r.weapon_lv || 1),
+      armorLv: Number(r.armor_lv || 1),
+      relicLv: Number(r.relic_lv || 1),
+      unlockedAt: r.unlocked_at,
+    })),
   };
 }
 
@@ -402,6 +502,10 @@ router.patch('/generals/:role/appoint', requireAuth, async (req, res) => {
     if (!targetRole?.isUnlocked) {
       return res.status(403).json({ message: 'Chức vụ này chưa được mở khóa. Hãy hoàn thành ải Chiến Dịch để mở!' });
     }
+    const ownsHero = (profileBefore.ownedHeroes || []).some((h) => h.heroId === heroId);
+    if (!ownsHero) {
+      return res.status(403).json({ message: `Bạn chưa sở hữu võ tướng ${hero.name}. Hãy vượt ải hoặc Chiêu Mộ tại Điểm Tướng Đài!` });
+    }
 
     // Nếu võ tướng này đang giữ 1 chức vụ khác -> hoán đổi vị trí mượt mà để không trùng 1 người giữ 2 chức!
     const prevHeroId = targetRole.heroId || DEFAULT_HERO_BY_ROLE[role];
@@ -594,6 +698,282 @@ router.post('/units/:unitId/skills', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[PLAYER UNIT SKILL]', err);
     return res.status(500).json({ message: 'Không thể học kỹ năng cho binh chủng.' });
+  }
+});
+
+// ============================================================================
+// ĐIỂM TƯỚNG ĐÀI: SỰ KIỆN LỆNH CHIÊU MỘ · MỞ RƯƠNG · CHIÊU MỘ GACHA · SAO · TRANG BỊ
+// ============================================================================
+function pickHeroByRarity(rarity) {
+  const poolList = GENERAL_HERO_ROSTER.filter((h) => h.rarity === rarity);
+  const list = poolList.length ? poolList : GENERAL_HERO_ROSTER;
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+function rollOneGachaHero(pitySr, pityUr) {
+  const nextSr = pitySr + 1;
+  const nextUr = pityUr + 1;
+  let rarity = 'R';
+  if (nextUr >= GACHA_PITY_RULES.urGuaranteedAt) {
+    rarity = 'UR';
+  } else if (nextSr >= GACHA_PITY_RULES.srOrHigherAt) {
+    // Bảo hiểm lượt 10: 65% SSR, 30% SR, 5% UR
+    const pr = Math.random() * 100;
+    rarity = pr < 5 ? 'UR' : pr < 70 ? 'SSR' : 'SR';
+  } else {
+    const r = Math.random() * 100;
+    if (r < HERO_RARITY_META.UR.rate) rarity = 'UR';
+    else if (r < HERO_RARITY_META.UR.rate + HERO_RARITY_META.SSR.rate) rarity = 'SSR';
+    else if (r < HERO_RARITY_META.UR.rate + HERO_RARITY_META.SSR.rate + HERO_RARITY_META.SR.rate) rarity = 'SR';
+    else rarity = 'R';
+  }
+  const hero = pickHeroByRarity(rarity);
+  return {
+    hero,
+    rarity,
+    nextPitySr: (rarity === 'SSR' || rarity === 'UR') ? 0 : (nextSr >= GACHA_PITY_RULES.srOrHigherAt ? 0 : nextSr),
+    nextPityUr: rarity === 'UR' ? 0 : nextUr,
+  };
+}
+
+// POST /api/player/heroes/claim-daily-event — Nhận Quà Sự Kiện Hàng Ngày (Lệnh Chiêu Mộ + Rương + Đá Rèn)
+router.post('/heroes/claim-daily-event', requireAuth, async (req, res) => {
+  try {
+    const profile = await loadFullProfile(req.user.id, req.user.displayName);
+    const today = todayDateKey();
+    if (!profile.heroWallet?.canClaimDailyEvent) {
+      return res.status(400).json({ message: 'Hôm nay bạn đã nhận Quà Sự Kiện Chiêu Mộ rồi. Hẹn ngày mai nhé!' });
+    }
+    const reward = { recruitOrders: 2, chests: 1, forgeStones: 10 };
+    await pool.query(
+      `UPDATE player_hero_wallet
+       SET recruit_orders = recruit_orders + ?, chests = chests + ?, forge_stones = forge_stones + ?, last_event_claim_date = ?
+       WHERE user_id = ?`,
+      [reward.recruitOrders, reward.chests, reward.forgeStones, today, req.user.id],
+    );
+    const updated = await loadFullProfile(req.user.id, req.user.displayName);
+    return res.json({ ok: true, reward, profile: updated });
+  } catch (err) {
+    console.error('[HEROES DAILY EVENT]', err);
+    return res.status(500).json({ message: 'Không thể nhận quà sự kiện hôm nay.' });
+  }
+});
+
+// POST /api/player/heroes/open-chest — Mở Rương Chiến Lợi Phẩm (nhận Lệnh Chiêu Mộ, Mảnh Vạn Năng, Đá Rèn, Vàng)
+router.post('/heroes/open-chest', requireAuth, async (req, res) => {
+  try {
+    const reqCount = Number(req.body?.count) === 5 ? 5 : 1;
+    const profile = await loadFullProfile(req.user.id, req.user.displayName);
+    const avail = Number(profile.heroWallet?.chests || 0);
+    if (avail <= 0) return res.status(400).json({ message: 'Bạn chưa có Rương nào. Hãy vượt ải Chiến Dịch hoặc nhận Sự Kiện hàng ngày!' });
+    const openCount = Math.min(reqCount, avail);
+
+    let addOrders = 0;
+    let addUniversal = 0;
+    let addStones = 0;
+    let addGold = 0;
+    const drops = [];
+
+    for (let i = 0; i < openCount; i += 1) {
+      const r = Math.random() * 100;
+      if (r < 48) {
+        const n = r < 12 ? 3 : r < 28 ? 2 : 1;
+        addOrders += n;
+        drops.push({ kind: 'ORDER', icon: '🎟️', label: `Lệnh Chiêu Mộ ×${n}`, rarity: n >= 3 ? 'SSR' : n === 2 ? 'SR' : 'R' });
+      } else if (r < 72) {
+        const n = 6 + Math.floor(Math.random() * 10);
+        addUniversal += n;
+        drops.push({ kind: 'SHARD', icon: '💎', label: `Mảnh Vạn Năng ×${n}`, rarity: n >= 12 ? 'SSR' : 'SR' });
+      } else if (r < 90) {
+        const n = 8 + Math.floor(Math.random() * 11);
+        addStones += n;
+        drops.push({ kind: 'STONE', icon: '⚒️', label: `Đá Rèn Trang Bị ×${n}`, rarity: 'R' });
+      } else {
+        const n = 250 + Math.floor(Math.random() * 351);
+        addGold += n;
+        drops.push({ kind: 'GOLD', icon: '🪙', label: `Vàng Quân Nhu +${n}`, rarity: 'SR' });
+      }
+    }
+
+    await pool.query(
+      `UPDATE player_hero_wallet
+       SET chests = chests - ?, recruit_orders = recruit_orders + ?, universal_shards = universal_shards + ?, forge_stones = forge_stones + ?
+       WHERE user_id = ?`,
+      [openCount, addOrders, addUniversal, addStones, req.user.id],
+    );
+    if (addGold > 0) {
+      await pool.query('UPDATE player_campaign SET gold = gold + ? WHERE user_id = ?', [addGold, req.user.id]);
+    }
+    const updated = await loadFullProfile(req.user.id, req.user.displayName);
+    return res.json({
+      ok: true,
+      opened: openCount,
+      drops,
+      summary: { recruitOrders: addOrders, universalShards: addUniversal, forgeStones: addStones, gold: addGold },
+      profile: updated,
+    });
+  } catch (err) {
+    console.error('[HEROES OPEN CHEST]', err);
+    return res.status(500).json({ message: 'Không thể mở rương lúc này.' });
+  }
+});
+
+// POST /api/player/heroes/recruit — Chiêu Mộ Võ Tướng (1 hoặc 10 lượt, có Bảo Hiểm SSR 10 / UR 40 & đổi trùng ra Mảnh)
+router.post('/heroes/recruit', requireAuth, async (req, res) => {
+  try {
+    const count = Number(req.body?.count) === 10 ? 10 : 1;
+    const profile = await loadFullProfile(req.user.id, req.user.displayName);
+    const orders = Number(profile.heroWallet?.recruitOrders || 0);
+    if (orders < count) {
+      return res.status(400).json({ message: `Cần ${count} Lệnh Chiêu Mộ (hiện có ${orders}). Hãy mở Rương hoặc nhận Sự Kiện hàng ngày!` });
+    }
+
+    let pitySr = Number(profile.heroWallet?.pitySr || 0);
+    let pityUr = Number(profile.heroWallet?.pityUr || 0);
+    const ownedSet = new Set((profile.ownedHeroes || []).map((h) => h.heroId));
+    const results = [];
+    let totalUniversalGain = 0;
+
+    for (let i = 0; i < count; i += 1) {
+      const rolled = rollOneGachaHero(pitySr, pityUr);
+      pitySr = rolled.nextPitySr;
+      pityUr = rolled.nextPityUr;
+      const hero = rolled.hero;
+      const rMeta = HERO_RARITY_META[hero.rarity] || HERO_RARITY_META.R;
+      const isDuplicate = ownedSet.has(hero.id);
+
+      if (isDuplicate) {
+        totalUniversalGain += rMeta.dupUniversal;
+        await pool.query(
+          'UPDATE player_heroes SET shards = shards + ? WHERE user_id = ? AND hero_id = ?',
+          [rMeta.dupShards, req.user.id, hero.id],
+        );
+      } else {
+        ownedSet.add(hero.id);
+        await pool.query(
+          `INSERT INTO player_heroes (user_id, hero_id, stars, shards, weapon_lv, armor_lv, relic_lv)
+           VALUES (?, ?, 1, 0, 1, 1, 1)
+           ON DUPLICATE KEY UPDATE shards = shards + ?`,
+          [req.user.id, hero.id, rMeta.dupShards],
+        );
+      }
+
+      results.push({
+        heroId: hero.id,
+        name: hero.name,
+        title: hero.title,
+        portrait: hero.portrait,
+        rarity: hero.rarity,
+        isNew: !isDuplicate,
+        shardsGained: isDuplicate ? rMeta.dupShards : 0,
+        universalGained: isDuplicate ? rMeta.dupUniversal : 0,
+      });
+    }
+
+    await pool.query(
+      `UPDATE player_hero_wallet
+       SET recruit_orders = recruit_orders - ?, universal_shards = universal_shards + ?, pity_sr = ?, pity_ur = ?
+       WHERE user_id = ?`,
+      [count, totalUniversalGain, pitySr, pityUr, req.user.id],
+    );
+
+    const updated = await loadFullProfile(req.user.id, req.user.displayName);
+    return res.json({ ok: true, count, results, profile: updated });
+  } catch (err) {
+    console.error('[HEROES RECRUIT]', err);
+    return res.status(500).json({ message: 'Không thể thực hiện chiêu mộ lúc này.' });
+  }
+});
+
+// POST /api/player/heroes/:heroId/star-up — Đột Phá Sao (1★ -> 5★) dùng Mảnh riêng + bù Mảnh Vạn Năng + Vàng
+router.post('/heroes/:heroId/star-up', requireAuth, async (req, res) => {
+  try {
+    const heroId = String(req.params.heroId || '').trim();
+    if (!GENERAL_HERO_BY_ID[heroId]) return res.status(404).json({ message: 'Không tìm thấy võ tướng.' });
+
+    const profile = await loadFullProfile(req.user.id, req.user.displayName);
+    const owned = (profile.ownedHeroes || []).find((h) => h.heroId === heroId);
+    if (!owned) return res.status(403).json({ message: 'Bạn chưa sở hữu võ tướng này.' });
+    if (owned.stars >= STAR_UPGRADE_RULES.maxStars) {
+      return res.status(400).json({ message: 'Võ tướng đã đạt tối đa 5★ Cực Phẩm!' });
+    }
+
+    const rule = STAR_UPGRADE_RULES.costs[owned.stars];
+    const needShards = Number(rule?.shards || 20);
+    const needGold = Number(rule?.gold || 300);
+    const haveHeroShards = Number(owned.shards || 0);
+    const haveUni = Number(profile.heroWallet?.universalShards || 0);
+
+    if (haveHeroShards + haveUni < needShards) {
+      return res.status(400).json({ message: `Thiếu mảnh đột phá! Cần ${needShards} mảnh (đang có ${haveHeroShards} mảnh riêng + ${haveUni} mảnh vạn năng).` });
+    }
+    if (profile.campaign.gold < needGold) {
+      return res.status(400).json({ message: `Không đủ vàng (cần ${needGold} vàng).` });
+    }
+
+    const useHeroShards = Math.min(haveHeroShards, needShards);
+    const useUniShards = needShards - useHeroShards;
+    const nextStars = owned.stars + 1;
+
+    await pool.query('UPDATE player_campaign SET gold = gold - ? WHERE user_id = ?', [needGold, req.user.id]);
+    await pool.query(
+      'UPDATE player_heroes SET stars = ?, shards = shards - ? WHERE user_id = ? AND hero_id = ?',
+      [nextStars, useHeroShards, req.user.id, heroId],
+    );
+    if (useUniShards > 0) {
+      await pool.query(
+        'UPDATE player_hero_wallet SET universal_shards = universal_shards - ? WHERE user_id = ?',
+        [useUniShards, req.user.id],
+      );
+    }
+
+    const updated = await loadFullProfile(req.user.id, req.user.displayName);
+    return res.json({ ok: true, heroId, stars: nextStars, profile: updated });
+  } catch (err) {
+    console.error('[HEROES STAR UP]', err);
+    return res.status(500).json({ message: 'Không thể đột phá sao cho võ tướng.' });
+  }
+});
+
+// POST /api/player/heroes/:heroId/upgrade-gear — Rèn Nâng Bậc 3 Ô Trang Bị (Vũ Khí · Chiến Giáp · Bảo Vật)
+router.post('/heroes/:heroId/upgrade-gear', requireAuth, async (req, res) => {
+  try {
+    const heroId = String(req.params.heroId || '').trim();
+    const slotKey = String(req.body?.slot || '').trim();
+    const slotMeta = GEAR_SLOTS.find((s) => s.key === slotKey);
+    if (!GENERAL_HERO_BY_ID[heroId] || !slotMeta) {
+      return res.status(400).json({ message: 'Võ tướng hoặc ô trang bị không hợp lệ.' });
+    }
+
+    const profile = await loadFullProfile(req.user.id, req.user.displayName);
+    const owned = (profile.ownedHeroes || []).find((h) => h.heroId === heroId);
+    if (!owned) return res.status(403).json({ message: 'Bạn chưa sở hữu võ tướng này.' });
+
+    const curLv = Number(owned[`${slotKey}Lv`] || 1);
+    const cost = getGearUpgradeCost(curLv);
+    if (!cost) return res.status(400).json({ message: `${slotMeta.name} đã đạt cấp tối đa Lv.10!` });
+
+    const haveStones = Number(profile.heroWallet?.forgeStones || 0);
+    if (haveStones < cost.stones) {
+      return res.status(400).json({ message: `Thiếu Đá Rèn (cần ${cost.stones}, hiện có ${haveStones}). Hãy mở Rương hoặc nhận Sự Kiện!` });
+    }
+    if (profile.campaign.gold < cost.gold) {
+      return res.status(400).json({ message: `Không đủ vàng (cần ${cost.gold} vàng).` });
+    }
+
+    const nextLv = curLv + 1;
+    await pool.query('UPDATE player_campaign SET gold = gold - ? WHERE user_id = ?', [cost.gold, req.user.id]);
+    await pool.query('UPDATE player_hero_wallet SET forge_stones = forge_stones - ? WHERE user_id = ?', [cost.stones, req.user.id]);
+    await pool.query(
+      `UPDATE player_heroes SET \`${slotMeta.col}\` = ? WHERE user_id = ? AND hero_id = ?`,
+      [nextLv, req.user.id, heroId],
+    );
+
+    const updated = await loadFullProfile(req.user.id, req.user.displayName);
+    return res.json({ ok: true, heroId, slot: slotKey, level: nextLv, profile: updated });
+  } catch (err) {
+    console.error('[HEROES UPGRADE GEAR]', err);
+    return res.status(500).json({ message: 'Không thể rèn nâng bậc trang bị.' });
   }
 });
 

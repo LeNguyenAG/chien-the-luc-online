@@ -17,6 +17,17 @@ const state = reactive({
   clearedStages: [],
   generals: [],
   units: [],
+  ownedHeroes: [],
+  heroWallet: {
+    recruitOrders: 0,
+    chests: 0,
+    universalShards: 0,
+    forgeStones: 0,
+    pitySr: 0,
+    pityUr: 0,
+    lastEventClaimDate: null,
+    canClaimDailyEvent: false,
+  },
   citadelUpgrades: createDefaultCitadelUpgrades(),
   unlocked: {
     clearedChapters: 0,
@@ -35,6 +46,15 @@ const state = reactive({
     state.clearedStages = Array.isArray(profile.campaign?.clearedStages) ? profile.campaign.clearedStages : [];
     state.generals = Array.isArray(profile.generals) ? profile.generals : [];
     state.units = Array.isArray(profile.units) ? profile.units : [];
+    if (Array.isArray(profile.ownedHeroes)) {
+      state.ownedHeroes = profile.ownedHeroes;
+    }
+    if (profile.heroWallet && typeof profile.heroWallet === 'object') {
+      state.heroWallet = {
+        ...state.heroWallet,
+        ...profile.heroWallet,
+      };
+    }
     if (profile.campaign?.citadelUpgrades) {
       state.citadelUpgrades = {
         ...createDefaultCitadelUpgrades(),
@@ -114,6 +134,17 @@ const state = reactive({
     state.clearedStages = [];
     state.generals = [];
     state.units = [];
+    state.ownedHeroes = [];
+    state.heroWallet = {
+      recruitOrders: 0,
+      chests: 0,
+      universalShards: 0,
+      forgeStones: 0,
+      pitySr: 0,
+      pityUr: 0,
+      lastEventClaimDate: null,
+      canClaimDailyEvent: false,
+    };
     state.citadelUpgrades = createDefaultCitadelUpgrades();
   },
 
@@ -242,6 +273,84 @@ const state = reactive({
       return data;
     } catch (err) {
       state.error = apiError(err, t('citadel.upgradeErr'));
+      throw err;
+    } finally {
+      state.busy = false;
+    }
+  },
+
+  async claimDailyEvent() {
+    state.busy = true;
+    state.clearFeedback();
+    try {
+      const { data } = await api.post('/player/heroes/claim-daily-event');
+      if (data?.profile) state.applyProfile(data.profile);
+      state.notice = '🎁 Đã nhận Quà Sự Kiện hôm nay: +2 Lệnh Chiêu Mộ, +1 Rương, +10 Đá Rèn!';
+      return data;
+    } catch (err) {
+      state.error = apiError(err, 'Không thể nhận quà sự kiện hôm nay.');
+      throw err;
+    } finally {
+      state.busy = false;
+    }
+  },
+
+  async openHeroChest(count = 1) {
+    state.busy = true;
+    state.clearFeedback();
+    try {
+      const { data } = await api.post('/player/heroes/open-chest', { count });
+      if (data?.profile) state.applyProfile(data.profile);
+      return data;
+    } catch (err) {
+      state.error = apiError(err, 'Không thể mở rương.');
+      throw err;
+    } finally {
+      state.busy = false;
+    }
+  },
+
+  async recruitHeroes(count = 1) {
+    state.busy = true;
+    state.clearFeedback();
+    try {
+      const { data } = await api.post('/player/heroes/recruit', { count });
+      if (data?.profile) state.applyProfile(data.profile);
+      return data;
+    } catch (err) {
+      state.error = apiError(err, 'Không thể chiêu mộ võ tướng.');
+      throw err;
+    } finally {
+      state.busy = false;
+    }
+  },
+
+  async starUpHero(heroId) {
+    state.busy = true;
+    state.clearFeedback();
+    try {
+      const { data } = await api.post(`/player/heroes/${encodeURIComponent(heroId)}/star-up`);
+      if (data?.profile) state.applyProfile(data.profile);
+      state.notice = `⭐ Đột phá thành công lên ${data.stars}★! Thiên phú & chỉ số tăng mạnh!`;
+      return data;
+    } catch (err) {
+      state.error = apiError(err, 'Không thể đột phá sao.');
+      throw err;
+    } finally {
+      state.busy = false;
+    }
+  },
+
+  async upgradeHeroGear(heroId, slot) {
+    state.busy = true;
+    state.clearFeedback();
+    try {
+      const { data } = await api.post(`/player/heroes/${encodeURIComponent(heroId)}/upgrade-gear`, { slot });
+      if (data?.profile) state.applyProfile(data.profile);
+      state.notice = `⚒️ Rèn nâng bậc trang bị thành công lên Lv.${data.level}!`;
+      return data;
+    } catch (err) {
+      state.error = apiError(err, 'Không thể rèn trang bị.');
       throw err;
     } finally {
       state.busy = false;

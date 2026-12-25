@@ -35,7 +35,7 @@ import { useAuthStore } from '../stores/auth.store.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
 import { useCampaignStore } from '../stores/campaign.store.js';
 import { useArmyStore } from '../stores/army.store.js';
-import { buildFreshBotGeneralsFromRoster, getHeroById } from '../data/generalsRoster.data.js';
+import { buildFreshBotGeneralsFromRoster, computeHeroPowerBonuses, getHeroById } from '../data/generalsRoster.data.js';
 import { useStrategyStore } from '../stores/strategy.store.js';
 import RankBadge from '../components/icons/RankBadge.vue';
 import {
@@ -1275,24 +1275,35 @@ const battleConfig = computed(() => {
     const allowedBotRoles = Array.isArray(bot.generals) && bot.generals.length ? bot.generals : ['CHU_CONG'];
     const botGenerals = buildFreshBotGeneralsFromRoster(allowedBotRoles, cs.id, bot.generalLevel || 1);
     const playerUnitSkills = Object.fromEntries((army.units || []).map((u) => [u.unitId, u.skills || []]));
-    // CHỈ xuất trận đúng những chức vụ đã MỞ KHÓA & BỔ NHIỆM trong Quân Doanh (dùng Dàn Võ Tướng Mới, không lấy dữ liệu cũ của vùng đất!)
+    const ownedMap = Object.fromEntries((army.ownedHeroes || []).map((h) => [h.heroId, h]));
+    // CHỈ xuất trận đúng những chức vụ đã MỞ KHÓA & BỔ NHIỆM trong Quân Doanh (cộng đủ Thiên Phú + Sao + 3 Món Trang Bị!)
     const unlockedArmyGens = (army.generals || []).filter((g) => g.isUnlocked);
+    const heroTalentTotals = { attackPct: 0, defensePct: 0, regenPct: 0, marchSpeedPct: 0, grainBonus: 0 };
     const playerGenerals = unlockedArmyGens.length
       ? unlockedArmyGens.map((ag) => {
           const hero = getHeroById(ag.heroId, ag.role);
+          const hb = computeHeroPowerBonuses(hero.id, ownedMap[hero.id] || null);
+          heroTalentTotals.attackPct += hb.talentMods.attackPct;
+          heroTalentTotals.defensePct += hb.talentMods.defensePct;
+          heroTalentTotals.regenPct += hb.talentMods.regenPct;
+          heroTalentTotals.marchSpeedPct += hb.talentMods.marchSpeedPct;
+          heroTalentTotals.grainBonus += hb.talentMods.grainBonus;
+          const mult = 1 + hb.statPct;
           return {
             role: ag.role,
             heroId: hero.id,
             name: ag.customName || hero.name,
             portrait: hero.portrait,
+            rarity: hero.rarity,
+            stars: hb.stars,
             status: 'SAN_SANG',
             lives: 2,
             dead: false,
             level: Number(ag.level || campaign.upgrades?.generals?.[ag.role] || 1),
-            attack: Number(ag.stats?.attack || 65),
-            defense: Number(ag.stats?.defense || 65),
-            speed: Number(ag.stats?.speed || 65),
-            leadership: Number(ag.stats?.leadership || 70),
+            attack: Math.round(Number(ag.stats?.attack || 65) * mult) + hb.gearBonus.attack,
+            defense: Math.round(Number(ag.stats?.defense || 65) * mult) + hb.gearBonus.defense,
+            speed: Math.round(Number(ag.stats?.speed || 65) * mult) + hb.gearBonus.speed,
+            leadership: Math.round(Number(ag.stats?.leadership || 70) * mult) + hb.gearBonus.leadership,
             skills: Array.isArray(ag.skills) ? [...ag.skills] : [],
             stationedCode: null,
           };
@@ -1320,11 +1331,12 @@ const battleConfig = computed(() => {
           militaryScore: Number(playerRec.militaryScore || 0),
           carryoverReserve: Number(pBonus.bonusReserve || 0),
           campaignBonusReserve: Number(pBonus.bonusReserve || 0),
+          startingGrain: 1200 + Math.min(1200, heroTalentTotals.grainBonus),
           campaignMods: {
-            attackBonus: pBonus.attackPct,
-            defenseBonus: pBonus.defensePct,
-            regenPct: pBonus.regenPct,
-            marchSpeedPct: pBonus.generalBuffPct * 0.25,
+            attackBonus: pBonus.attackPct + Math.min(0.35, heroTalentTotals.attackPct),
+            defenseBonus: pBonus.defensePct + Math.min(0.35, heroTalentTotals.defensePct),
+            regenPct: pBonus.regenPct + Math.min(0.35, heroTalentTotals.regenPct),
+            marchSpeedPct: pBonus.generalBuffPct * 0.25 + Math.min(0.25, heroTalentTotals.marchSpeedPct),
           },
           aiExp: 0,
           unitSkills: playerUnitSkills,
@@ -1429,22 +1441,33 @@ const battleConfig = computed(() => {
             ? (idx === 0 ? `${auth.user?.displayName || labelBase} (${effShort})` : `${labelBase} (${isOfflineGarrisonDefense ? 'AI Thủ Thành' : effectiveAiMeta.label})`)
             : `${labelBase} (${effectiveAiMeta.label})`;
     const unlockedMyGens = (army.generals || []).filter((g) => g.isUnlocked);
+    const ownedMap = Object.fromEntries((army.ownedHeroes || []).map((h) => [h.heroId, h]));
+    const myTalentTotals = { attackPct: 0, defensePct: 0, regenPct: 0, marchSpeedPct: 0, grainBonus: 0 };
     const myAppointedGenerals = unlockedMyGens.length
       ? unlockedMyGens.map((ag) => {
           const hero = getHeroById(ag.heroId, ag.role);
+          const hb = computeHeroPowerBonuses(hero.id, ownedMap[hero.id] || null);
+          myTalentTotals.attackPct += hb.talentMods.attackPct;
+          myTalentTotals.defensePct += hb.talentMods.defensePct;
+          myTalentTotals.regenPct += hb.talentMods.regenPct;
+          myTalentTotals.marchSpeedPct += hb.talentMods.marchSpeedPct;
+          myTalentTotals.grainBonus += hb.talentMods.grainBonus;
+          const mult = 1 + hb.statPct;
           return {
             role: ag.role,
             heroId: hero.id,
             name: ag.customName || hero.name,
             portrait: hero.portrait,
+            rarity: hero.rarity,
+            stars: hb.stars,
             status: 'SAN_SANG',
             lives: 2,
             dead: false,
             level: Number(ag.level || 1),
-            attack: Number(ag.stats?.attack || 65),
-            defense: Number(ag.stats?.defense || 65),
-            speed: Number(ag.stats?.speed || 65),
-            leadership: Number(ag.stats?.leadership || 70),
+            attack: Math.round(Number(ag.stats?.attack || 65) * mult) + hb.gearBonus.attack,
+            defense: Math.round(Number(ag.stats?.defense || 65) * mult) + hb.gearBonus.defense,
+            speed: Math.round(Number(ag.stats?.speed || 65) * mult) + hb.gearBonus.speed,
+            leadership: Math.round(Number(ag.stats?.leadership || 70) * mult) + hb.gearBonus.leadership,
             skills: Array.isArray(ag.skills) ? [...ag.skills] : [],
             stationedCode: null,
           };
@@ -1475,6 +1498,13 @@ const battleConfig = computed(() => {
         campaignMods: { ...effectiveAiMeta.mods },
         aiExp: isOfflineGarrisonDefense ? 0 : Math.max(Number(p.record?.aiExp || 0), effectiveAiMeta.aiExp),
       } : {
+        startingGrain: 1200 + Math.min(1000, myTalentTotals.grainBonus),
+        campaignMods: {
+          attackBonus: Math.min(0.28, myTalentTotals.attackPct),
+          defenseBonus: Math.min(0.28, myTalentTotals.defensePct),
+          regenPct: Math.min(0.28, myTalentTotals.regenPct),
+          marchSpeedPct: Math.min(0.2, myTalentTotals.marchSpeedPct),
+        },
         aiExp: Number(p.record?.aiExp || 0),
       }),
       generals: factionGenerals,

@@ -395,6 +395,39 @@ export async function initDatabase() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
 
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`player_hero_wallet\` (
+        \`user_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`recruit_orders\` int unsigned NOT NULL DEFAULT '3',
+        \`chests\` int unsigned NOT NULL DEFAULT '1',
+        \`universal_shards\` int unsigned NOT NULL DEFAULT '10',
+        \`forge_stones\` int unsigned NOT NULL DEFAULT '15',
+        \`pity_sr\` tinyint unsigned NOT NULL DEFAULT '0',
+        \`pity_ur\` tinyint unsigned NOT NULL DEFAULT '0',
+        \`last_event_claim_date\` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`claimed_stage_rewards\` json DEFAULT NULL,
+        \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`user_id\`),
+        CONSTRAINT \`player_hero_wallet_user_fkey\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`player_heroes\` (
+        \`user_id\` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`hero_id\` varchar(48) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`stars\` tinyint unsigned NOT NULL DEFAULT '1',
+        \`shards\` int unsigned NOT NULL DEFAULT '0',
+        \`weapon_lv\` tinyint unsigned NOT NULL DEFAULT '1',
+        \`armor_lv\` tinyint unsigned NOT NULL DEFAULT '1',
+        \`relic_lv\` tinyint unsigned NOT NULL DEFAULT '1',
+        \`unlocked_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+        \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`user_id\`,\`hero_id\`),
+        CONSTRAINT \`player_heroes_user_fkey\` FOREIGN KEY (\`user_id\`) REFERENCES \`users\` (\`id\`) ON DELETE CASCADE ON UPDATE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
     // Tự nâng cấp cột cho DB cũ đã tạo trước đó (idempotent)
     await ensureColumn(conn, 'users', 'email', 'varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL');
     await conn.query('ALTER TABLE `users` ADD UNIQUE KEY `users_email_key` (`email`)').catch(() => {});
