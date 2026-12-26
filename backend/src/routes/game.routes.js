@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pool from '../config/db.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.middleware.js';
+// Lưu ý: backend phụ thuộc trực tiếp vào src/offline/season.rules.js & offlineBootstrap.json (không được xóa!)
 import {
   applySeasonBattleResult,
   computeSeasonEmpires,
