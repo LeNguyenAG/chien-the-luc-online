@@ -6,7 +6,7 @@ import {
   getRankTier,
 } from '../../../src/data/rank.data.js';
 import { broadcastRooms, getRoomById, getRoomRawById } from './room.service.js';
-import { recordBotMatchMemory } from './worldChat.service.js';
+import { getGlobalChatLeaderboardEntries, recordBotMatchMemory } from './worldChat.service.js';
 
 const DEFAULT_REGIONS = ['TU_LE', 'KINH_CHAU', 'DUONG_CHAU', 'KY_CHAU', 'ICH_CHAU', 'LUONG_CHAU'];
 
@@ -546,24 +546,24 @@ export function getQueueStatus() {
 
 async function pickBotsNearRank(avgTierIndex, count, excludeIds = []) {
   if (count <= 0) return [];
-  const safeExclude = excludeIds.length ? excludeIds : ['__none__'];
-  const ph = safeExclude.map(() => '?').join(',');
-  const [rows] = await pool.query(
-    `SELECT u.id, u.username, u.display_name, u.is_bot,
-            COALESCE(r.rank_tier, 'SAT') AS rank_tier,
-            COALESCE(r.rank_tier_index, 0) AS rank_tier_index,
-            COALESCE(r.rank_stars, 0) AS rank_stars
-     FROM users u
-     LEFT JOIN user_ranks r ON r.user_id = u.id
-     WHERE u.is_bot = 1 AND u.is_active = 1 AND u.id NOT IN (${ph})
-     ORDER BY ABS(COALESCE(r.rank_tier_index, 0) - ?) ASC, RAND()
-     LIMIT ?`,
-    [...safeExclude, Math.round(avgTierIndex), count],
-  );
-  return rows.map((r) => {
+  const excluded = new Set((excludeIds || []).map((id) => String(id)));
+  const targetTier = Math.round(Number(avgTierIndex) || 0);
+
+  // Đồng bộ tuyệt đối: Đấu Rank lấy thẳng từ 34 tài khoản AI Toàn Cầu (cùng bộ với Chat & BXH Mùa 1)
+  const poolBots = getGlobalChatLeaderboardEntries()
+    .filter((b) => !excluded.has(String(b.user_id)))
+    .map((b) => ({
+      entry: b,
+      dist: Math.abs(Number(b.rank_tier_index || 0) - targetTier),
+      jitter: Math.random(),
+    }))
+    .sort((a, b) => (a.dist - b.dist) || (a.jitter - b.jitter))
+    .slice(0, count);
+
+  return poolBots.map(({ entry: r }) => {
     const t = getRankTier(r.rank_tier);
     return {
-      userId: r.id,
+      userId: r.user_id,
       username: r.username,
       displayName: r.display_name,
       isBot: true,

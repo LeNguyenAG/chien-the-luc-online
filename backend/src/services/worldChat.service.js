@@ -3229,15 +3229,15 @@ export function recallMessage(user, { scope = 'WORLD', messageId, peerId, groupI
 }
 
 // ============================================================================
-// 8. ĐỒNG BỘ 34 TÀI KHOẢN TOÀN CẦU VÀO BẢNG XẾP HẠNG THẾ GIỚI (LEADERBOARD)
+// 8. ĐỒNG BỘ 34 TÀI KHOẢN AI TOÀN CẦU VÀO BẢNG XẾP HẠNG MÙA 1 (SEASON 1)
 // ============================================================================
-const RANK_TIERS_POOL = [
-  { code: 'CAO_THU', index: 6 },
-  { code: 'TINH_ANH', index: 5 },
-  { code: 'KIM_CUONG', index: 4 },
-  { code: 'BACH_KIM', index: 3 },
-  { code: 'VANG', index: 2 },
-];
+// Mùa 1 mới khởi tranh: phân bổ thực tế từ Sắt -> Đồng -> Vàng (tối đa Vàng 3 sao),
+// chưa có ai ở Bạch Kim / Kim Cương / Tinh Anh / Cao Thủ để người chơi thật dễ leo Top 1.
+const SEASON1_AI_TIERS = Object.freeze([
+  { code: 'VANG', index: 2, maxStars: 3 },
+  { code: 'DONG', index: 1, maxStars: 4 },
+  { code: 'SAT', index: 0, maxStars: 4 },
+]);
 
 function deterministicHash(str) {
   let h = 2166136261;
@@ -3250,24 +3250,43 @@ function deterministicHash(str) {
 
 export function getGlobalChatLeaderboardEntries() {
   return BOT_PERSONAS.map((p, idx) => {
-    const h = deterministicHash(p.id);
-    // Phân bổ tự nhiên từ Cao Thủ -> Tinh Anh -> Kim Cương -> Bạch Kim -> Vàng
-    const tierSlot = idx < 4 ? 0 : idx < 11 ? 1 : idx < 20 ? 2 : idx < 28 ? 3 : 4;
-    const tier = RANK_TIERS_POOL[tierSlot];
-    const stars = 1 + (h % 5);
-    const points = 180 + (h % 790);
-    const totalMatches = 14 + (h % 48);
-    const totalKills = 28000 + (h % 145000);
-    const maxKillsInMatch = 4200 + (h % 16500);
-    const totalSiegeKilled = 80 + (h % 460);
-    const citiesPerMin = Number((1.15 + ((h % 260) / 100)).toFixed(2));
-    const bestDurationSec = 135 + (h % 290);
-    const maxCities = 12 + (h % 34);
-    const sssCount = tierSlot <= 1 ? 2 + (h % 7) : (h % 3);
-    const ssCount = 3 + (h % 9);
-    const sCount = 5 + (h % 12);
+    const h = deterministicHash(`s1:${p.id}`);
+    // 34 AI Mùa 1: 6 Vàng (dẫn đầu đầu mùa), 14 Đồng, 14 Sắt
+    const tierSlot = idx < 6 ? 0 : idx < 20 ? 1 : 2;
+    const tier = SEASON1_AI_TIERS[tierSlot];
+    const stars = tierSlot === 0
+      ? (1 + (h % tier.maxStars)) // Vàng: 1..3 sao
+      : (h % (tier.maxStars + 1)); // Đồng / Sắt: 0..4 sao
+    const points = 60 + (h % 680);
+
+    // Thống kê trận đấu đầu Mùa 1 hợp lý (2–12 trận, chưa cày chục nghìn mạng)
+    const totalMatches = tierSlot === 0
+      ? 8 + (h % 5) // 8..12 trận
+      : tierSlot === 1
+        ? 4 + (h % 5) // 4..8 trận
+        : 2 + (h % 4); // 2..5 trận
+    const avgKillsPerMatch = tierSlot === 0
+      ? 310 + (h % 140)
+      : tierSlot === 1
+        ? 210 + (h % 120)
+        : 130 + (h % 95);
+    const totalKills = totalMatches * avgKillsPerMatch;
+    const maxKillsInMatch = Math.round(avgKillsPerMatch * (1.25 + ((h % 35) / 100)));
+    const totalSiegeKilled = Math.max(1, Math.round(totalMatches * (tierSlot === 0 ? 1.8 : 1.0) + (h % 4)));
+    const citiesPerMin = Number((0.45 + (2 - tierSlot) * 0.24 + ((h % 42) / 100)).toFixed(2));
+    const bestDurationSec = 240 + tierSlot * 55 + (h % 140);
+    const maxCities = 3 + (2 - tierSlot) * 2 + (h % 3);
+
+    // Chưa có ai đạt SSS đầu mùa; nhóm Vàng có 0–1 SS và 1–3 S
+    const sssCount = 0;
+    const ssCount = tierSlot === 0 && (h % 3 === 0) ? 1 : 0;
+    const sCount = tierSlot === 0
+      ? 1 + (h % 3)
+      : tierSlot === 1
+        ? (h % 2)
+        : 0;
     const highGradeCount = sssCount + ssCount + sCount;
-    const avgScore = Math.min(98, 68 + (4 - tierSlot) * 5 + (h % 11));
+    const avgScore = Math.min(86, 58 + (2 - tierSlot) * 9 + (h % 9));
 
     const pres = getBotPresence(p.id);
     return {

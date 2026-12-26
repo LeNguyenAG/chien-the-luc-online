@@ -232,10 +232,11 @@ async function fetchWorldLeaderboard() {
   error.value = '';
   try {
     const [lbRes, meRes] = await Promise.all([
-      api.get('/rank/leaderboard?limit=20'),
+      api.get('/rank/leaderboard?limit=50'),
       api.get('/rank/me').catch(() => ({ data: null })),
     ]);
     worldData.value = {
+      season: lbRes.data?.season || { number: 1, name: 'Mùa 1 · Khởi Tranh' },
       topRank: lbRes.data?.topRank || [],
       topKills: lbRes.data?.topKills || [],
       fastestCapture: lbRes.data?.fastestCapture || [],
@@ -326,6 +327,10 @@ onMounted(() => {
         compact
       />
       <div class="mrb-stats">
+        <div class="mrb-pill season">
+          <span>Mùa Giải</span>
+          <b>{{ (myRankDetail?.season || worldData.season)?.name || 'Mùa 1 · Khởi Tranh' }}</b>
+        </div>
         <div class="mrb-pill gold">
           <span>{{ t('history.serverRank') }}</span>
           <b>#{{ myRankDetail?.ladderPosition || '—' }}</b>

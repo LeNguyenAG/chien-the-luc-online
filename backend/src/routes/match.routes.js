@@ -139,7 +139,9 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
       ? req.query.mode
       : null;
 
-    const whereClause = modeFilter ? 'WHERE m.mode = ?' : '';
+    const whereClause = modeFilter
+      ? 'WHERE u.is_active = 1 AND u.is_bot = 0 AND m.mode = ?'
+      : 'WHERE u.is_active = 1 AND u.is_bot = 0';
     const params = modeFilter ? [modeFilter, limit] : [limit];
 
     const [rows] = await pool.query(

@@ -13,8 +13,13 @@ import { getGlobalChatLeaderboardEntries } from '../services/worldChat.service.j
 
 const router = Router();
 
+const CURRENT_SEASON_META = Object.freeze({
+  number: 1,
+  name: 'Mùa 1 · Khởi Tranh',
+});
+
 const LEADERBOARD_CACHE_TTL_MS = 45000; // Cache 45s trong RAM -> giảm ~95% tải GROUP BY trên TiDB/MySQL
-const LEADERBOARD_MAX_LIMIT = 60;
+const LEADERBOARD_MAX_LIMIT = 80;
 let leaderboardCache = null; // { expiresAt, topRank, topKills, fastestCapture, topStrategist }
 let leaderboardInFlight = null; // Single-flight stampede guard: 100 request cùng lúc chỉ chạy 1 batch DB!
 
@@ -38,7 +43,7 @@ async function loadLeaderboardSnapshot() {
                 r.rank_tier, r.rank_tier_index, r.rank_stars, r.rank_points, r.peak_rank
          FROM user_ranks r
          JOIN users u ON u.id = r.user_id
-         WHERE u.is_active = 1
+         WHERE u.is_active = 1 AND u.is_bot = 0
          ORDER BY r.rank_tier_index DESC, r.rank_stars DESC, r.rank_points DESC
          LIMIT ?`,
         [LEADERBOARD_MAX_LIMIT],
@@ -53,6 +58,7 @@ async function loadLeaderboardSnapshot() {
          FROM match_history m
          JOIN users u ON u.id = m.user_id
          LEFT JOIN user_ranks r ON r.user_id = u.id
+         WHERE u.is_active = 1 AND u.is_bot = 0
          GROUP BY u.id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online, r.rank_tier
          ORDER BY total_kills DESC, max_kills_in_match DESC
          LIMIT ?`,
@@ -67,7 +73,7 @@ async function loadLeaderboardSnapshot() {
          FROM match_history m
          JOIN users u ON u.id = m.user_id
          LEFT JOIN user_ranks r ON r.user_id = u.id
-         WHERE m.result = 'win' AND m.cities_captured >= 2 AND m.duration_sec > 0
+         WHERE u.is_active = 1 AND u.is_bot = 0 AND m.result = 'win' AND m.cities_captured >= 2 AND m.duration_sec > 0
          GROUP BY u.id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online, r.rank_tier
          ORDER BY cities_per_min DESC, best_duration_sec ASC
          LIMIT ?`,
@@ -84,6 +90,7 @@ async function loadLeaderboardSnapshot() {
          FROM match_history m
          JOIN users u ON u.id = m.user_id
          LEFT JOIN user_ranks r ON r.user_id = u.id
+         WHERE u.is_active = 1 AND u.is_bot = 0
          GROUP BY u.id, u.username, u.display_name, u.avatar_url, u.is_bot, u.is_online, r.rank_tier
          HAVING high_grade_count > 0
          ORDER BY high_grade_count DESC, sss_count DESC, avg_score DESC
@@ -125,10 +132,14 @@ async function loadLeaderboardSnapshot() {
       (Number(b.cities_per_min || 0) - Number(a.cities_per_min || 0))
       || (Number(a.best_duration_sec || 9999) - Number(b.best_duration_sec || 9999)));
 
-    const mergedStrategist = mergeUnique(strategistRows, globalEntries, (a, b) =>
-      (Number(b.high_grade_count || 0) - Number(a.high_grade_count || 0))
-      || (Number(b.sss_count || 0) - Number(a.sss_count || 0))
-      || (Number(b.avg_score || 0) - Number(a.avg_score || 0)));
+    const mergedStrategist = mergeUnique(
+      strategistRows,
+      globalEntries.filter((g) => Number(g.high_grade_count || 0) > 0),
+      (a, b) =>
+        (Number(b.high_grade_count || 0) - Number(a.high_grade_count || 0))
+        || (Number(b.sss_count || 0) - Number(a.sss_count || 0))
+        || (Number(b.avg_score || 0) - Number(a.avg_score || 0)),
+    );
 
     leaderboardCache = {
       expiresAt: Date.now() + LEADERBOARD_CACHE_TTL_MS,
@@ -315,20 +326,29 @@ router.get('/me', requireAuth, async (req, res) => {
       [req.user.id],
     );
 
+    // Tính thứ hạng đồng bộ 100% giữa người chơi thật (u.is_bot = 0) + 34 tài khoản AI Toàn Cầu
     const [posRows] = await pool.query(
-      `SELECT COUNT(*) + 1 AS ladder_rank
-       FROM user_ranks
-       WHERE rank_tier_index > ?
-          OR (rank_tier_index = ? AND rank_stars > ?)
-          OR (rank_tier_index = ? AND rank_stars = ? AND rank_points > ?)`,
+      `SELECT COUNT(*) AS real_above
+       FROM user_ranks r
+       JOIN users u ON u.id = r.user_id
+       WHERE u.is_active = 1 AND u.is_bot = 0
+         AND (r.rank_tier_index > ?
+          OR (r.rank_tier_index = ? AND r.rank_stars > ?)
+          OR (r.rank_tier_index = ? AND r.rank_stars = ? AND r.rank_points > ?))`,
       [rank.rankTierIndex, rank.rankTierIndex, rank.rankStars, rank.rankTierIndex, rank.rankStars, rank.rankPoints],
     );
+    const aiAbove = getGlobalChatLeaderboardEntries().filter((ai) =>
+      ai.rank_tier_index > rank.rankTierIndex
+      || (ai.rank_tier_index === rank.rankTierIndex && ai.rank_stars > rank.rankStars)
+      || (ai.rank_tier_index === rank.rankTierIndex && ai.rank_stars === rank.rankStars && ai.rank_points > rank.rankPoints)).length;
+    const ladderPosition = Number(posRows[0]?.real_above || 0) + aiAbove + 1;
 
     const seasonTrophies = await getUserSeasonTrophies(req.user.id).catch(() => []);
 
     return res.json({
+      season: CURRENT_SEASON_META,
       rank,
-      ladderPosition: Number(posRows[0]?.ladder_rank || 1),
+      ladderPosition,
       seasonTrophies,
       stats: (() => {
         const totalMatches = Number(g.total_matches || 0);
@@ -405,6 +425,7 @@ router.get('/leaderboard', requireAuth, async (req, res) => {
     ]);
 
     return res.json({
+      season: CURRENT_SEASON_META,
       topRank: snap.topRank.slice(0, limit),
       topKills: snap.topKills.slice(0, limit),
       fastestCapture: snap.fastestCapture.slice(0, limit),

@@ -500,6 +500,13 @@ export async function initDatabase() {
       await conn.query('DELETE FROM season_worlds').catch(() => {});
       await conn.query("INSERT IGNORE INTO app_migrations (id) VALUES ('worlds_v4_fix_map_adjacency_reset')").catch(() => {});
     }
+    const [migRankS1Rows] = await conn.query("SELECT 1 FROM app_migrations WHERE id = 'rank_s1_cleanup_legacy_bots_v1' LIMIT 1");
+    if (!migRankS1Rows.length) {
+      // Xóa 24 tài khoản bot seed cũ (bot-01..bot-24 có rank Cao Thủ/Tinh Anh vô lý ở Mùa 1);
+      // BXH & Đấu Rank chỉ dùng đồng bộ 34 tài khoản AI Toàn Cầu + người chơi thật.
+      await conn.query("DELETE FROM users WHERE is_bot = 1 AND id LIKE 'bot-%'").catch(() => {});
+      await conn.query("INSERT IGNORE INTO app_migrations (id) VALUES ('rank_s1_cleanup_legacy_bots_v1')").catch(() => {});
+    }
   } finally {
     conn.release();
   }
