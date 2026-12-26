@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import {
   ArrowLeft,
   ArrowRight,
@@ -47,16 +47,24 @@ import {
 } from '../data/warfare.data.js';
 import { GENERAL_ROLE_META } from '../stores/campaign.store.js';
 import {
+  ARCHETYPE_COUNTER_RULES,
   GACHA_PITY_RULES,
   GEAR_SLOTS,
   GENERAL_HERO_BY_ID,
   GENERAL_HERO_ROSTER,
+  HERO_ARCHETYPES,
+  HERO_ARCHETYPE_ORDER,
   HERO_RARITY_META,
+  REVIVE_ELIXIR_META,
   STAR_UPGRADE_RULES,
   computeHeroPowerBonuses,
+  evaluateLineupSynergy,
   getGearTierMeta,
   getGearUpgradeCost,
+  getHeroArchetype,
   getHeroById,
+  getHeroCommandCost,
+  getHeroReviveCost,
 } from '../data/generalsRoster.data.js';
 import { useArmyStore } from '../stores/army.store.js';
 import { useCampaignStore } from '../stores/campaign.store.js';
@@ -95,7 +103,9 @@ const skillPicker = ref(null); // { entityType: 'GENERAL'|'UNIT', entityId, titl
 const pickerCategory = ref('ALL');
 const appointPickerRole = ref(null); // role đang mở modal bổ nhiệm võ tướng
 const appointRarityFilter = ref('ALL');
+const appointArchFilter = ref('ALL');
 const vaultRarityFilter = ref('ALL');
+const vaultArchFilter = ref('ALL');
 const inspectHeroId = ref(null); // heroId đang mở modal bồi dưỡng (Sao + Trang Bị + Thiên Phú)
 const gachaModalOpen = ref(false);
 const gachaSummoning = ref(false);
@@ -107,6 +117,19 @@ const chestOpening = ref(false);
 const chestPendingCount = ref(1);
 const chestBatchId = ref(0);
 const chestRevealDrops = ref(null); // mảng quà vừa mở từ rương
+const reviveTargetHeroId = ref(null); // heroId đang mở Hồi Hồn Đàn để hồi sinh
+const pharmacyModalOpen = ref(false); // mở Dược Đường & Thương Hội Linh Đan
+const adModalOpen = ref(false); // mở Modal Xem Quảng Cáo nhận Cửu Chuyển Hoàn Hồn Đan
+const adCountdown = ref(5);
+const adClaiming = ref(false);
+let adTimerHandle = null;
+
+const AD_TACTICAL_TIPS = Object.freeze([
+  '⚔️ Mẹo chiến thuật: Tướng R 5★ đúng hệ khắc chế (+22% Công) đủ sức kìm chân tướng UR 2★ trên chiến trường!',
+  '🛡️ Mẹo bảo toàn tướng: Khi thế trận sắp thua mà danh tướng vẫn còn sống, hãy Đầu Hàng kịp lúc để đưa toàn bộ tướng rút lui an toàn!',
+  '🌿 Mẹo khắc chế: Tô Vân Khanh giảm tới 68% sát thương Hỏa Công, còn Diệp Linh Nhi giúp tháp thành miễn phạt Đêm Không Trăng!',
+]);
+const adTipText = ref(AD_TACTICAL_TIPS[0]);
 
 let heroPortraitsPreloaded = false;
 function preloadHeroPortraits() {
@@ -161,6 +184,10 @@ const heroVaultCards = computed(() =>
       rMeta,
       owned,
       isOwned: Boolean(owned),
+      isFallen: Boolean(owned?.isFallen),
+      fallenAt: owned?.fallenAt || null,
+      fallenReason: owned?.fallenReason || null,
+      reviveCost: getHeroReviveCost(hero),
       stars: owned ? owned.stars : 0,
       shards: owned ? owned.shards : 0,
       bonuses,
@@ -181,6 +208,16 @@ const RARITY_FILTER_TABS = Object.freeze([
   { id: 'R', label: 'R', color: HERO_RARITY_META.R.color },
 ]);
 
+const ARCHETYPE_FILTER_TABS = Object.freeze([
+  { id: 'ALL', label: 'Mọi Hệ', icon: '✦', color: '#f8fafc' },
+  ...HERO_ARCHETYPE_ORDER.map((code) => ({
+    id: code,
+    label: HERO_ARCHETYPES[code].short,
+    icon: HERO_ARCHETYPES[code].icon,
+    color: HERO_ARCHETYPES[code].color,
+  })),
+]);
+
 const rarityCountMap = computed(() => {
   const counts = { ALL: heroVaultCards.value.length, UR: 0, SSR: 0, SR: 0, R: 0 };
   for (const h of heroVaultCards.value) {
@@ -189,17 +226,139 @@ const rarityCountMap = computed(() => {
   return counts;
 });
 
+const archCountMap = computed(() => {
+  const counts = { ALL: heroVaultCards.value.length, XUNG_KICH: 0, MUU_LUOC: 0, KIEN_THU: 0, HAU_CAN: 0 };
+  for (const h of heroVaultCards.value) {
+    if (counts[h.archetype] !== undefined) counts[h.archetype] += 1;
+  }
+  return counts;
+});
+
 const filteredVaultCards = computed(() =>
-  vaultRarityFilter.value === 'ALL'
-    ? heroVaultCards.value
-    : heroVaultCards.value.filter((c) => c.rarity === vaultRarityFilter.value),
+  heroVaultCards.value.filter((c) =>
+    (vaultRarityFilter.value === 'ALL' || c.rarity === vaultRarityFilter.value)
+    && (vaultArchFilter.value === 'ALL' || c.archetype === vaultArchFilter.value),
+  ),
 );
 
 const filteredAppointCards = computed(() =>
-  appointRarityFilter.value === 'ALL'
-    ? heroVaultCards.value
-    : heroVaultCards.value.filter((c) => c.rarity === appointRarityFilter.value),
+  heroVaultCards.value.filter((c) =>
+    (appointRarityFilter.value === 'ALL' || c.rarity === appointRarityFilter.value)
+    && (appointArchFilter.value === 'ALL' || c.archetype === appointArchFilter.value),
+  ),
 );
+
+const activeLineupSynergy = computed(() =>
+  evaluateLineupSynergy(
+    (army.generals || []).filter((g) => g.isUnlocked && !isGeneralFallen(g)),
+  ),
+);
+
+const fallenHeroCards = computed(() => heroVaultCards.value.filter((c) => c.isOwned && c.isFallen));
+const reviveTargetCard = computed(() =>
+  reviveTargetHeroId.value ? heroVaultCards.value.find((c) => c.id === reviveTargetHeroId.value) || null : null,
+);
+
+function isGeneralFallen(g) {
+  if (!g?.isUnlocked) return false;
+  const owned = getOwnedForGeneral(g);
+  return Boolean(owned?.isFallen);
+}
+
+function canReviveHero(hc, mode = 'STANDARD') {
+  if (!hc?.isOwned || !hc.isFallen) return false;
+  const cost = hc.reviveCost || getHeroReviveCost(hc);
+  const haveElixirs = Number(army.heroWallet?.reviveElixirs || 0);
+  if (mode === 'PURE_ELIXIR') {
+    return haveElixirs >= Number(cost.fastElixirs || 1);
+  }
+  const haveShards = Number(hc.shards || 0) + Number(army.heroWallet?.universalShards || 0);
+  return haveElixirs >= Number(cost.elixirs || 1)
+    && haveShards >= Number(cost.shards || 0)
+    && army.gold >= Number(cost.gold || 0);
+}
+
+function openReviveModal(heroId) {
+  if (!heroId) return;
+  reviveTargetHeroId.value = heroId;
+}
+
+async function handleReviveHero(heroId, mode = 'STANDARD') {
+  if (!heroId || army.busy) return;
+  try {
+    await army.reviveHero(heroId, mode);
+    reviveTargetHeroId.value = null;
+  } catch { /* error shown in banner */ }
+}
+
+function stopAdTimer() {
+  if (adTimerHandle) {
+    window.clearInterval(adTimerHandle);
+    adTimerHandle = null;
+  }
+}
+
+async function openRewardedAdModal() {
+  if (!army.heroWallet?.canWatchAdRevive || army.busy) return;
+  // Hook sẵn cho SDK quảng cáo thực tế (AdSense / AdMob / Unity / Poki) sau này:
+  if (typeof window !== 'undefined' && typeof window.__GAME_REWARDED_AD_HOOK__ === 'function') {
+    try {
+      const ok = await window.__GAME_REWARDED_AD_HOOK__('REVIVE_PHARMACY');
+      if (ok) await army.claimAdElixir('REVIVE_PHARMACY');
+      return;
+    } catch { /* fallback modal */ }
+  }
+  stopAdTimer();
+  adTipText.value = AD_TACTICAL_TIPS[Math.floor(Math.random() * AD_TACTICAL_TIPS.length)];
+  adCountdown.value = 5;
+  adClaiming.value = false;
+  adModalOpen.value = true;
+  adTimerHandle = window.setInterval(() => {
+    if (adCountdown.value > 0) {
+      adCountdown.value -= 1;
+    } else {
+      stopAdTimer();
+    }
+  }, 1000);
+}
+
+function closeAdModal() {
+  if (adClaiming.value) return;
+  stopAdTimer();
+  adModalOpen.value = false;
+}
+
+async function confirmClaimAdElixir() {
+  if (adCountdown.value > 0 || adClaiming.value) return;
+  adClaiming.value = true;
+  try {
+    await army.claimAdElixir('REVIVE_PHARMACY');
+    stopAdTimer();
+    adModalOpen.value = false;
+  } catch {
+    // error displayed in banner
+  } finally {
+    adClaiming.value = false;
+  }
+}
+
+function getGeneralBonuses(g) {
+  const hero = getHeroForGeneral(g);
+  const owned = ownedHeroMap.value[hero.id] || null;
+  return computeHeroPowerBonuses(hero.id, owned);
+}
+
+function getEffectiveGeneralStats(g) {
+  if (!g?.isUnlocked) return g?.stats || { attack: 65, defense: 65, speed: 65, leadership: 70 };
+  const hb = getGeneralBonuses(g);
+  const mult = 1 + hb.statPct;
+  return {
+    attack: Math.round(Number(g.stats?.attack || 65) * mult) + hb.gearBonus.attack,
+    defense: Math.round(Number(g.stats?.defense || 65) * mult) + hb.gearBonus.defense,
+    speed: Math.round(Number(g.stats?.speed || 65) * mult) + hb.gearBonus.speed,
+    leadership: Math.round(Number(g.stats?.leadership || 70) * mult) + hb.gearBonus.leadership,
+  };
+}
 
 const inspectedHeroCard = computed(() =>
   inspectHeroId.value ? heroVaultCards.value.find((c) => c.id === inspectHeroId.value) || null : null,
@@ -231,6 +390,7 @@ function roleHoldingHero(heroId) {
 function openAppointPicker(g) {
   if (!g?.isUnlocked) return;
   appointRarityFilter.value = 'ALL';
+  appointArchFilter.value = 'ALL';
   appointPickerRole.value = g.role;
 }
 
@@ -240,6 +400,11 @@ function handleSelectHeroForRole(heroCard) {
   if (!heroCard.isOwned) {
     appointPickerRole.value = null;
     activeTab.value = 'RECRUIT';
+    return;
+  }
+  if (heroCard.isFallen) {
+    appointPickerRole.value = null;
+    openReviveModal(heroCard.id);
     return;
   }
   // Đóng popup & cập nhật ngay lập tức (0ms), đồng bộ server ở nền nhờ optimistic update trong army.store
@@ -439,6 +604,10 @@ onMounted(() => {
   refresh();
   preloadHeroPortraits();
 });
+
+onBeforeUnmount(() => {
+  stopAdTimer();
+});
 </script>
 
 <template>
@@ -544,12 +713,97 @@ onMounted(() => {
 
     <Transition v-else name="tab-slide" mode="out-in">
     <!-- TAB QUẢN LÝ TƯỚNG -->
-    <div v-if="activeTab === 'GENERALS'" key="GENERALS" class="generals-grid">
+    <div v-if="activeTab === 'GENERALS'" key="GENERALS" class="generals-tab-wrap">
+      <!-- BẢNG VÒNG TRÒN KHẮC CHẾ 4 HỆ & THỐNG SOÁI HỢP TRẬN (ĐỒNG BỘ TRỰC TIẾP VÀO TRẬN ĐẤU) -->
+      <section class="hero-synergy-panel">
+        <div class="hsp-top">
+          <div class="hsp-cycle">
+            <span class="hsp-title">⚔️ Hệ Khắc Chế Võ Tướng:</span>
+            <span class="arch-chip" :style="{ color: HERO_ARCHETYPES.XUNG_KICH.color, borderColor: HERO_ARCHETYPES.XUNG_KICH.border, background: HERO_ARCHETYPES.XUNG_KICH.bg }">⚡ Xung Kích</span>
+            <ArrowRight :size="14" class="c-arrow" />
+            <span class="arch-chip" :style="{ color: HERO_ARCHETYPES.MUU_LUOC.color, borderColor: HERO_ARCHETYPES.MUU_LUOC.border, background: HERO_ARCHETYPES.MUU_LUOC.bg }">🏹 Mưu Lược</span>
+            <ArrowRight :size="14" class="c-arrow" />
+            <span class="arch-chip" :style="{ color: HERO_ARCHETYPES.KIEN_THU.color, borderColor: HERO_ARCHETYPES.KIEN_THU.border, background: HERO_ARCHETYPES.KIEN_THU.bg }">🛡️ Kiên Thủ</span>
+            <ArrowRight :size="14" class="c-arrow" />
+            <span class="arch-chip" :style="{ color: HERO_ARCHETYPES.XUNG_KICH.color, borderColor: HERO_ARCHETYPES.XUNG_KICH.border, background: HERO_ARCHETYPES.XUNG_KICH.bg }">⚡ Xung Kích</span>
+            <em class="hsp-mult">+{{ Math.round(ARCHETYPE_COUNTER_RULES.advantageAtkBonus * 100) }}% Công / -{{ Math.round(ARCHETYPE_COUNTER_RULES.disadvantageAtkPenalty * 100) }}% Địch</em>
+          </div>
+          <div class="hsp-haucan">
+            <span class="arch-chip" :style="{ color: HERO_ARCHETYPES.HAU_CAN.color, borderColor: HERO_ARCHETYPES.HAU_CAN.border, background: HERO_ARCHETYPES.HAU_CAN.bg }">🌿 Hậu Cần</span>
+            <small>Không bị khắc hệ · Đặc trị Hỏa Công, Đêm Không Trăng &amp; Đánh Dài Hơi</small>
+          </div>
+        </div>
+
+        <div class="hsp-live">
+          <div class="hsp-counts">
+            <span
+              v-for="code in HERO_ARCHETYPE_ORDER"
+              :key="`hc-${code}`"
+              class="hsp-count-pill"
+              :class="{ zero: activeLineupSynergy.counts[code] === 0 }"
+              :style="{ '--ac': HERO_ARCHETYPES[code].color }"
+            >
+              {{ HERO_ARCHETYPES[code].icon }} {{ HERO_ARCHETYPES[code].short }}: <b>{{ activeLineupSynergy.counts[code] }}</b>
+            </span>
+            <span
+              class="hsp-cost-pill"
+              :class="{ lean: activeLineupSynergy.isLean, heavy: activeLineupSynergy.isHeavy }"
+              title="Điểm Chỉ Huy: UR 5đ · SSR 4đ · SR 3đ · R 2đ. Giữ ≤ 20đ khi ra ≥ 4 tướng để kích hoạt Quân Đoàn Tinh Nhuệ!"
+            >
+              🎖️ Điểm Chỉ Huy: <b>{{ activeLineupSynergy.totalCost }}</b>/{{ activeLineupSynergy.recommendedMaxCost }}
+            </span>
+          </div>
+          <div v-if="activeLineupSynergy.badges.length" class="hsp-badges">
+            <div
+              v-for="b in activeLineupSynergy.badges"
+              :key="b.id"
+              class="hsp-badge"
+              :class="b.tone"
+            >
+              <b>{{ b.icon }} {{ b.label }}</b>
+              <small>{{ b.detail }}</small>
+            </div>
+          </div>
+        </div>
+        <!-- THANH HỒI HỒN DƯỢC ĐƯỜNG: CỬU CHUYỂN HOÀN HỒN ĐAN · CẢNH BÁO TỬ TRẬN · QUẢNG CÁO / THƯƠNG HỘI -->
+        <div class="hsp-pharmacy-strip" :class="{ 'has-fallen': fallenHeroCards.length > 0 }">
+          <div class="hps-left">
+            <span class="elixir-pill" :title="REVIVE_ELIXIR_META.desc">
+              {{ REVIVE_ELIXIR_META.icon }} <b>{{ army.heroWallet.reviveElixirs ?? 0 }}</b> {{ REVIVE_ELIXIR_META.name }}
+            </span>
+            <span v-if="fallenHeroCards.length" class="fallen-alert-pill">
+              🕯️ <b>{{ fallenHeroCards.length }}</b> Võ Tướng Tử Trận (không thể ra trận)
+            </span>
+            <small v-else class="hps-hint">
+              🛡️ Mẹo Sinh Tử: Tướng tử trận sẽ vắng mặt trận sau — hãy bảo vệ danh tướng hoặc đầu hàng sớm khi thất thế!
+            </small>
+          </div>
+          <div class="hps-actions">
+            <button
+              type="button"
+              class="pharmacy-btn ad"
+              :disabled="army.busy || !army.heroWallet.canWatchAdRevive"
+              @click="openRewardedAdModal"
+            >
+              📺 {{ army.heroWallet.canWatchAdRevive ? `Xem QC +1 Đan (${army.heroWallet.adReviveToday}/${army.heroWallet.adReviveLimit})` : `Hết lượt QC (${army.heroWallet.adReviveLimit}/${army.heroWallet.adReviveLimit})` }}
+            </button>
+            <button
+              type="button"
+              class="pharmacy-btn hall"
+              @click="pharmacyModalOpen = true"
+            >
+              🏮 Hồi Hồn Dược Đường
+            </button>
+          </div>
+        </div>
+      </section>
+
+    <div class="generals-grid">
       <article
         v-for="g in army.generals"
         :key="g.role"
         class="gen-card"
-        :class="{ locked: !g.isUnlocked }"
+        :class="{ locked: !g.isUnlocked, 'is-fallen': isGeneralFallen(g) }"
         :style="{ '--gc': GENERAL_ROLE_META[g.role]?.color || '#d8ae62' }"
       >
         <header class="gen-stage">
@@ -558,7 +812,7 @@ onMounted(() => {
               :src="getHeroForGeneral(g).portrait"
               :alt="getHeroForGeneral(g).name"
               class="hero-portrait-img"
-              :class="{ locked: !g.isUnlocked }"
+              :class="{ locked: !g.isUnlocked, fallen: isGeneralFallen(g) }"
               loading="lazy"
             />
             <span class="portrait-crest">
@@ -566,6 +820,9 @@ onMounted(() => {
             </span>
             <span v-if="!g.isUnlocked" class="portrait-lock-seal" aria-hidden="true">
               <Lock :size="16" />
+            </span>
+            <span v-else-if="isGeneralFallen(g)" class="portrait-fallen-seal">
+              🕯️ TỬ TRẬN
             </span>
           </div>
 
@@ -576,24 +833,40 @@ onMounted(() => {
             </div>
             <div class="gen-name-line">
               <h3>{{ g.isUnlocked ? (g.customName || getHeroForGeneral(g).name) : localizeGeneralRole(g.role, 'barracks', g.roleName) }}</h3>
-              <button
-                v-if="g.isUnlocked"
-                type="button"
-                class="appoint-btn"
-                :disabled="army.busy"
-                title="Bổ nhiệm võ tướng khác từ Dàn Võ Tướng lên chức vụ này"
-                @click="openAppointPicker(g)"
-              >
-                ⚔️ Bổ Nhiệm
-              </button>
+              <div v-if="g.isUnlocked" class="gen-head-btns">
+                <button
+                  v-if="isGeneralFallen(g)"
+                  type="button"
+                  class="revive-btn"
+                  :disabled="army.busy"
+                  :title="`Dùng ${REVIVE_ELIXIR_META.name} hồi sinh võ tướng này`"
+                  @click="openReviveModal(getHeroForGeneral(g).id)"
+                >
+                  {{ REVIVE_ELIXIR_META.icon }} Hồi Sinh
+                </button>
+                <button
+                  type="button"
+                  class="appoint-btn"
+                  :disabled="army.busy"
+                  title="Bổ nhiệm võ tướng khác từ Dàn Võ Tướng lên chức vụ này"
+                  @click="openAppointPicker(g)"
+                >
+                  ⚔️ Bổ Nhiệm
+                </button>
+              </div>
             </div>
             <p class="gen-focus">
               <template v-if="g.isUnlocked">
                 <span class="rarity-mini-pill" :style="{ color: getHeroRarityMeta(getHeroForGeneral(g)).color, borderColor: getHeroRarityMeta(getHeroForGeneral(g)).border, background: getHeroRarityMeta(getHeroForGeneral(g)).bg }">
-                  {{ getHeroForGeneral(g).rarity }}
+                  {{ getHeroForGeneral(g).rarity }} · {{ getHeroCommandCost(getHeroForGeneral(g)) }}đ
+                </span>
+                <span
+                  class="arch-mini-pill"
+                  :style="{ color: getHeroArchetype(getHeroForGeneral(g)).color, borderColor: getHeroArchetype(getHeroForGeneral(g)).border, background: getHeroArchetype(getHeroForGeneral(g)).bg }"
+                >
+                  {{ getHeroArchetype(getHeroForGeneral(g)).icon }} {{ getHeroArchetype(getHeroForGeneral(g)).short }}
                 </span>
                 <span class="stars-mini">{{ '★'.repeat(getOwnedForGeneral(g)?.stars || 1) }}</span>
-                <b class="hero-title-tag">{{ getHeroForGeneral(g).talent?.icon }} {{ getHeroForGeneral(g).talent?.name }}</b>
               </template>
               <template v-else>
                 {{ GENERAL_ROLE_META[g.role]?.focus }}
@@ -631,27 +904,41 @@ onMounted(() => {
           <span>Chưa chiêu mộ · Thông số cơ bản đang khóa</span>
         </div>
 
-        <!-- 4 chỉ số thực tế (luôn giữ bố cục đồng đều; mờ khóa khi chưa mở) -->
+        <!-- Cảnh báo Tử Trận trên thẻ chức vụ -->
+        <div v-if="isGeneralFallen(g)" class="gen-fallen-strip">
+          <span>🕯️ <b>Đang Tử Trận</b> — {{ getOwnedForGeneral(g)?.fallenReason || 'Ngã xuống nơi sa trường' }}. Sẽ không ra trận cho đến khi hồi sinh hoặc thay tướng khác!</span>
+        </div>
+
+        <!-- Nội tại khắc chế thực chiến (đã nhân theo Sao hiện tại) -->
+        <div v-if="g.isUnlocked" class="gen-trait-box">
+          <div class="gtb-head">
+            <b>{{ getGeneralBonuses(g).trait.icon }} {{ getGeneralBonuses(g).trait.name }}</b>
+            <span>{{ getGeneralBonuses(g).trait.counterTag }}</span>
+          </div>
+          <small>{{ getGeneralBonuses(g).trait.description }}</small>
+        </div>
+
+        <!-- 4 chỉ số thực tế (đã cộng Sao + 3 Món Trang Bị & áp thẳng vào giao tranh!) -->
         <div class="stats-4 gen-stats" :class="{ 'locked-section': !g.isUnlocked }">
           <div class="stat-item st-atk">
             <span><Swords :size="11" /> {{ t('army.statAtk') }}</span>
-            <b>{{ g.stats.attack }}</b>
-            <i class="stat-bar"><em :style="{ width: `${statBarPct(g.stats.attack, 160)}%` }" /></i>
+            <b>{{ getEffectiveGeneralStats(g).attack }}</b>
+            <i class="stat-bar"><em :style="{ width: `${statBarPct(getEffectiveGeneralStats(g).attack, 180)}%` }" /></i>
           </div>
           <div class="stat-item st-def">
             <span><Shield :size="11" /> {{ t('army.statDef') }}</span>
-            <b>{{ g.stats.defense }}</b>
-            <i class="stat-bar"><em :style="{ width: `${statBarPct(g.stats.defense, 160)}%` }" /></i>
+            <b>{{ getEffectiveGeneralStats(g).defense }}</b>
+            <i class="stat-bar"><em :style="{ width: `${statBarPct(getEffectiveGeneralStats(g).defense, 180)}%` }" /></i>
           </div>
           <div class="stat-item st-spd">
             <span><Zap :size="11" /> {{ t('army.statSpd') }}</span>
-            <b>{{ g.stats.speed }}</b>
-            <i class="stat-bar"><em :style="{ width: `${statBarPct(g.stats.speed, 140)}%` }" /></i>
+            <b>{{ getEffectiveGeneralStats(g).speed }}</b>
+            <i class="stat-bar"><em :style="{ width: `${statBarPct(getEffectiveGeneralStats(g).speed, 160)}%` }" /></i>
           </div>
           <div class="stat-item st-lead">
             <span><Crown :size="11" /> {{ t('army.statLead') }}</span>
-            <b>{{ g.stats.leadership }}</b>
-            <i class="stat-bar"><em :style="{ width: `${statBarPct(g.stats.leadership, 180)}%` }" /></i>
+            <b>{{ getEffectiveGeneralStats(g).leadership }}</b>
+            <i class="stat-bar"><em :style="{ width: `${statBarPct(getEffectiveGeneralStats(g).leadership, 200)}%` }" /></i>
           </div>
         </div>
 
@@ -709,6 +996,7 @@ onMounted(() => {
         </footer>
       </article>
     </div>
+    </div>
 
     <!-- TAB ĐIỂM TƯỚNG ĐÀI: CHIÊU MỘ · RƯƠNG · SỰ KIỆN · KHO VÕ TƯỚNG (SAO & TRANG BỊ) -->
     <div v-else-if="activeTab === 'RECRUIT'" key="RECRUIT" class="recruit-hub">
@@ -735,6 +1023,11 @@ onMounted(() => {
             <b>{{ army.heroWallet.forgeStones }}</b>
             <small>Rèn Vũ Khí · Giáp · Bảo Vật</small>
           </div>
+          <div class="rh-res-card lotus-glow">
+            <span>{{ REVIVE_ELIXIR_META.icon }} {{ REVIVE_ELIXIR_META.shortName }}</span>
+            <b>{{ army.heroWallet.reviveElixirs ?? 0 }}</b>
+            <small>Hồi sinh danh tướng tử trận</small>
+          </div>
         </div>
 
         <div class="rh-event-actions">
@@ -744,7 +1037,14 @@ onMounted(() => {
             :disabled="army.busy || !army.heroWallet.canClaimDailyEvent"
             @click="army.claimDailyEvent()"
           >
-            🎉 {{ army.heroWallet.canClaimDailyEvent ? 'Nhận Sự Kiện Hôm Nay (+2 Lệnh · +1 Rương · +10 Đá)' : 'Đã nhận Quà Sự Kiện hôm nay' }}
+            🎉 {{ army.heroWallet.canClaimDailyEvent ? 'Sự Kiện Hôm Nay (+2 Lệnh · +1 Rương · +10 Đá · +1 Hoàn Hồn Đan)' : 'Đã nhận Quà Sự Kiện hôm nay' }}
+          </button>
+          <button
+            type="button"
+            class="rh-act-btn pharmacy"
+            @click="pharmacyModalOpen = true"
+          >
+            🏮 Dược Đường ({{ fallenHeroCards.length ? `${fallenHeroCards.length} Tử Trận` : 'Nhận Đan' }})
           </button>
           <button
             type="button"
@@ -831,6 +1131,18 @@ onMounted(() => {
           >
             {{ rf.label }} <span>{{ rarityCountMap[rf.id] }}</span>
           </button>
+          <span class="filter-divider" aria-hidden="true" />
+          <button
+            v-for="af in ARCHETYPE_FILTER_TABS"
+            :key="`va-${af.id}`"
+            type="button"
+            class="rar-filter-pill"
+            :class="{ active: vaultArchFilter === af.id }"
+            :style="{ '--rfc': af.color }"
+            @click="vaultArchFilter = af.id"
+          >
+            {{ af.icon }} {{ af.label }} <span>{{ archCountMap[af.id] }}</span>
+          </button>
         </div>
         <div class="rh-vault-grid">
           <button
@@ -838,14 +1150,15 @@ onMounted(() => {
             :key="hc.id"
             type="button"
             class="vault-hero-card"
-            :class="{ locked: !hc.isOwned, 'can-up': hc.canStarUp }"
+            :class="{ locked: !hc.isOwned, 'can-up': hc.canStarUp, 'is-fallen': hc.isFallen }"
             :style="{ '--rc': hc.rMeta.color, '--rb': hc.rMeta.border, '--rg': hc.rMeta.glow }"
-            @click="hc.isOwned ? (inspectHeroId = hc.id) : null"
+            @click="hc.isOwned ? (hc.isFallen ? openReviveModal(hc.id) : (inspectHeroId = hc.id)) : null"
           >
             <div class="vhc-ava-wrap">
-              <img :src="hc.portrait" :alt="hc.name" class="vhc-img" decoding="async" />
+              <img :src="hc.portrait" :alt="hc.name" class="vhc-img" :class="{ fallen: hc.isFallen }" decoding="async" />
               <span class="vhc-rar" :style="{ background: hc.rMeta.color }">{{ hc.rarity }}</span>
               <span v-if="!hc.isOwned" class="vhc-lock"><Lock :size="15" /></span>
+              <span v-else-if="hc.isFallen" class="vhc-fallen-tag">🕯️ TỬ TRẬN</span>
               <span v-else-if="hc.canStarUp" class="vhc-up-dot" title="Đủ mảnh đột phá sao!" />
             </div>
             <div class="vhc-body">
@@ -853,8 +1166,17 @@ onMounted(() => {
                 <b>{{ hc.name }}</b>
                 <span v-if="hc.isOwned" class="vhc-stars">{{ '★'.repeat(hc.stars) }}</span>
               </div>
-              <span class="vhc-style">{{ hc.playstyleTag }}</span>
-              <div class="vhc-talent">{{ hc.talent.icon }} <b>{{ hc.talent.name }}</b></div>
+              <div class="vhc-arch-row">
+                <span
+                  class="arch-mini-pill"
+                  :style="{ color: hc.bonuses.archetype.color, borderColor: hc.bonuses.archetype.border, background: hc.bonuses.archetype.bg }"
+                >
+                  {{ hc.bonuses.archetype.icon }} {{ hc.bonuses.archetype.short }}
+                </span>
+                <span class="vhc-cost-chip">{{ hc.bonuses.commandCost }}đ</span>
+                <span class="vhc-counter-chip">{{ hc.bonuses.trait.counterTag }}</span>
+              </div>
+              <div class="vhc-talent">{{ hc.bonuses.trait.icon }} <b>{{ hc.bonuses.trait.name }}</b></div>
               <small v-if="hc.isOwned" class="vhc-meta">
                 Mảnh: <b>{{ hc.shards }}</b><template v-if="hc.nextNeedShards">/{{ hc.nextNeedShards }}</template>
                 · Trang bị: Lv.{{ hc.owned.weaponLv }}/{{ hc.owned.armorLv }}/{{ hc.owned.relicLv }}
@@ -1213,6 +1535,18 @@ onMounted(() => {
           >
             {{ rf.label }} <span>{{ rarityCountMap[rf.id] }}</span>
           </button>
+          <span class="filter-divider" aria-hidden="true" />
+          <button
+            v-for="af in ARCHETYPE_FILTER_TABS"
+            :key="`aa-${af.id}`"
+            type="button"
+            class="rar-filter-pill"
+            :class="{ active: appointArchFilter === af.id }"
+            :style="{ '--rfc': af.color }"
+            @click="appointArchFilter = af.id"
+          >
+            {{ af.icon }} {{ af.label }} <span>{{ archCountMap[af.id] }}</span>
+          </button>
         </div>
         <div class="hero-roster-grid">
           <button
@@ -1220,22 +1554,33 @@ onMounted(() => {
             :key="hc.id"
             type="button"
             class="hero-pick-card"
-            :class="{ current: appointCurrentHeroId === hc.id, 'is-locked': !hc.isOwned }"
+            :class="{ current: appointCurrentHeroId === hc.id, 'is-locked': !hc.isOwned, 'is-fallen': hc.isFallen }"
             :style="{ '--hc': hc.rMeta.color }"
             :disabled="army.busy"
             @click="handleSelectHeroForRole(hc)"
           >
             <div class="hpc-ava-box">
-              <img :src="hc.portrait" :alt="hc.name" class="hpc-img" decoding="async" />
+              <img :src="hc.portrait" :alt="hc.name" class="hpc-img" :class="{ fallen: hc.isFallen }" decoding="async" />
               <span class="hpc-rar-tag" :style="{ background: hc.rMeta.color }">{{ hc.rarity }}</span>
+              <span v-if="hc.isFallen" class="vhc-fallen-tag">🕯️</span>
             </div>
             <div class="hpc-info">
               <div class="hpc-head-line">
                 <b>{{ hc.name }}</b>
-                <span v-if="hc.isOwned" class="vhc-stars">{{ '★'.repeat(hc.stars) }}</span>
+                <span v-if="hc.isFallen" class="fallen-mini-chip">🕯️ Tử Trận · Bấm để Hồi Sinh</span>
+                <span v-else-if="hc.isOwned" class="vhc-stars">{{ '★'.repeat(hc.stars) }}</span>
               </div>
-              <span class="hpc-title">{{ hc.talent.icon }} {{ hc.talent.name }}</span>
-              <small v-if="hc.isOwned">{{ hc.talent.summary }}</small>
+              <div class="vhc-arch-row">
+                <span
+                  class="arch-mini-pill"
+                  :style="{ color: hc.bonuses.archetype.color, borderColor: hc.bonuses.archetype.border, background: hc.bonuses.archetype.bg }"
+                >
+                  {{ hc.bonuses.archetype.icon }} {{ hc.bonuses.archetype.short }}
+                </span>
+                <span class="vhc-cost-chip">{{ hc.bonuses.commandCost }}đ</span>
+              </div>
+              <span class="hpc-title">{{ hc.bonuses.trait.icon }} {{ hc.bonuses.trait.name }}</span>
+              <small v-if="hc.isOwned">{{ hc.bonuses.trait.description }}</small>
               <small v-else class="vhc-unlock-hint">🔒 {{ hc.unlockHint }} (Bấm để sang Điểm Tướng Đài)</small>
               <em v-if="hc.holdingRole" class="hpc-holding">Đang giữ: {{ hc.holdingRole }}</em>
             </div>
@@ -1265,6 +1610,51 @@ onMounted(() => {
           </div>
           <button type="button" class="icon-button" @click="inspectHeroId = null"><X :size="16" /></button>
         </header>
+
+        <!-- Banner Hồi Sinh nếu đang Tử Trận -->
+        <div v-if="inspectedHeroCard.isFallen" class="hdm-fallen-banner">
+          <div>
+            <b>🕯️ Võ Tướng Đang Tử Trận</b>
+            <small>{{ inspectedHeroCard.fallenReason || 'Ngã xuống nơi sa trường' }} — cần dùng {{ REVIVE_ELIXIR_META.icon }} {{ REVIVE_ELIXIR_META.name }} để trở lại đội hình!</small>
+          </div>
+          <button
+            type="button"
+            class="revive-btn lg"
+            @click="inspectHeroId = null; openReviveModal(inspectedHeroCard.id)"
+          >
+            {{ REVIVE_ELIXIR_META.icon }} Mở Hồi Hồn Đàn
+          </button>
+        </div>
+
+        <!-- Hệ Khắc Chế & Nội Tại Thực Chiến -->
+        <div class="hdm-section counter-trait-box">
+          <div class="hdm-sec-title">
+            <span>
+              <span
+                class="arch-mini-pill"
+                :style="{ color: inspectedHeroCard.bonuses.archetype.color, borderColor: inspectedHeroCard.bonuses.archetype.border, background: inspectedHeroCard.bonuses.archetype.bg }"
+              >
+                {{ inspectedHeroCard.bonuses.archetype.icon }} Hệ {{ inspectedHeroCard.bonuses.archetype.label }}
+              </span>
+              &nbsp;{{ inspectedHeroCard.bonuses.trait.icon }} <b>{{ inspectedHeroCard.bonuses.trait.name }}</b>
+            </span>
+            <small>Điểm Chỉ Huy: <b>{{ inspectedHeroCard.bonuses.commandCost }}đ</b> · Hệ số Nội Tại: ×{{ inspectedHeroCard.bonuses.trait.scale.toFixed(2) }}</small>
+          </div>
+          <p class="hdm-trait-desc">{{ inspectedHeroCard.bonuses.trait.description }}</p>
+          <div class="hdm-counter-meta">
+            <template v-if="inspectedHeroCard.bonuses.archetype.counters">
+              <span class="hcm-good">
+                ✅ Khắc hệ: <b>{{ HERO_ARCHETYPES[inspectedHeroCard.bonuses.archetype.counters].icon }} {{ HERO_ARCHETYPES[inspectedHeroCard.bonuses.archetype.counters].label }}</b> (+22% Công / -16% Địch)
+              </span>
+              <span class="hcm-bad">
+                ⚠️ Bị khắc: <b>{{ HERO_ARCHETYPES[inspectedHeroCard.bonuses.archetype.counteredBy].icon }} {{ HERO_ARCHETYPES[inspectedHeroCard.bonuses.archetype.counteredBy].label }}</b> (-16% Công)
+              </span>
+            </template>
+            <span v-else class="hcm-neutral">
+              🌿 Hệ Hậu Cần: <b>Không bị khắc hệ</b> · Chuyên khắc chế chiến thuật thực chiến!
+            </span>
+          </div>
+        </div>
 
         <!-- Thiên Phú Riêng -->
         <div class="hdm-section talent-box">
@@ -1339,6 +1729,226 @@ onMounted(() => {
             </div>
           </div>
         </div>
+      </div>
+    </div>
+    </Transition>
+    </Teleport>
+
+    <!-- POPUP HỒI HỒN ĐÀN: DÙNG CỬU CHUYỂN HOÀN HỒN ĐAN (+ MẢNH HOẶC THUẦN ĐAN) ĐỂ HỒI SINH VÕ TƯỚNG -->
+    <Teleport to="body">
+    <Transition name="float-pop" :duration="{ enter: 240, leave: 170 }">
+    <div v-if="reviveTargetCard" class="army-float-backdrop" @click.self="reviveTargetHeroId = null">
+      <div class="army-float-modal revive-modal">
+        <header class="afm-head">
+          <div class="hdm-head-left">
+            <img
+              :src="reviveTargetCard.portrait"
+              :alt="reviveTargetCard.name"
+              class="hdm-ava fallen"
+              decoding="async"
+              :style="{ borderColor: '#fb7185' }"
+            />
+            <div>
+              <span class="role-tag fallen-tag">🕯️ HỒI HỒN ĐÀN · KHỞI TỬ HOÀN SINH</span>
+              <h3>{{ reviveTargetCard.name }} <small>({{ reviveTargetCard.rarity }} · {{ '★'.repeat(reviveTargetCard.stars) }})</small></h3>
+              <span class="hdm-bio">{{ reviveTargetCard.fallenReason || 'Tử trận nơi sa trường' }}</span>
+            </div>
+          </div>
+          <button type="button" class="icon-button" @click="reviveTargetHeroId = null"><X :size="16" /></button>
+        </header>
+
+        <div class="revive-wallet-row">
+          <span>{{ REVIVE_ELIXIR_META.icon }} Hoàn Hồn Đan hiện có: <b>{{ army.heroWallet.reviveElixirs ?? 0 }}</b></span>
+          <span>🧩 Mảnh riêng: <b>{{ reviveTargetCard.shards }}</b> · 💎 Vạn năng: <b>{{ army.heroWallet.universalShards }}</b></span>
+          <span>🪙 Vàng: <b>{{ army.gold.toLocaleString('vi-VN') }}</b></span>
+        </div>
+
+        <div class="revive-methods-grid">
+          <div class="revive-method-card standard">
+            <div class="rmc-head">
+              <b>{{ REVIVE_ELIXIR_META.icon }} Luyện Hồn Chính Tông (Tiết Kiệm Đan)</b>
+              <span class="rmc-badge">Khuyên dùng</span>
+            </div>
+            <p class="rmc-cost">
+              Tiêu hao:
+              <b>{{ reviveTargetCard.reviveCost.elixirs }} {{ REVIVE_ELIXIR_META.shortName }}</b>
+              <template v-if="reviveTargetCard.reviveCost.shards > 0">
+                + <b>{{ reviveTargetCard.reviveCost.shards }} Mảnh</b> <i>(tự bù 💎)</i>
+              </template>
+              + <b>{{ reviveTargetCard.reviveCost.gold }} Vàng</b>
+            </p>
+            <button
+              type="button"
+              class="button button-full"
+              :class="canReviveHero(reviveTargetCard, 'STANDARD') ? 'button-primary' : 'button-secondary'"
+              :disabled="army.busy || !canReviveHero(reviveTargetCard, 'STANDARD')"
+              @click="handleReviveHero(reviveTargetCard.id, 'STANDARD')"
+            >
+              {{ REVIVE_ELIXIR_META.icon }} Hồi Sinh Ngay (Chính Tông)
+            </button>
+          </div>
+
+          <div
+            v-if="reviveTargetCard.reviveCost.shards > 0 || reviveTargetCard.reviveCost.fastElixirs !== reviveTargetCard.reviveCost.elixirs"
+            class="revive-method-card pure"
+          >
+            <div class="rmc-head">
+              <b>🏺 Cứu Hồn Thuần Đan (Không Tốn Mảnh &amp; Vàng)</b>
+              <span class="rmc-badge jade">Nhanh gọn</span>
+            </div>
+            <p class="rmc-cost">
+              Tiêu hao duy nhất:
+              <b>{{ reviveTargetCard.reviveCost.fastElixirs }} {{ REVIVE_ELIXIR_META.name }}</b>
+              (0 Mảnh · 0 Vàng)
+            </p>
+            <button
+              type="button"
+              class="button button-full"
+              :class="canReviveHero(reviveTargetCard, 'PURE_ELIXIR') ? 'button-primary' : 'button-secondary'"
+              :disabled="army.busy || !canReviveHero(reviveTargetCard, 'PURE_ELIXIR')"
+              @click="handleReviveHero(reviveTargetCard.id, 'PURE_ELIXIR')"
+            >
+              🏺 Hồi Sinh Bằng Thuần Đan ({{ reviveTargetCard.reviveCost.fastElixirs }} {{ REVIVE_ELIXIR_META.icon }})
+            </button>
+          </div>
+        </div>
+
+        <footer class="grm-foot">
+          <small class="grm-left">Thiếu {{ REVIVE_ELIXIR_META.shortName }}? Xem quảng cáo nhận ngay <b>+1 {{ REVIVE_ELIXIR_META.icon }} &amp; +2 💎</b> miễn phí!</small>
+          <div class="grm-btns">
+            <button
+              type="button"
+              class="pharmacy-btn ad"
+              :disabled="army.busy || !army.heroWallet.canWatchAdRevive"
+              @click="openRewardedAdModal"
+            >
+              📺 Xem QC +1 Đan ({{ army.heroWallet.adReviveToday }}/{{ army.heroWallet.adReviveLimit }})
+            </button>
+            <button type="button" class="pharmacy-btn hall" @click="reviveTargetHeroId = null; pharmacyModalOpen = true">
+              🏮 Mở Dược Đường
+            </button>
+          </div>
+        </footer>
+      </div>
+    </div>
+    </Transition>
+    </Teleport>
+
+    <!-- POPUP HỒI HỒN DƯỢC ĐƯỜNG & THƯƠNG HỘI LINH ĐAN (QUẢNG CÁO + SẴN KHUNG NẠP GAME SAU NÀY) -->
+    <Teleport to="body">
+    <Transition name="float-pop" :duration="{ enter: 240, leave: 170 }">
+    <div v-if="pharmacyModalOpen" class="army-float-backdrop" @click.self="pharmacyModalOpen = false">
+      <div class="army-float-modal pharmacy-modal">
+        <header class="afm-head">
+          <div>
+            <span class="role-tag">🏮 THÁI Y VIỆN · HỒI HỒN DƯỢC ĐƯỜNG</span>
+            <h3>{{ REVIVE_ELIXIR_META.icon }} {{ REVIVE_ELIXIR_META.name }}</h3>
+          </div>
+          <button type="button" class="icon-button" @click="pharmacyModalOpen = false"><X :size="16" /></button>
+        </header>
+
+        <p class="appoint-sub">{{ REVIVE_ELIXIR_META.desc }}</p>
+
+        <!-- Danh sách tướng đang tử trận -->
+        <div class="hdm-section">
+          <div class="hdm-sec-title">
+            <span>🕯️ Danh Sách Võ Tướng Tử Trận ({{ fallenHeroCards.length }})</span>
+            <small>Đang có: <b>{{ army.heroWallet.reviveElixirs ?? 0 }} {{ REVIVE_ELIXIR_META.icon }}</b></small>
+          </div>
+          <div v-if="fallenHeroCards.length" class="pharmacy-fallen-list">
+            <div v-for="fc in fallenHeroCards" :key="`pf-${fc.id}`" class="pf-row">
+              <img :src="fc.portrait" :alt="fc.name" class="pf-ava" decoding="async" />
+              <div class="pf-info">
+                <b>{{ fc.name }} <em :style="{ color: fc.rMeta.color }">({{ fc.rarity }} · {{ '★'.repeat(fc.stars) }})</em></b>
+                <small>{{ fc.fallenReason || 'Tử trận nơi sa trường' }}</small>
+              </div>
+              <button type="button" class="revive-btn" @click="pharmacyModalOpen = false; openReviveModal(fc.id)">
+                {{ REVIVE_ELIXIR_META.icon }} Hồi Sinh
+              </button>
+            </div>
+          </div>
+          <p v-else class="pf-empty">✨ Toàn quân bình an vô sự — chưa có võ tướng nào tử trận!</p>
+        </div>
+
+        <!-- Kênh nhận miễn phí: Xem Quảng Cáo -->
+        <div class="hdm-section ad-channel-box">
+          <div class="hdm-sec-title">
+            <span>📺 Thái Y Trợ Duyên (Xem Quảng Cáo Nhận Linh Đan Miễn Phí)</span>
+            <small>Hôm nay: <b>{{ army.heroWallet.adReviveToday }}/{{ army.heroWallet.adReviveLimit }} lượt</b></small>
+          </div>
+          <div class="ad-channel-row">
+            <div class="acr-copy">
+              <b>Mỗi lượt xem nhận ngay +{{ REVIVE_ELIXIR_META.adReward.reviveElixirs }} {{ REVIVE_ELIXIR_META.icon }} {{ REVIVE_ELIXIR_META.name }} + {{ REVIVE_ELIXIR_META.adReward.universalShards }} 💎 Mảnh Vạn Năng</b>
+              <small>Ngoài ra Sự Kiện Hàng Ngày tặng +1 Hoàn Hồn Đan và Rương Chiến Lợi cũng có tỷ lệ mở ra Hoàn Hồn Đan!</small>
+            </div>
+            <button
+              type="button"
+              class="button button-primary sm"
+              :disabled="army.busy || !army.heroWallet.canWatchAdRevive"
+              @click="openRewardedAdModal"
+            >
+              📺 {{ army.heroWallet.canWatchAdRevive ? 'Xem Quảng Cáo (5s)' : 'Đã hết lượt hôm nay' }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Kênh thương mại hóa sau này: Thương Hội Dược Đường -->
+        <div class="hdm-section">
+          <div class="hdm-sec-title">
+            <span>🏺 Thương Hội Dược Đường (Nạp Ngọc · Sắp Ra Mắt)</span>
+            <small>Khung sẵn sàng tích hợp cổng thanh toán</small>
+          </div>
+          <div class="shop-pkg-grid">
+            <div v-for="pkg in REVIVE_ELIXIR_META.shopPackages" :key="pkg.id" class="shop-pkg-card">
+              <span class="spk-badge">{{ pkg.badge }}</span>
+              <div class="spk-ico">{{ pkg.icon }}</div>
+              <b>{{ pkg.name }}</b>
+              <small>+{{ pkg.elixirs }} {{ REVIVE_ELIXIR_META.shortName }} · +{{ pkg.universalShards }} 💎</small>
+              <button type="button" class="spk-btn" disabled>{{ pkg.priceLabel }}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    </Transition>
+    </Teleport>
+
+    <!-- POPUP XEM QUẢNG CÁO NHẬN LINH ĐAN (5S ĐẾM NGƯỢC · SẴN HOOK SDK QUẢNG CÁO THẬT) -->
+    <Teleport to="body">
+    <Transition name="float-pop" :duration="{ enter: 240, leave: 170 }">
+    <div v-if="adModalOpen" class="army-float-backdrop">
+      <div class="army-float-modal ad-watch-modal">
+        <header class="afm-head">
+          <div>
+            <span class="role-tag">📺 THÁI Y TRỢ DUYÊN · QUẢNG CÁO THƯỞNG</span>
+            <h3>Luyện Chế {{ REVIVE_ELIXIR_META.icon }} {{ REVIVE_ELIXIR_META.name }}</h3>
+          </div>
+          <button type="button" class="icon-button" :disabled="adClaiming" @click="closeAdModal"><X :size="16" /></button>
+        </header>
+
+        <div class="ad-stage-card">
+          <div class="ad-lotus-emblem">{{ REVIVE_ELIXIR_META.icon }}</div>
+          <p class="ad-tip-copy">{{ adTipText }}</p>
+          <div class="ad-progress-track">
+            <div class="ad-progress-fill" :style="{ width: `${Math.round(((5 - adCountdown) / 5) * 100)}%` }" />
+          </div>
+          <small class="ad-countdown-note">
+            <template v-if="adCountdown > 0">⏳ Đang luyện đan... còn <b>{{ adCountdown }} giây</b> để nhận thưởng</template>
+            <template v-else>✨ Đan đã thành! Bấm nhận ngay <b>+1 {{ REVIVE_ELIXIR_META.icon }} {{ REVIVE_ELIXIR_META.name }} &amp; +2 💎</b></template>
+          </small>
+        </div>
+
+        <footer class="grm-foot">
+          <button type="button" class="button button-secondary" :disabled="adClaiming" @click="closeAdModal">Đóng</button>
+          <button
+            type="button"
+            class="button button-primary"
+            :disabled="adCountdown > 0 || adClaiming"
+            @click="confirmClaimAdElixir"
+          >
+            {{ adClaiming ? 'Đang nhận...' : adCountdown > 0 ? `Chờ ${adCountdown}s...` : `🪷 Nhận +1 Hoàn Hồn Đan & +2💎` }}
+          </button>
+        </footer>
       </div>
     </div>
     </Transition>
@@ -3730,5 +4340,780 @@ onMounted(() => {
 .float-pop-leave-to .army-float-modal {
   transform: translate3d(0, 8px, 0) scale(0.97);
   opacity: 0;
+}
+
+/* ==================== HỆ KHẮC CHẾ 4 HỆ & THỐNG SOÁI HỢP TRẬN (GPU 60FPS, 0 BLUR) ==================== */
+.generals-tab-wrap {
+  display: grid;
+  gap: 14px;
+}
+
+.hero-synergy-panel {
+  display: grid;
+  gap: 10px;
+  padding: 13px 15px;
+  border-radius: 14px;
+  border: 1px solid rgba(216, 174, 98, 0.34);
+  background: linear-gradient(155deg, rgba(30, 22, 14, 0.96), rgba(16, 12, 9, 0.98));
+}
+
+.hsp-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.hsp-cycle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.hsp-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #f6e2b4;
+  margin-right: 2px;
+}
+
+.arch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.arch-mini-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.hsp-mult {
+  font-style: normal;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #6ee7b7;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+}
+
+.hsp-haucan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.hsp-haucan small {
+  font-size: 11.5px;
+  color: #b8c2cc;
+}
+
+.hsp-live {
+  display: grid;
+  gap: 8px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(216, 174, 98, 0.18);
+}
+
+.hsp-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.hsp-count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 11.5px;
+  color: var(--ac, #e2e8f0);
+}
+
+.hsp-count-pill.zero {
+  opacity: 0.52;
+  border-style: dashed;
+}
+
+.hsp-cost-pill {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(216, 174, 98, 0.35);
+  background: rgba(216, 174, 98, 0.1);
+  font-size: 12px;
+  color: #f6e2b4;
+}
+
+.hsp-cost-pill.lean {
+  border-color: rgba(52, 211, 153, 0.52);
+  background: rgba(16, 185, 129, 0.15);
+  color: #6ee7b7;
+}
+
+.hsp-cost-pill.heavy {
+  border-color: rgba(251, 113, 133, 0.52);
+  background: rgba(225, 29, 72, 0.15);
+  color: #fda4af;
+}
+
+.hsp-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hsp-badge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  border: 1px solid;
+}
+
+.hsp-badge.good {
+  border-color: rgba(52, 211, 153, 0.42);
+  background: rgba(16, 185, 129, 0.12);
+  color: #a7f3d0;
+}
+
+.hsp-badge.warn {
+  border-color: rgba(251, 191, 36, 0.42);
+  background: rgba(217, 119, 6, 0.12);
+  color: #fde68a;
+}
+
+.hsp-badge small {
+  color: #d6d3d1;
+  font-size: 11px;
+}
+
+.gen-trait-box {
+  display: grid;
+  gap: 3px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(216, 174, 98, 0.22);
+  background: rgba(12, 10, 8, 0.55);
+}
+
+.gtb-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.gtb-head b {
+  color: #fef08a;
+}
+
+.gtb-head span {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #6ee7b7;
+}
+
+.gen-trait-box small {
+  font-size: 11px;
+  line-height: 1.38;
+  color: #cbd5e1;
+}
+
+.filter-divider {
+  width: 1px;
+  height: 20px;
+  background: rgba(216, 174, 98, 0.25);
+  margin: 0 2px;
+}
+
+.vhc-arch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin: 2px 0;
+}
+
+.vhc-cost-chip {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(216, 174, 98, 0.32);
+  background: rgba(216, 174, 98, 0.1);
+  color: #f6e2b4;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.vhc-counter-chip {
+  font-size: 10.5px;
+  color: #93c5fd;
+  font-weight: 600;
+}
+
+.counter-trait-box {
+  border-color: rgba(56, 189, 248, 0.35) !important;
+  background: rgba(14, 24, 38, 0.72) !important;
+}
+
+.hdm-trait-desc {
+  margin: 6px 0 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #e2e8f0;
+}
+
+.hdm-counter-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.hcm-good {
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  color: #a7f3d0;
+}
+
+.hcm-bad {
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: rgba(225, 29, 72, 0.14);
+  border: 1px solid rgba(251, 113, 133, 0.38);
+  color: #fecdd3;
+}
+
+.hcm-neutral {
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.38);
+  color: #6ee7b7;
+}
+
+/* ==================== HỒI HỒN DƯỢC ĐƯỜNG & SINH TỬ SA TRƯỜNG (GPU 60FPS, 0 BLUR, 0 FILTER) ==================== */
+.hsp-pharmacy-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(52, 211, 153, 0.32);
+  background: rgba(6, 40, 32, 0.55);
+}
+
+.hsp-pharmacy-strip.has-fallen {
+  border-color: rgba(251, 113, 133, 0.58);
+  background: rgba(95, 16, 28, 0.45);
+}
+
+.hps-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.elixir-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(52, 211, 153, 0.52);
+  background: rgba(16, 185, 129, 0.16);
+  color: #a7f3d0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.elixir-pill b {
+  color: #fef08a;
+  font-size: 13px;
+}
+
+.fallen-alert-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 113, 133, 0.65);
+  background: rgba(225, 29, 72, 0.22);
+  color: #fecdd3;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hps-hint {
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.hps-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.pharmacy-btn {
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.pharmacy-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.pharmacy-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pharmacy-btn.ad {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(180, 120, 18, 0.28);
+  color: #fef08a;
+}
+
+.pharmacy-btn.hall {
+  border-color: rgba(52, 211, 153, 0.52);
+  background: rgba(16, 185, 129, 0.18);
+  color: #a7f3d0;
+}
+
+.gen-card.is-fallen {
+  border-color: rgba(251, 113, 133, 0.62) !important;
+  background: linear-gradient(160deg, rgba(44, 16, 22, 0.94), rgba(18, 11, 13, 0.98)) !important;
+}
+
+.hero-portrait-img.fallen,
+.vhc-img.fallen,
+.hpc-img.fallen,
+.hdm-ava.fallen {
+  opacity: 0.44;
+}
+
+.portrait-fallen-seal {
+  position: absolute;
+  inset: auto 4px 4px 4px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  background: rgba(159, 18, 57, 0.92);
+  border: 1px solid rgba(253, 164, 175, 0.72);
+  color: #fff1f2;
+  font-size: 9.5px;
+  font-weight: 800;
+  text-align: center;
+  letter-spacing: 0.03em;
+}
+
+.gen-head-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.revive-btn {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(52, 211, 153, 0.65);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.34), rgba(217, 119, 6, 0.3));
+  color: #ecfdf5;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+
+.revive-btn.lg {
+  padding: 7px 14px;
+  font-size: 12.5px;
+}
+
+.revive-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.gen-fallen-strip {
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  background: rgba(136, 19, 55, 0.25);
+  color: #fecdd3;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.rh-res-card.lotus-glow {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: linear-gradient(145deg, rgba(10, 48, 38, 0.62), rgba(14, 18, 22, 0.92));
+}
+
+.rh-act-btn.pharmacy {
+  border-color: rgba(52, 211, 153, 0.52);
+  background: rgba(16, 185, 129, 0.2);
+  color: #a7f3d0;
+}
+
+.vault-hero-card.is-fallen,
+.hero-pick-card.is-fallen {
+  border-color: rgba(251, 113, 133, 0.58) !important;
+}
+
+.vhc-fallen-tag {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: 3px;
+  padding: 2px 3px;
+  border-radius: 5px;
+  background: rgba(159, 18, 57, 0.92);
+  color: #fff1f2;
+  font-size: 9px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.fallen-mini-chip {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(225, 29, 72, 0.22);
+  border: 1px solid rgba(251, 113, 133, 0.55);
+  color: #fecdd3;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.hdm-fallen-banner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(251, 113, 133, 0.55);
+  background: rgba(136, 19, 55, 0.26);
+}
+
+.hdm-fallen-banner b {
+  display: block;
+  color: #fda4af;
+  font-size: 13px;
+}
+
+.hdm-fallen-banner small {
+  color: #ffe4e6;
+  font-size: 11.5px;
+}
+
+.fallen-tag {
+  background: rgba(225, 29, 72, 0.24) !important;
+  border-color: rgba(251, 113, 133, 0.6) !important;
+  color: #fecdd3 !important;
+}
+
+.revive-modal,
+.pharmacy-modal {
+  width: min(640px, 95vw);
+}
+
+.ad-watch-modal {
+  width: min(490px, 94vw);
+}
+
+.revive-wallet-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(216, 174, 98, 0.25);
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.revive-wallet-row b {
+  color: #fef08a;
+}
+
+.revive-methods-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.revive-method-card {
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(216, 174, 98, 0.34);
+  background: rgba(22, 18, 13, 0.9);
+}
+
+.revive-method-card.pure {
+  border-color: rgba(52, 211, 153, 0.42);
+  background: rgba(10, 32, 28, 0.85);
+}
+
+.rmc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #fef08a;
+}
+
+.rmc-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(250, 204, 21, 0.18);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+}
+
+.rmc-badge.jade {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+.rmc-cost {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #e2e8f0;
+}
+
+.pharmacy-fallen-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pf-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(251, 113, 133, 0.36);
+  background: rgba(88, 16, 28, 0.3);
+}
+
+.pf-ava {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  object-fit: cover;
+  opacity: 0.65;
+  border: 1px solid rgba(251, 113, 133, 0.55);
+}
+
+.pf-info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.pf-info b {
+  font-size: 13px;
+  color: #fff1f2;
+}
+
+.pf-info em {
+  font-style: normal;
+  font-size: 11.5px;
+}
+
+.pf-info small {
+  font-size: 11.5px;
+  color: #fecdd3;
+}
+
+.pf-empty {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: #6ee7b7;
+}
+
+.ad-channel-box {
+  border-color: rgba(250, 204, 21, 0.42) !important;
+  background: rgba(54, 36, 10, 0.45) !important;
+}
+
+.ad-channel-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.acr-copy {
+  flex: 1;
+  min-width: 200px;
+  display: grid;
+  gap: 3px;
+}
+
+.acr-copy b {
+  font-size: 12.5px;
+  color: #fef08a;
+}
+
+.acr-copy small {
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.shop-pkg-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 8px;
+}
+
+@media (max-width: 600px) {
+  .shop-pkg-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.shop-pkg-card {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 12px 10px;
+  border-radius: 11px;
+  border: 1px solid rgba(216, 174, 98, 0.3);
+  background: rgba(18, 16, 14, 0.85);
+  text-align: center;
+}
+
+.spk-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.16);
+  color: #fde047;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.spk-ico {
+  font-size: 26px;
+}
+
+.shop-pkg-card b {
+  font-size: 12.5px;
+  color: #fef08a;
+}
+
+.shop-pkg-card small {
+  font-size: 11px;
+  color: #a7f3d0;
+}
+
+.spk-btn {
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px dashed rgba(216, 174, 98, 0.4);
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: not-allowed;
+}
+
+.ad-stage-card {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 20px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  background: linear-gradient(155deg, rgba(36, 26, 14, 0.94), rgba(14, 18, 26, 0.96));
+  text-align: center;
+}
+
+.ad-lotus-emblem {
+  font-size: 44px;
+  line-height: 1;
+}
+
+.ad-tip-copy {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #f8fafc;
+}
+
+.ad-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.ad-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #10b981, #facc15);
+  transition: width 0.3s linear;
+}
+
+.ad-countdown-note {
+  font-size: 12px;
+  color: #fde68a;
 }
 </style>

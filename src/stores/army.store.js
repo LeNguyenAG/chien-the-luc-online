@@ -2,7 +2,7 @@ import { reactive } from 'vue';
 import api, { apiError } from '../api/axios.js';
 import { t } from '../i18n/index.js';
 import { createDefaultCitadelUpgrades } from '../data/campaign.data.js';
-import { GENERAL_HERO_BY_ID } from '../data/generalsRoster.data.js';
+import { GENERAL_HERO_BY_ID, REVIVE_ELIXIR_META } from '../data/generalsRoster.data.js';
 import { useCampaignStore } from './campaign.store.js';
 
 const campaign = useCampaignStore();
@@ -24,6 +24,10 @@ const state = reactive({
     chests: 0,
     universalShards: 0,
     forgeStones: 0,
+    reviveElixirs: 2,
+    adReviveToday: 0,
+    adReviveLimit: 3,
+    canWatchAdRevive: true,
     pitySr: 0,
     pityUr: 0,
     lastEventClaimDate: null,
@@ -141,6 +145,10 @@ const state = reactive({
       chests: 0,
       universalShards: 0,
       forgeStones: 0,
+      reviveElixirs: 2,
+      adReviveToday: 0,
+      adReviveLimit: 3,
+      canWatchAdRevive: true,
       pitySr: 0,
       pityUr: 0,
       lastEventClaimDate: null,
@@ -302,7 +310,7 @@ const state = reactive({
     try {
       const { data } = await api.post('/player/heroes/claim-daily-event');
       if (data?.profile) state.applyProfile(data.profile);
-      state.notice = '🎁 Đã nhận Quà Sự Kiện hôm nay: +2 Lệnh Chiêu Mộ, +1 Rương, +10 Đá Rèn!';
+      state.notice = `🎁 Đã nhận Quà Sự Kiện hôm nay: +2 Lệnh Chiêu Mộ, +1 Rương, +10 Đá Rèn, +1 ${REVIVE_ELIXIR_META.icon} ${REVIVE_ELIXIR_META.name}!`;
       return data;
     } catch (err) {
       state.error = apiError(err, 'Không thể nhận quà sự kiện hôm nay.');
@@ -368,6 +376,66 @@ const state = reactive({
       return data;
     } catch (err) {
       state.error = apiError(err, 'Không thể rèn trang bị.');
+      throw err;
+    } finally {
+      state.busy = false;
+    }
+  },
+
+  async markHeroesFallen(fallenEntries = []) {
+    const clean = (Array.isArray(fallenEntries) ? fallenEntries : [])
+      .map((item) => (typeof item === 'string'
+        ? { heroId: item, reason: 'Tử trận nơi sa trường' }
+        : { heroId: item?.heroId, reason: item?.reason || 'Tử trận nơi sa trường' }))
+      .filter((x) => x.heroId && GENERAL_HERO_BY_ID[x.heroId]);
+    if (!clean.length) return null;
+
+    // Cập nhật tức thì ở local để trận kế tiếp đồng bộ ngay lập tức
+    const nowIso = new Date().toISOString();
+    for (const entry of clean) {
+      const target = state.ownedHeroes.find((h) => h.heroId === entry.heroId);
+      if (target && !target.isFallen) {
+        target.isFallen = true;
+        target.fallenAt = nowIso;
+        target.fallenReason = entry.reason;
+      }
+    }
+    try {
+      const { data } = await api.post('/player/heroes/mark-fallen', { fallen: clean });
+      if (data?.profile) state.applyProfile(data.profile);
+      return data;
+    } catch {
+      return null;
+    }
+  },
+
+  async reviveHero(heroId, mode = 'STANDARD') {
+    state.busy = true;
+    state.clearFeedback();
+    try {
+      const { data } = await api.post(`/player/heroes/${encodeURIComponent(heroId)}/revive`, { mode });
+      if (data?.profile) state.applyProfile(data.profile);
+      state.notice = `${REVIVE_ELIXIR_META.icon} Đã dùng ${REVIVE_ELIXIR_META.name} hồi sinh ${data.heroName || 'võ tướng'}! Sẵn sàng tái xuất sa trường!`;
+      return data;
+    } catch (err) {
+      state.error = apiError(err, 'Không thể hồi sinh võ tướng lúc này.');
+      throw err;
+    } finally {
+      state.busy = false;
+    }
+  },
+
+  async claimAdElixir(placement = 'REVIVE_PHARMACY') {
+    state.busy = true;
+    state.clearFeedback();
+    try {
+      const { data } = await api.post('/player/heroes/claim-ad-elixir', { placement });
+      if (data?.profile) state.applyProfile(data.profile);
+      const r = data?.reward || REVIVE_ELIXIR_META.adReward;
+      state.notice = `${REVIVE_ELIXIR_META.icon} Đã nhận +${r.reviveElixirs} ${REVIVE_ELIXIR_META.name} & +${r.universalShards} 💎 Mảnh Vạn Năng từ Dược Đường!`;
+      return data;
+    } catch (err) {
+      state.error = apiError(err, 'Không thể nhận linh đan lúc này.');
       throw err;
     } finally {
       state.busy = false;

@@ -22,6 +22,12 @@ import {
   sumUnitMix,
 } from '../data/conquestEngine.js';
 import { GENERAL_ROLE_META } from '../stores/campaign.store.js';
+import {
+  evaluateConvoyHeroModifiers,
+  evaluateHeroMatchup,
+  getHeroArchetype,
+  getHeroById,
+} from '../data/generalsRoster.data.js';
 import { GeneralBannerIcon, OutpostIcon, UnitIcon } from './icons/index.js';
 import { t } from '../i18n/index.js';
 
@@ -51,6 +57,8 @@ const props = defineProps({
   unitSkills: { type: Object, default: () => ({}) },
   initialRatio: { type: Number, default: 0.5 },
   grainEconomy: { type: Object, default: null },
+  isNight: { type: Boolean, default: false },
+  lineupGrainUpkeepMult: { type: Number, default: 1 },
 });
 
 const emit = defineEmits(['confirm', 'cancel', 'open-supply']);
@@ -179,9 +187,13 @@ const skillEff = computed(() =>
   collectSkillEffects(chosenGeneral.value?.skills || [], props.unitSkills || {}),
 );
 
+const heroConvoyMods = computed(() =>
+  evaluateConvoyHeroModifiers(chosenGeneral.value, { isNight: Boolean(props.isNight) }),
+);
+
 const speedMult = computed(() => {
   if (totalSelected.value <= 0) return 0;
-  return computeConvoySpeedMult(selectedUnits, props.unitSkills || {}) * (1 + skillEff.value.marchSpeedPct);
+  return computeConvoySpeedMult(selectedUnits, props.unitSkills || {}) * (1 + skillEff.value.marchSpeedPct + (heroConvoyMods.value.speedBonus || 0));
 });
 
 const estimatedSpeed = computed(() => Math.round(props.baseSpeed * speedMult.value * 10) / 10);
@@ -203,7 +215,39 @@ const neededGrain = computed(() =>
 );
 const carriedGrain = computed(() => Math.min(cityGrain.value, neededGrain.value));
 const remainingCityGrain = computed(() => Math.max(0, cityGrain.value - carriedGrain.value));
-const grainUpkeepMult = computed(() => Number(skillEff.value.grainUpkeepMult || 1));
+const grainUpkeepMult = computed(() =>
+  Number(skillEff.value.grainUpkeepMult || 1)
+  * Number(heroConvoyMods.value.grainUpkeepMult || 1)
+  * Number(props.lineupGrainUpkeepMult || 1),
+);
+
+const enemyTargetGenerals = computed(() =>
+  !props.toNode?.isAlly && Array.isArray(props.toNode?.enemyGenerals) ? props.toNode.enemyGenerals : [],
+);
+
+function getGenArchetype(g) {
+  return getHeroArchetype(g?.heroId || getHeroById(null, g?.role)?.id);
+}
+
+function getGeneralMatchupPreview(g) {
+  if (!g || props.toNode?.isAlly) return null;
+  const res = evaluateHeroMatchup({
+    attGeneral: g,
+    defGenerals: enemyTargetGenerals.value,
+    attUnits: selectedUnits,
+    defUnits: props.toNode?.units || null,
+    attTroops: totalSelected.value,
+    defTroops: Number(props.toNode?.troops || 0),
+    isNight: Boolean(props.isNight),
+    isMidRoad: false,
+    isSiege: true,
+  });
+  if (!res.tag && res.status === 'NEUTRAL') return null;
+  return {
+    status: res.status,
+    tag: res.tag || (res.attMult > 1.08 ? `⚔️ Ưu Thế +${Math.round((res.attMult - 1) * 100)}%` : ''),
+  };
+}
 const estTravelSec = computed(() =>
   props.distancePx > 0 && estimatedSpeed.value > 0 ? Math.round(props.distancePx / estimatedSpeed.value) : 0,
 );
@@ -383,6 +427,20 @@ watch(
               <small>{{ selectedGeneralRole ? t('deploy.oneGenSelected') : t('deploy.stayDefend') }}</small>
             </div>
 
+            <div v-if="enemyTargetGenerals.length" class="enemy-guard-strip">
+              <span>🎯 Tướng địch thủ thành:</span>
+              <div class="enemy-guard-pills">
+                <span
+                  v-for="eg in enemyTargetGenerals"
+                  :key="`eg-${eg.role}-${eg.heroId}`"
+                  class="enemy-guard-pill"
+                  :style="{ borderColor: getGenArchetype(eg).border, color: getGenArchetype(eg).color, background: getGenArchetype(eg).bg }"
+                >
+                  {{ getGenArchetype(eg).icon }} {{ eg.name }} ({{ getGenArchetype(eg).short }})
+                </span>
+              </div>
+            </div>
+
             <div v-if="!stationedGenerals.length && !fallenGenerals.length && !elsewhereGenerals.length" class="gen-empty">
               {{ t('deploy.noGenerals') }}
             </div>
@@ -399,8 +457,21 @@ watch(
                 <input type="checkbox" :checked="selectedGeneralRole === g.role" tabindex="-1" readonly />
                 <GeneralBannerIcon :role="g.role" :size="22" />
                 <div class="g-info">
-                  <b>{{ g.name }}</b>
-                  <small>HP {{ Math.round(g.hp ?? 100) }}/{{ Math.round(g.maxHp ?? 120) }}</small>
+                  <div class="g-name-row">
+                    <b>{{ g.name }}</b>
+                    <span
+                      class="g-arch-pill"
+                      :style="{ color: getGenArchetype(g).color, borderColor: getGenArchetype(g).border, background: getGenArchetype(g).bg }"
+                    >
+                      {{ getGenArchetype(g).icon }} {{ getGenArchetype(g).short }}
+                    </span>
+                  </div>
+                  <small>
+                    HP {{ Math.round(g.hp ?? 100) }}/{{ Math.round(g.maxHp ?? 120) }}
+                    <template v-if="getGeneralMatchupPreview(g)?.tag">
+                      · <em class="g-match-tag" :class="getGeneralMatchupPreview(g).status.toLowerCase()">{{ getGeneralMatchupPreview(g).tag }}</em>
+                    </template>
+                  </small>
                 </div>
                 <em class="g-state">
                   <Swords v-if="selectedGeneralRole === g.role" :size="11" />
@@ -768,6 +839,67 @@ watch(
   align-items: center;
   font-size: 12px;
   color: #d8c8ad;
+}
+
+.enemy-guard-strip {
+  display: grid;
+  gap: 5px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(251, 113, 133, 0.3);
+  background: rgba(225, 29, 72, 0.08);
+  font-size: 11px;
+  color: #fda4af;
+}
+
+.enemy-guard-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.enemy-guard-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.g-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.g-arch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.g-match-tag {
+  font-style: normal;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.g-match-tag.counter {
+  color: #6ee7b7;
+}
+
+.g-match-tag.countered {
+  color: #fda4af;
 }
 
 .gen-section-head span {

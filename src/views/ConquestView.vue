@@ -35,7 +35,7 @@ import { useAuthStore } from '../stores/auth.store.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
 import { useCampaignStore } from '../stores/campaign.store.js';
 import { useArmyStore } from '../stores/army.store.js';
-import { buildFreshBotGeneralsFromRoster, computeHeroPowerBonuses, getHeroById } from '../data/generalsRoster.data.js';
+import { buildFreshBotGeneralsFromRoster, computeHeroPowerBonuses, evaluateLineupSynergy, getHeroById, REVIVE_ELIXIR_META } from '../data/generalsRoster.data.js';
 import { useStrategyStore } from '../stores/strategy.store.js';
 import RankBadge from '../components/icons/RankBadge.vue';
 import {
@@ -1276,11 +1276,15 @@ const battleConfig = computed(() => {
     const botGenerals = buildFreshBotGeneralsFromRoster(allowedBotRoles, cs.id, bot.generalLevel || 1);
     const playerUnitSkills = Object.fromEntries((army.units || []).map((u) => [u.unitId, u.skills || []]));
     const ownedMap = Object.fromEntries((army.ownedHeroes || []).map((h) => [h.heroId, h]));
-    // CHỈ xuất trận đúng những chức vụ đã MỞ KHÓA & BỔ NHIỆM trong Quân Doanh (cộng đủ Thiên Phú + Sao + 3 Món Trang Bị!)
+    // CHỈ xuất trận đúng những chức vụ đã MỞ KHÓA, BỔ NHIỆM & CÒN SỐNG (loại bỏ tướng đang Tử Trận!)
     const unlockedArmyGens = (army.generals || []).filter((g) => g.isUnlocked);
+    const livingArmyGens = unlockedArmyGens.filter((ag) => {
+      const h = getHeroById(ag.heroId, ag.role);
+      return !ownedMap[h.id]?.isFallen;
+    });
     const heroTalentTotals = { attackPct: 0, defensePct: 0, regenPct: 0, marchSpeedPct: 0, grainBonus: 0 };
     const playerGenerals = unlockedArmyGens.length
-      ? unlockedArmyGens.map((ag) => {
+      ? livingArmyGens.map((ag) => {
           const hero = getHeroById(ag.heroId, ag.role);
           const hb = computeHeroPowerBonuses(hero.id, ownedMap[hero.id] || null);
           heroTalentTotals.attackPct += hb.talentMods.attackPct;
@@ -1292,6 +1296,7 @@ const battleConfig = computed(() => {
           return {
             role: ag.role,
             heroId: hero.id,
+            archetype: hero.archetype,
             name: ag.customName || hero.name,
             portrait: hero.portrait,
             rarity: hero.rarity,
@@ -1309,6 +1314,12 @@ const battleConfig = computed(() => {
           };
         })
       : [buildFreshBotGeneralsFromRoster(['CHU_CONG'], 'player_default', 1)[0]];
+    const playerSynergy = evaluateLineupSynergy(playerGenerals);
+    heroTalentTotals.attackPct += playerSynergy.mods.attackPct;
+    heroTalentTotals.defensePct += playerSynergy.mods.defensePct;
+    heroTalentTotals.regenPct += playerSynergy.mods.regenPct;
+    heroTalentTotals.marchSpeedPct += playerSynergy.mods.marchSpeedPct;
+    heroTalentTotals.grainBonus += playerSynergy.mods.grainBonus;
 
     return {
       controlMode: 'PVE_1P',
@@ -1331,12 +1342,13 @@ const battleConfig = computed(() => {
           militaryScore: Number(playerRec.militaryScore || 0),
           carryoverReserve: Number(pBonus.bonusReserve || 0),
           campaignBonusReserve: Number(pBonus.bonusReserve || 0),
-          startingGrain: 1200 + Math.min(1200, heroTalentTotals.grainBonus),
+          startingGrain: 1200 + Math.min(1400, heroTalentTotals.grainBonus),
+          lineupGrainUpkeepMult: playerSynergy.mods.grainUpkeepMult || 1,
           campaignMods: {
-            attackBonus: pBonus.attackPct + Math.min(0.35, heroTalentTotals.attackPct),
-            defenseBonus: pBonus.defensePct + Math.min(0.35, heroTalentTotals.defensePct),
-            regenPct: pBonus.regenPct + Math.min(0.35, heroTalentTotals.regenPct),
-            marchSpeedPct: pBonus.generalBuffPct * 0.25 + Math.min(0.25, heroTalentTotals.marchSpeedPct),
+            attackBonus: pBonus.attackPct + Math.min(0.4, heroTalentTotals.attackPct),
+            defenseBonus: pBonus.defensePct + Math.min(0.4, heroTalentTotals.defensePct),
+            regenPct: pBonus.regenPct + Math.min(0.4, heroTalentTotals.regenPct),
+            marchSpeedPct: pBonus.generalBuffPct * 0.25 + Math.min(0.3, heroTalentTotals.marchSpeedPct),
           },
           aiExp: 0,
           unitSkills: playerUnitSkills,
@@ -1442,9 +1454,13 @@ const battleConfig = computed(() => {
             : `${labelBase} (${effectiveAiMeta.label})`;
     const unlockedMyGens = (army.generals || []).filter((g) => g.isUnlocked);
     const ownedMap = Object.fromEntries((army.ownedHeroes || []).map((h) => [h.heroId, h]));
+    const livingMyGens = unlockedMyGens.filter((ag) => {
+      const h = getHeroById(ag.heroId, ag.role);
+      return !ownedMap[h.id]?.isFallen;
+    });
     const myTalentTotals = { attackPct: 0, defensePct: 0, regenPct: 0, marchSpeedPct: 0, grainBonus: 0 };
     const myAppointedGenerals = unlockedMyGens.length
-      ? unlockedMyGens.map((ag) => {
+      ? livingMyGens.map((ag) => {
           const hero = getHeroById(ag.heroId, ag.role);
           const hb = computeHeroPowerBonuses(hero.id, ownedMap[hero.id] || null);
           myTalentTotals.attackPct += hb.talentMods.attackPct;
@@ -1456,6 +1472,7 @@ const battleConfig = computed(() => {
           return {
             role: ag.role,
             heroId: hero.id,
+            archetype: hero.archetype,
             name: ag.customName || hero.name,
             portrait: hero.portrait,
             rarity: hero.rarity,
@@ -1473,6 +1490,12 @@ const battleConfig = computed(() => {
           };
         })
       : [buildFreshBotGeneralsFromRoster(['CHU_CONG'], 'player_default', 1)[0]];
+    const mySynergy = evaluateLineupSynergy(myAppointedGenerals);
+    myTalentTotals.attackPct += mySynergy.mods.attackPct;
+    myTalentTotals.defensePct += mySynergy.mods.defensePct;
+    myTalentTotals.regenPct += mySynergy.mods.regenPct;
+    myTalentTotals.marchSpeedPct += mySynergy.mods.marchSpeedPct;
+    myTalentTotals.grainBonus += mySynergy.mods.grainBonus;
     const botRosterRoles = unlockedMyGens.length
       ? unlockedMyGens.map((ag) => ag.role)
       : ['CHU_CONG'];
@@ -1498,12 +1521,13 @@ const battleConfig = computed(() => {
         campaignMods: { ...effectiveAiMeta.mods },
         aiExp: isOfflineGarrisonDefense ? 0 : Math.max(Number(p.record?.aiExp || 0), effectiveAiMeta.aiExp),
       } : {
-        startingGrain: 1200 + Math.min(1000, myTalentTotals.grainBonus),
+        startingGrain: 1200 + Math.min(1200, myTalentTotals.grainBonus),
+        lineupGrainUpkeepMult: mySynergy.mods.grainUpkeepMult || 1,
         campaignMods: {
-          attackBonus: Math.min(0.28, myTalentTotals.attackPct),
-          defenseBonus: Math.min(0.28, myTalentTotals.defensePct),
-          regenPct: Math.min(0.28, myTalentTotals.regenPct),
-          marchSpeedPct: Math.min(0.2, myTalentTotals.marchSpeedPct),
+          attackBonus: Math.min(0.34, myTalentTotals.attackPct),
+          defenseBonus: Math.min(0.34, myTalentTotals.defensePct),
+          regenPct: Math.min(0.34, myTalentTotals.regenPct),
+          marchSpeedPct: Math.min(0.26, myTalentTotals.marchSpeedPct),
         },
         aiExp: Number(p.record?.aiExp || 0),
       }),
@@ -2191,7 +2215,47 @@ function recordMatchHistoryOnce(result) {
   });
 }
 
+const fallenAppointedHeroes = computed(() => {
+  const ownedMap = Object.fromEntries((army.ownedHeroes || []).map((h) => [h.heroId, h]));
+  return (army.generals || [])
+    .filter((g) => g.isUnlocked)
+    .map((g) => {
+      const hero = getHeroById(g.heroId, g.role);
+      const owned = ownedMap[hero.id];
+      return owned?.isFallen ? { ...hero, role: g.role, fallenReason: owned.fallenReason } : null;
+    })
+    .filter(Boolean);
+});
+
+function handleHeroFallenInBattle(ev) {
+  if (!ev?.heroId) return;
+  army.markHeroesFallen([{ heroId: ev.heroId, reason: ev.reason || 'Tử trận nơi sa trường' }]);
+}
+
 function onMatchEnd(result) {
+  // Đồng bộ chắc chắn mọi võ tướng phe mình tử trận trong trận này ra ngoài Quân Doanh (bù trường hợp guest online)
+  const myFactionId = battleOnlineCtx.value?.myFactionId || null;
+  const myResultFaction = myFactionId
+    ? (result.factions || []).find((f) => f.id === myFactionId && !f.isAi)
+    : (result.factions || []).find((f) => !f.isAi);
+  const matchFallenHeroes = [];
+  let savedLivingOnSurrender = 0;
+  if (myResultFaction && !battleConfig.value?.observerMode) {
+    for (const g of myResultFaction.generals || []) {
+      if ((g.dead || g.status === 'TU_TRAN') && g.heroId) {
+        matchFallenHeroes.push({
+          heroId: g.heroId,
+          name: g.name,
+          reason: `Tử trận tại ${result.winnerName ? `trận ${myResultFaction.regionName}` : 'sa trường'}`,
+        });
+      } else if (myResultFaction.surrendered && g.heroId) {
+        savedLivingOnSurrender += 1;
+      }
+    }
+    if (matchFallenHeroes.length) {
+      army.markHeroesFallen(matchFallenHeroes);
+    }
+  }
   const winnerCode = result.winnerRegionCode;
   const newlyUnlocked = [];
 
@@ -2222,7 +2286,12 @@ function onMatchEnd(result) {
     }
   }
 
-  lastResult.value = { ...result, newlyUnlocked };
+  lastResult.value = {
+    ...result,
+    newlyUnlocked,
+    matchFallenHeroes,
+    savedLivingOnSurrender,
+  };
   const fightersLabel = result.factions.map((f) => f.regionName).join(' vs ');
   matchHistory.value.unshift({
     id: Date.now(),
@@ -3547,6 +3616,15 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
+      <!-- CẢNH BÁO TƯỚNG TỬ TRẬN TRƯỚC KHI XUẤT QUÂN -->
+      <div v-if="fallenAppointedHeroes.length" class="fallen-lobby-alert">
+        <span>
+          🕯️ <b>{{ fallenAppointedHeroes.length }} võ tướng đang Tử Trận</b>
+          ({{ fallenAppointedHeroes.map((h) => h.name).join(', ') }}) sẽ <b>không ra trận</b>!
+          Vào <b>Quân Doanh</b> dùng {{ REVIVE_ELIXIR_META.icon }} <b>{{ REVIVE_ELIXIR_META.name }}</b> để hồi sinh hoặc đổi tướng khác lên chức vụ.
+        </span>
+      </div>
+
       <!-- THANH XUẤT QUÂN DÍNH DƯỚI ĐÁY RIÊNG CHO ĐIỆN THOẠI (LUÔN THẤY NÚT ĐÁNH KHÔNG CẦN LƯỚT!) -->
       <div class="mobile-sticky-launch">
         <div class="msl-pair">
@@ -3570,6 +3648,7 @@ onBeforeUnmount(() => {
         :session-meta="battleSessionMeta"
         :initial-snapshot="resumeSnapshot"
         @update-controls="updateControlProfiles"
+        @hero-fallen="handleHeroFallenInBattle"
         @match-recorded="(r) => { recordMatchHistoryOnce(r); if (!props.campaignStage) reportLocalSeasonOnce(r); }"
         @match-end="onMatchEnd"
         @exit="handleExitBattleCanvas"
@@ -3608,6 +3687,18 @@ onBeforeUnmount(() => {
               {{ t('cv.canUpgradeTip', { gold: campaignOutcome.totalGold.toLocaleString() }) }}
             </p>
           </template>
+        </div>
+
+        <div v-if="lastResult.matchFallenHeroes?.length" class="result-fallen-box">
+          <h4>🕯️ Võ Tướng Tử Trận Trong Trận ({{ lastResult.matchFallenHeroes.length }})</h4>
+          <p>
+            <b>{{ lastResult.matchFallenHeroes.map((h) => h.name).join(', ') }}</b> đã tử trận và sẽ <b>vắng mặt ở trận sau</b>.
+            Hãy vào <b>Quân Doanh → Dược Đường</b> dùng {{ REVIVE_ELIXIR_META.icon }} <b>{{ REVIVE_ELIXIR_META.name }}</b> để hồi sinh (hoặc đổi tướng dự bị ra trận)!
+          </p>
+        </div>
+        <div v-else-if="lastResult.savedLivingOnSurrender > 0" class="result-saved-box">
+          <h4>🛡️ Rút Lui Bảo Toàn Danh Tướng</h4>
+          <p>Đầu hàng kịp thời đã bảo toàn toàn bộ <b>{{ lastResult.savedLivingOnSurrender }} võ tướng</b> an toàn rút về Quân Doanh!</p>
         </div>
 
         <div v-if="matchSummaryStats" class="match-summary-card">
@@ -4285,5 +4376,13 @@ onBeforeUnmount(() => {
 .scp-chip.selected{border-color:#e6b85c;background:rgba(230,184,92,.18);color:#fef08a}
 .scp-chip.anchor{border-color:#38bdf8;background:rgba(14,165,233,.2);color:#e0f2fe}
 .scp-chip:disabled:not(.anchor){opacity:.4;cursor:not-allowed}
+.fallen-lobby-alert{margin:8px 0;padding:10px 14px;border-radius:11px;border:1px solid rgba(251,113,133,.52);background:rgba(127,29,29,.28);color:#fecdd3;font-size:.82rem;line-height:1.45}
+.fallen-lobby-alert b{color:#fef08a}
+.result-fallen-box{width:100%;padding:12px 15px;border-radius:12px;border:1px solid rgba(251,113,133,.55);background:rgba(127,29,29,.26);text-align:left;display:grid;gap:5px}
+.result-fallen-box h4{margin:0;color:#fda4af;font-size:.94rem}
+.result-fallen-box p{margin:0;color:#ffe4e6;font-size:.83rem;line-height:1.45}
+.result-saved-box{width:100%;padding:11px 15px;border-radius:12px;border:1px solid rgba(52,211,153,.5);background:rgba(6,78,59,.28);text-align:left;display:grid;gap:4px}
+.result-saved-box h4{margin:0;color:#6ee7b7;font-size:.92rem}
+.result-saved-box p{margin:0;color:#d1fae5;font-size:.83rem;line-height:1.45}
 @media(max-width:640px){.archive-kpis,.flag-presets-grid{grid-template-columns:repeat(2,1fr)}}
 </style>

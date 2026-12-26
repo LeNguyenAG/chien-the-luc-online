@@ -1,6 +1,11 @@
 import { tr } from '../i18n/runtime.js';
 import { evaluateAiExperience } from './arenaEngine.js';
 import {
+  computeGeneralBattleStats,
+  evaluateHeroMatchup,
+  evaluateStationedHeroAura,
+} from './generalsRoster.data.js';
+import {
   GENERAL_SKILLS,
   RESOURCE_OUTPOSTS,
   UNIT_SKILLS,
@@ -1105,7 +1110,8 @@ export const GENERAL_GARRISON_BUFFS = Object.freeze({
 
 export function initGeneralCombatState(general) {
   const prof = GENERAL_GARRISON_BUFFS[general?.role] || GENERAL_GARRISON_BUFFS.DAI_TUONG;
-  const maxHp = Number(general?.maxHp || prof.maxHp || 120);
+  const statBonus = computeGeneralBattleStats(general);
+  const maxHp = Number(general?.maxHp || ((prof.maxHp || 120) + statBonus.maxHpBonus));
   const dead = Boolean(general?.dead || general?.status === 'TU_TRAN');
   const hp = dead ? 0 : (general?.hp !== undefined ? Math.max(0, Math.min(maxHp, Number(general.hp))) : maxHp);
   return {
@@ -1394,7 +1400,7 @@ export function computeCompositionCounterMult(attUnits, defUnits, options = {}) 
   };
 }
 
-export function resolveMidRoadClash(convoyA, convoyB) {
+export function resolveMidRoadClash(convoyA, convoyB, options = {}) {
   const unitsA = convoyA.units || createUnitMix(convoyA.troops || 0);
   const unitsB = convoyB.units || createUnitMix(convoyB.troops || 0);
   const effA = collectSkillEffects(convoyA.generalSkills, convoyA.unitSkills);
@@ -1407,14 +1413,30 @@ export function resolveMidRoadClash(convoyA, convoyB) {
     attackerUnitSkills: convoyB.unitSkills,
     defenderUnitSkills: convoyA.unitSkills,
   });
+  const heroMatch = evaluateHeroMatchup({
+    attGeneral: convoyA.general || null,
+    defGenerals: convoyB.general ? [convoyB.general] : [],
+    attUnits: unitsA,
+    defUnits: unitsB,
+    attTroops: Number(convoyA.troops || 0),
+    defTroops: Number(convoyB.troops || 0),
+    isNight: Boolean(options.isNight),
+    isMidRoad: true,
+    isSiege: false,
+  });
   const moraleA = Number(convoyA.grainMoraleMult ?? 1);
   const moraleB = Number(convoyB.grainMoraleMult ?? 1);
-  const scaleA = (1 + Number(convoyA.attackBonus || 0) + effA.attackPct) * multA * moraleA;
-  const scaleB = (1 + Number(convoyB.attackBonus || 0) + effB.attackPct) * multB * moraleB;
+  const scaleA = (1 + Number(convoyA.attackBonus || 0) + effA.attackPct) * multA * moraleA * heroMatch.attMult;
+  const scaleB = (1 + Number(convoyB.attackBonus || 0) + effB.attackPct) * multB * moraleB * heroMatch.defMult;
   const powerA = Number(convoyA.troops || 0) * scaleA;
   const powerB = Number(convoyB.troops || 0) * scaleB;
-  const fireTriggeredA = effA.hasFireArrows && Number(unitsA.ARCHER || 0) > 0;
-  const fireTriggeredB = effB.hasFireArrows && Number(unitsB.ARCHER || 0) > 0;
+  const fireTriggeredA = (effA.hasFireArrows && Number(unitsA.ARCHER || 0) > 0) || heroMatch.fireTriggeredByHero;
+  const fireTriggeredB = (effB.hasFireArrows && Number(unitsB.ARCHER || 0) > 0) || (convoyB.general?.heroId === 'hero_han_liet_hoa');
+  const heroMeta = {
+    heroCounterTag: heroMatch.tag,
+    heroCounterStatus: heroMatch.status,
+    antiFireTriggered: heroMatch.antiFireTriggered,
+  };
 
   if (Math.abs(powerA - powerB) < 0.5) {
     return {
@@ -1425,13 +1447,15 @@ export function resolveMidRoadClash(convoyA, convoyB) {
       remainingUnitsB: createUnitMix(0),
       fireTriggeredA,
       fireTriggeredB,
+      ...heroMeta,
       casualties: Number(convoyA.troops || 0) + Number(convoyB.troops || 0),
     };
   }
   if (powerA > powerB) {
     const rawRem = Math.max(1, Math.round((powerA - powerB) / Math.max(0.35, scaleA)));
     const rawLoss = Math.max(0, Number(convoyA.troops || 0) - rawRem);
-    const saved = Math.round(rawLoss * effA.casualtyReductionPct);
+    const saveRatioA = Math.min(0.55, effA.casualtyReductionPct + heroMatch.attWoundedBonus);
+    const saved = Math.round(rawLoss * saveRatioA);
     const remainingA = Math.min(Number(convoyA.troops || 0), rawRem + saved);
     return {
       winner: convoyA.ownerId,
@@ -1441,12 +1465,14 @@ export function resolveMidRoadClash(convoyA, convoyB) {
       remainingUnitsB: createUnitMix(0),
       fireTriggeredA,
       fireTriggeredB,
+      ...heroMeta,
       casualties: (Number(convoyA.troops) - remainingA) + Number(convoyB.troops),
     };
   }
   const rawRem = Math.max(1, Math.round((powerB - powerA) / Math.max(0.35, scaleB)));
   const rawLoss = Math.max(0, Number(convoyB.troops || 0) - rawRem);
-  const saved = Math.round(rawLoss * effB.casualtyReductionPct);
+  const saveRatioB = Math.min(0.55, effB.casualtyReductionPct + heroMatch.defWoundedBonus);
+  const saved = Math.round(rawLoss * saveRatioB);
   const remainingB = Math.min(Number(convoyB.troops || 0), rawRem + saved);
   return {
     winner: convoyB.ownerId,
@@ -1456,6 +1482,7 @@ export function resolveMidRoadClash(convoyA, convoyB) {
     remainingUnitsB: normalizeUnitMix(unitsB, remainingB),
     fireTriggeredA,
     fireTriggeredB,
+    ...heroMeta,
     casualties: Number(convoyA.troops) + (Number(convoyB.troops) - remainingB),
   };
 }
@@ -3042,6 +3069,7 @@ export function computeNodeRegenPerSec(node, faction, allNodes = [], adjacency =
   const stationed = (faction.generals || []).filter((g) => g.stationedCode === node.code && g.status === 'SAN_SANG');
   let generalRegen = 0;
   for (const g of stationed) generalRegen += Number(GENERAL_GARRISON_BUFFS[g.role]?.regenPerSec || 0);
+  const heroStationedAura = evaluateStationedHeroAura(stationed);
 
   let neighborBonusPct = 0;
   if (adjacency) {
@@ -3054,7 +3082,7 @@ export function computeNodeRegenPerSec(node, faction, allNodes = [], adjacency =
   }
   const base = tier ? tier.regenPerSec : CONQUEST_CONSTANTS.BASE_REGEN_PER_SEC;
   const grainMult = faction.grain !== undefined ? evaluateGrainStatus(faction.grain).regenMult : 1.0;
-  return Math.round((base + generalRegen + mods.flatRegenBonus) * (1 + mods.globalRegenPct + neighborBonusPct) * grainMult * 100) / 100;
+  return Math.round((base + generalRegen + mods.flatRegenBonus) * (1 + mods.globalRegenPct + neighborBonusPct + heroStationedAura.localRegenBonusPct) * grainMult * 100) / 100;
 }
 
 export function computeNodeCap(node) {
@@ -3062,7 +3090,7 @@ export function computeNodeCap(node) {
   return Infinity;
 }
 
-export function resolveConquestArrival({ targetNode, convoy, attackerFaction, defenderFaction, allNodes = [] }) {
+export function resolveConquestArrival({ targetNode, convoy, attackerFaction, defenderFaction, allNodes = [], isNight = false }) {
   const incoming = Math.max(1, Number(convoy.troops || 0));
   const isAlliedReinforce = targetNode.ownerId === convoy.ownerId
     || (attackerFaction && defenderFaction && areAlliedFactions(attackerFaction, defenderFaction));
@@ -3126,16 +3154,33 @@ export function resolveConquestArrival({ targetNode, convoy, attackerFaction, de
     defenderUnitSkills: defenderFaction?.unitSkills,
     isDefenderInCity: true,
   });
-  const fireTriggered = attSkillEff.hasFireArrows && Number(attUnits.ARCHER || 0) > 0;
-  woundedShare = Math.min(0.65, woundedShare + defSkillEff.casualtyReductionPct);
+  const heroMatch = evaluateHeroMatchup({
+    attGeneral: convoy.general || null,
+    defGenerals: defStationed,
+    attUnits,
+    defUnits,
+    attTroops: incoming,
+    defTroops: Number(targetNode.troops || 0),
+    isNight: Boolean(isNight),
+    isMidRoad: false,
+    isSiege: true,
+  });
+  const fireTriggered = (attSkillEff.hasFireArrows && Number(attUnits.ARCHER || 0) > 0) || heroMatch.fireTriggeredByHero;
+  woundedShare = Math.min(0.72, woundedShare + defSkillEff.casualtyReductionPct + heroMatch.defWoundedBonus);
 
-  const attWallSiegeBonus = Number(attGenProf?.siegeWallBonus || 0) + attSkillEff.wallDamagePct;
-  const attPenetration = Number(attGenProf?.enemyDefenseDebuff || 0);
+  const attWallSiegeBonus = Number(attGenProf?.siegeWallBonus || 0) + attSkillEff.wallDamagePct + heroMatch.attWallBonus;
+  const attPenetration = Number(attGenProf?.enemyDefenseDebuff || 0) + heroMatch.attPenetration;
+  wallDamageReduction += heroMatch.defWallReduction;
   const terrainInfo = getTerrainTacticalInfo(targetNode.terrain);
   const attGrainMult = (attackerFaction && attackerFaction.grain !== undefined ? evaluateGrainStatus(attackerFaction.grain).attackMult : 1.0) * Number(convoy.grainMoraleMult ?? 1);
   const defGrainMult = defenderFaction && defenderFaction.grain !== undefined ? evaluateGrainStatus(defenderFaction.grain).attackMult : 1.0;
-  const attackMult = Math.max(0.45, (1 + Number(attMods.attackBonus || 0) + Number(convoy.attackBonus || 0) + attSkillEff.attackPct + Number(terrainInfo.attackBonus || 0)) * attGrainMult * counterMult * (1 - Math.min(0.32, defEnemyAtkDebuff)));
-  const defenseMult = Math.max(0.65, (1 + Number(defMods.defenseBonus || 0) + Number(trait?.defenseBonus || 0) + Number(tier?.defenseBonus || 0) + Number(terrainInfo.defenseBonus || 0) + defGenBonus + defSkillEff.garrisonDefensePct) * Math.max(0.82, defGrainMult) * (1 - Math.min(0.28, attPenetration)));
+  const attackMult = Math.max(0.45, (1 + Number(attMods.attackBonus || 0) + Number(convoy.attackBonus || 0) + attSkillEff.attackPct + Number(terrainInfo.attackBonus || 0)) * attGrainMult * counterMult * heroMatch.attMult * (1 - Math.min(0.36, defEnemyAtkDebuff)));
+  const defenseMult = Math.max(0.65, (1 + Number(defMods.defenseBonus || 0) + Number(trait?.defenseBonus || 0) + Number(tier?.defenseBonus || 0) + Number(terrainInfo.defenseBonus || 0) + defGenBonus + defSkillEff.garrisonDefensePct) * Math.max(0.82, defGrainMult) * heroMatch.defMult * (1 - Math.min(0.36, attPenetration)));
+  const heroResultMeta = {
+    heroCounterTag: heroMatch.tag,
+    heroCounterStatus: heroMatch.status,
+    antiFireTriggered: heroMatch.antiFireTriggered,
+  };
 
   const effAttack = incoming * attackMult;
   const curWallHp = Math.max(0, Number(targetNode.wallHp || 0));
@@ -3148,7 +3193,7 @@ export function resolveConquestArrival({ targetNode, convoy, attackerFaction, de
   let effAttackAfterWall = effAttack;
 
   if (curWallHp > 0) {
-    const wallPower = effAttack * wallDamageMult * (1 + attWallSiegeBonus) * (1 - Math.min(0.35, wallDamageReduction));
+    const wallPower = effAttack * wallDamageMult * (1 + attWallSiegeBonus) * (1 - Math.min(0.55, wallDamageReduction));
     if (wallPower < curWallHp) {
       nextWallHp = Math.max(0, Math.round(curWallHp - wallPower));
       wallDamageDealt = Math.round(wallPower);
@@ -3164,6 +3209,7 @@ export function resolveConquestArrival({ targetNode, convoy, attackerFaction, de
         nextTroops: Math.round(targetNode.troops),
         nextUnits: normalizeUnitMix(defUnits, targetNode.troops),
         fireTriggered,
+        ...heroResultMeta,
         reserveAdded: 0,
         woundedAdded: 0,
         attackerLosses: incoming,
@@ -3203,8 +3249,9 @@ export function resolveConquestArrival({ targetNode, convoy, attackerFaction, de
       nextTroops: remainingAttack,
       nextUnits: normalizeUnitMix(attUnits, remainingAttack),
       fireTriggered,
+      ...heroResultMeta,
       reserveAdded: 0,
-      woundedAdded: Math.round(attackerLosses * CONQUEST_CONSTANTS.WOUNDED_RECOVERY_SHARE),
+      woundedAdded: Math.round(attackerLosses * Math.min(0.65, CONQUEST_CONSTANTS.WOUNDED_RECOVERY_SHARE + heroMatch.attWoundedBonus)),
       attackerLosses,
       defenderLosses,
       generalHit: defStationed[0]?.role || null,
@@ -3228,6 +3275,7 @@ export function resolveConquestArrival({ targetNode, convoy, attackerFaction, de
     nextTroops: remainingDef,
     nextUnits: normalizeUnitMix(defUnits, remainingDef),
     fireTriggered,
+    ...heroResultMeta,
     reserveAdded: 0,
     woundedAdded: Math.round(defenderLosses * woundedShare),
     attackerLosses: incoming,

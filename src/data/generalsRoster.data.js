@@ -1,11 +1,73 @@
 /**
- * HỆ THỐNG DÀN 13 VÕ TƯỚNG CÂN BẰNG 4 PHẨM CHẤT (3 R · 4 SR · 3 SSR · 3 UR):
+ * HỆ THỐNG DÀN 13 VÕ TƯỚNG KHẮC CHẾ 4 HỆ · CÂN BẰNG 4 PHẨM CHẤT (3 R · 4 SR · 3 SSR · 3 UR):
  * - Tách biệt hoàn toàn khỏi dữ liệu vùng đất cũ.
- * - Công bằng giữa người chơi cày ải (F2P) & Chiêu Mộ:
- *   + 9/13 tướng (1 Khởi đầu + 8 Mốc Chiến Dịch trải đủ 4 phẩm chất, gồm cả 1 UR tại ải chung kết C5_S6) mở MIỄN PHÍ!
- *   + Tướng R dễ lên 5★ nhất (×2.35 Thiên Phú) — ở 5★ đủ sức đấu sòng phẳng với SSR 3★ hoặc UR 1★–2★ đúng sở trường.
- *   + Chiêu Mộ có Bảo Hiểm SR+/SSR mỗi 10 lượt, Bảo Hiểm UR mỗi 35 lượt và ưu tiên 70% ra tướng mới chưa sở hữu!
+ * - Vòng tròn khắc chế 3 Hệ chính + 1 Hệ Hậu Cần (áp dụng TRỰC TIẾP vào giao tranh thực chiến):
+ *   + ⚡ Xung Kích ➔ khắc 🏹 Mưu Lược (+22% Công / -16% Sát thương nhận)
+ *   + 🏹 Mưu Lược ➔ khắc 🛡️ Kiên Thủ (+22% Công / -16% Sát thương nhận)
+ *   + 🛡️ Kiên Thủ ➔ khắc ⚡ Xung Kích (+22% Công / -16% Sát thương nhận)
+ *   + 🌿 Hậu Cần: Không bị khắc hệ, sở hữu Nội Tại Chiến Thuật chuyên khắc Hỏa Công / Dạ Chiến / Đánh Dài Hơi.
+ * - Mọi chỉ số (Sao 1★–5★, 3 món Trang Bị Lv.1–10, Nội Tại Khắc Chế, Thống Soái Hợp Trận)
+ *   đều được tính đồng bộ vào cả UI Quân Doanh lẫn công thức chiến đấu thực tế trong conquestEngine & ConquestBattleCanvas.
  */
+
+export const HERO_ARCHETYPES = Object.freeze({
+  XUNG_KICH: {
+    code: 'XUNG_KICH',
+    label: 'Xung Kích',
+    short: 'Xung Kích',
+    icon: '⚡',
+    color: '#fb923c',
+    bg: 'rgba(249, 115, 22, 0.18)',
+    border: 'rgba(251, 146, 60, 0.6)',
+    counters: 'MUU_LUOC',
+    counteredBy: 'KIEN_THU',
+    desc: 'Kỵ binh & đột kích phá trận — áp sát khắc cứng Mưu Lược / Cung Tiễn, nhưng ngại tường khiên Kiên Thủ.',
+  },
+  MUU_LUOC: {
+    code: 'MUU_LUOC',
+    label: 'Mưu Lược',
+    short: 'Mưu Lược',
+    icon: '🏹',
+    color: '#c084fc',
+    bg: 'rgba(168, 85, 247, 0.18)',
+    border: 'rgba(192, 132, 252, 0.62)',
+    counters: 'KIEN_THU',
+    counteredBy: 'XUNG_KICH',
+    desc: 'Quân sư, hỏa công & xạ tiễn — xuyên giáp khắc cứng Kiên Thủ, nhưng dễ bị Xung Kích áp sát.',
+  },
+  KIEN_THU: {
+    code: 'KIEN_THU',
+    label: 'Kiên Thủ',
+    short: 'Kiên Thủ',
+    icon: '🛡️',
+    color: '#38bdf8',
+    bg: 'rgba(14, 165, 233, 0.18)',
+    border: 'rgba(56, 189, 248, 0.6)',
+    counters: 'XUNG_KICH',
+    counteredBy: 'MUU_LUOC',
+    desc: 'Trọng thuẫn & thiết giáp — tường sắt chặn đứng Xung Kích, nhưng sợ Hỏa Công & Mưu Lược.',
+  },
+  HAU_CAN: {
+    code: 'HAU_CAN',
+    label: 'Hậu Cần',
+    short: 'Hậu Cần',
+    icon: '🌿',
+    color: '#34d399',
+    bg: 'rgba(16, 185, 129, 0.18)',
+    border: 'rgba(52, 211, 153, 0.6)',
+    counters: null,
+    counteredBy: null,
+    desc: 'Không bị khắc hệ — giữ nội tại đặc trị Hỏa Công, Đêm Không Trăng & tiếp ứng trường kỳ.',
+  },
+});
+
+export const HERO_ARCHETYPE_ORDER = Object.freeze(['XUNG_KICH', 'MUU_LUOC', 'KIEN_THU', 'HAU_CAN']);
+
+export const ARCHETYPE_COUNTER_RULES = Object.freeze({
+  advantageAtkBonus: 0.22, // +22% công kích khi khắc hệ
+  advantageDefBonus: 0.16, // +16% sức chống chịu (hoặc giảm 16% công địch) khi khắc hệ
+  disadvantageAtkPenalty: 0.16, // -16% công kích khi bị khắc hệ
+});
 
 export const HERO_RARITY_META = Object.freeze({
   R: {
@@ -19,6 +81,7 @@ export const HERO_RARITY_META = Object.freeze({
     rate: 48,
     dupShards: 18,
     dupUniversal: 2,
+    commandCost: 2,
   },
   SR: {
     code: 'SR',
@@ -31,6 +94,7 @@ export const HERO_RARITY_META = Object.freeze({
     rate: 34,
     dupShards: 26,
     dupUniversal: 4,
+    commandCost: 3,
   },
   SSR: {
     code: 'SSR',
@@ -43,6 +107,7 @@ export const HERO_RARITY_META = Object.freeze({
     rate: 14,
     dupShards: 36,
     dupUniversal: 7,
+    commandCost: 4,
   },
   UR: {
     code: 'UR',
@@ -55,6 +120,7 @@ export const HERO_RARITY_META = Object.freeze({
     rate: 4,
     dupShards: 50,
     dupUniversal: 12,
+    commandCost: 5,
   },
 });
 
@@ -64,15 +130,77 @@ export const GACHA_PITY_RULES = Object.freeze({
   newHeroPriorityChance: 0.7, // Khi ra SSR/UR, 70% ưu tiên tướng chưa sở hữu để tránh trùng liên tiếp
 });
 
+/**
+ * HỆ THỐNG SINH TỬ SA TRƯỜNG & LINH ĐAN HỒI SINH CỔ TRANG:
+ * - Võ tướng tử trận (TU_TRAN) trong chiến đấu sẽ rơi vào trạng thái Tử Trận ngoài Quân Doanh và không thể xuất trận tiếp.
+ * - Đầu hàng sớm khi tướng còn sống giúp bảo toàn toàn bộ võ tướng rút lui an toàn!
+ * - Dùng Cửu Chuyển Hoàn Hồn Đan (có thể kèm mảnh tướng theo phẩm chất, hoặc dùng thuần đan) để hồi sinh võ tướng.
+ */
+export const REVIVE_ELIXIR_META = Object.freeze({
+  name: 'Cửu Chuyển Hoàn Hồn Đan',
+  shortName: 'Hoàn Hồn Đan',
+  icon: '🪷',
+  tagline: 'Thượng Cổ Linh Đan · Khởi Tử Hoàn Sinh',
+  desc: 'Linh đan luyện từ chín vị kỳ dược, gọi hồn danh tướng tử trận trở về sa trường với toàn vẹn cấp độ, sao & trang bị.',
+  dailyAdLimit: 3,
+  adReward: Object.freeze({
+    reviveElixirs: 1,
+    universalShards: 2,
+  }),
+  shopPackages: Object.freeze([
+    {
+      id: 'pkg_elixir_3',
+      name: 'Hộp Tiểu Hoàn Đan',
+      icon: '🪷',
+      elixirs: 3,
+      universalShards: 6,
+      badge: 'Phổ Thông',
+      priceLabel: '29.000đ · Sắp Mở',
+    },
+    {
+      id: 'pkg_elixir_10',
+      name: 'Bảo Hạp Cửu Chuyển',
+      icon: '🏺',
+      elixirs: 10,
+      universalShards: 25,
+      badge: 'Phổ Biến Nhất',
+      priceLabel: '79.000đ · Sắp Mở',
+    },
+    {
+      id: 'pkg_elixir_25',
+      name: 'Thái Thượng Kim Đan Đỉnh',
+      icon: '👑',
+      elixirs: 25,
+      universalShards: 70,
+      badge: 'Siêu Tiết Kiệm',
+      priceLabel: '169.000đ · Sắp Mở',
+    },
+  ]),
+});
+
+export const HERO_REVIVE_RULES = Object.freeze({
+  R: { elixirs: 1, shards: 0, gold: 100, fastElixirs: 1 },
+  SR: { elixirs: 1, shards: 2, gold: 180, fastElixirs: 2 },
+  SSR: { elixirs: 1, shards: 4, gold: 300, fastElixirs: 2 },
+  UR: { elixirs: 1, shards: 6, gold: 450, fastElixirs: 3 },
+});
+
+export function getHeroReviveCost(heroOrRarity) {
+  const rarity = typeof heroOrRarity === 'string'
+    ? (HERO_REVIVE_RULES[heroOrRarity] ? heroOrRarity : GENERAL_HERO_BY_ID[heroOrRarity]?.rarity)
+    : heroOrRarity?.rarity;
+  return HERO_REVIVE_RULES[rarity] || HERO_REVIVE_RULES.SR;
+}
+
 export const STAR_UPGRADE_RULES = Object.freeze({
   maxStars: 5,
   // Chi phí lên sao tiếp theo (index = sao hiện tại 1..4)
   costs: {
-    1: { shards: 20, gold: 300, talentMult: 1.0, statPct: 0 },
-    2: { shards: 40, gold: 600, talentMult: 1.25, statPct: 0.06 },
-    3: { shards: 70, gold: 1000, talentMult: 1.55, statPct: 0.13 },
-    4: { shards: 110, gold: 1500, talentMult: 1.9, statPct: 0.22 },
-    5: { shards: null, gold: null, talentMult: 2.35, statPct: 0.34 },
+    1: { shards: 20, gold: 300, talentMult: 1.0, statPct: 0, traitScale: 1.0 },
+    2: { shards: 40, gold: 600, talentMult: 1.25, statPct: 0.06, traitScale: 1.15 },
+    3: { shards: 70, gold: 1000, talentMult: 1.55, statPct: 0.13, traitScale: 1.3 },
+    4: { shards: 110, gold: 1500, talentMult: 1.9, statPct: 0.22, traitScale: 1.45 },
+    5: { shards: null, gold: null, talentMult: 2.35, statPct: 0.34, traitScale: 1.6 },
   },
 });
 
@@ -125,12 +253,13 @@ export function getGearTierMeta(lv) {
 }
 
 export const GENERAL_HERO_ROSTER = Object.freeze([
-  // ==================== BẬC R · TINH NHUỆ (3 TƯỚNG — DỄ LÊN 5★, CHUYÊN SÂU MŨI NHỌN) ====================
+  // ==================== BẬC R · TINH NHUỆ (3 TƯỚNG — COST 2, DỄ LÊN 5★, KHẮC CHẾ CHUYÊN BIỆT) ====================
   {
     id: 'hero_vuong_hoai_nam',
     name: 'Vương Hoài Nam',
     title: 'Hậu Cần Đô Đốc',
     rarity: 'R',
+    archetype: 'HAU_CAN',
     portrait: '/assets/generals/hero_vuong_hoai_nam.jpg',
     accent: '#d6a45a',
     bio: 'Lương thảo sung túc, binh mã hậu phương không bao giờ cạn.',
@@ -142,7 +271,18 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
       name: 'Túc Lương Bền Binh',
       icon: '🌾',
       summary: 'Bổ sung kho lương mở màn dồi dào & hồi binh ổn định dài hơi.',
-      mods: { attackPct: 0.01, defensePct: 0.04, regenPct: 0.09, marchSpeedPct: 0.02, grainBonus: 260 },
+      mods: { attackPct: 0.02, defensePct: 0.05, regenPct: 0.09, marchSpeedPct: 0.03, grainBonus: 280 },
+    },
+    combatTrait: {
+      key: 'SUPPLY_FORTIFY',
+      name: 'Túc Thảo Cố Thành',
+      icon: '🌾',
+      counterTag: 'Khắc Đánh Tiêu Hao',
+      base: {
+        grainUpkeepReducePct: 0.34, // Giảm 34% -> 54% tiêu hao lương khi cầm quân
+        minStarveMorale: 0.9, // Dù cạn lương sĩ khí không tụt dưới 90% (thay vì 72%)
+        localRegenPct: 0.16, // +16% -> +26% tốc độ tuyển quân tại thành đang trấn giữ
+      },
     },
   },
   {
@@ -150,18 +290,30 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
     name: 'Diệp Linh Nhi',
     title: 'Lam Y Trợ Tướng',
     rarity: 'R',
+    archetype: 'HAU_CAN',
     portrait: '/assets/generals/hero_diep_linh_nhi.jpg',
     accent: '#67e8f9',
-    bio: 'Linh hoạt mưu trí, tiếp ứng cứu nguy đúng thời khắc quyết định.',
+    bio: 'Linh hoạt mưu trí, tiếp ứng cứu nguy xuyên màn đêm không trăng.',
     unlockSource: 'STAGE',
     unlockStageId: 'C1_S3',
     unlockHint: 'Vượt Ải 1-3 (Kiến Ninh) hoặc Chiêu Mộ',
-    playstyleTag: 'Hồi Phục · Cơ Động',
+    playstyleTag: 'Dạ Chiến · Tiếp Ứng',
     talent: {
       name: 'Diệu Thủ Hồi Xuân',
-      icon: '💠',
-      summary: 'Đẩy nhanh tốc độ hồi phục binh sĩ và hành quân tiếp ứng.',
-      mods: { attackPct: 0.02, defensePct: 0.02, regenPct: 0.1, marchSpeedPct: 0.06, grainBonus: 90 },
+      icon: '🌙',
+      summary: 'Đẩy nhanh tốc độ hồi phục binh sĩ và hành quân tiếp ứng xuyên đêm.',
+      mods: { attackPct: 0.03, defensePct: 0.03, regenPct: 0.1, marchSpeedPct: 0.07, grainBonus: 110 },
+    },
+    combatTrait: {
+      key: 'NIGHT_VISION',
+      name: 'Dạ Hành Minh Đăng',
+      icon: '🌙',
+      counterTag: 'Khắc Đêm Không Trăng',
+      base: {
+        ignoreNightRangePenalty: true, // Thành đang trấn giữ miễn 100% giảm tầm bắn cung/pháo ban đêm!
+        nightSpeedBonus: 0.2, // +20% -> +32% tốc hành quân ban đêm
+        nightAttackBonus: 0.14, // +14% -> +22% công kích ban đêm
+      },
     },
   },
   {
@@ -169,39 +321,61 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
     name: 'Trương Thiết Thuẫn',
     title: 'Trọng Thuẫn Vệ Sĩ',
     rarity: 'R',
+    archetype: 'KIEN_THU',
     portrait: '/assets/generals/hero_truong_thiet_thuan.jpg',
     accent: '#60a5fa',
-    bio: 'Trọng thuẫn dựng tường sắt, đứng vững trước ngàn mũi tên.',
+    bio: 'Trọng thuẫn dựng tường sắt, đứng vững chặn đứng kỵ binh xung phong.',
     unlockSource: 'STAGE',
     unlockStageId: 'C2_S2',
     unlockHint: 'Vượt Ải 2-2 (Lâm Ấp) hoặc Chiêu Mộ',
-    playstyleTag: 'Khiên Giáp · Chặn Địch',
+    playstyleTag: 'Trọng Thuẫn · Phản Kỵ',
     talent: {
       name: 'Thiết Thuẫn Chặn Ải',
       icon: '🛡️',
       summary: 'Tăng mạnh giáp thủ thành & sức trụ giao tranh ở tuyến đầu.',
-      mods: { attackPct: 0.02, defensePct: 0.1, regenPct: 0.06, marchSpeedPct: 0, grainBonus: 80 },
+      mods: { attackPct: 0.02, defensePct: 0.11, regenPct: 0.06, marchSpeedPct: 0, grainBonus: 90 },
+    },
+    combatTrait: {
+      key: 'ANTI_CHARGE',
+      name: 'Thiết Bích Phản Kỵ',
+      icon: '🛡️',
+      counterTag: 'Khắc Xung Kích & Kỵ Binh',
+      base: {
+        vsChargeBonus: 0.18, // +18% -> +29% công/phản kích trước Xung Kích hoặc quân có Kỵ Binh
+        wallDamageReducePct: 0.22, // Giảm 22% -> 35% sát thương phá tường thành phải chịu
+      },
     },
   },
 
-  // ==================== BẬC SR · DANH TƯỚNG (4 TƯỚNG — XƯƠNG SỐNG CHIẾN THUẬT) ====================
+  // ==================== BẬC SR · DANH TƯỚNG (4 TƯỚNG — COST 3, XƯƠNG SỐNG KHẮC CHẾ) ====================
   {
     id: 'hero_ly_thanh_van',
     name: 'Lý Thanh Vân',
     title: 'Kim Giáp Thống Soái',
     rarity: 'SR',
+    archetype: 'KIEN_THU',
     portrait: '/assets/generals/hero_ly_thanh_van.jpg',
     accent: '#f5c451',
-    bio: 'Khí độ vương giả, điềm tĩnh giữa thiên quân vạn mã.',
+    bio: 'Khí độ vương giả, điềm tĩnh giữ vững đội hình lấy ít địch nhiều.',
     unlockSource: 'STARTER',
     unlockStageId: null,
     unlockHint: 'Tặng sẵn khi khởi tạo quân đội',
-    playstyleTag: 'Cân Bằng · Toàn Quân',
+    playstyleTag: 'Kiên Thủ · Lấy Ít Địch Nhiều',
     talent: {
       name: 'Vương Đạo Khai Quốc',
       icon: '👑',
-      summary: 'Cường hóa đều công thủ toàn quân & tăng nhịp hồi binh thành trì.',
-      mods: { attackPct: 0.05, defensePct: 0.05, regenPct: 0.07, marchSpeedPct: 0.03, grainBonus: 60 },
+      summary: 'Cường hóa đều công thủ toàn quân & giữ vững thế trận bền bỉ.',
+      mods: { attackPct: 0.05, defensePct: 0.06, regenPct: 0.07, marchSpeedPct: 0.03, grainBonus: 80 },
+    },
+    combatTrait: {
+      key: 'RALLY_GUARD',
+      name: 'Vương Kỳ Trấn Quân',
+      icon: '👑',
+      counterTag: 'Khắc Lấy Đông Hiếp Yếu',
+      base: {
+        damageTakenReducePct: 0.12, // Giảm 12% -> 19% sát thương nhận vào
+        outnumberedAtkBonus: 0.14, // +14% -> +22% công khi quân số ít hơn đối thủ
+      },
     },
   },
   {
@@ -209,18 +383,29 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
     name: 'Tô Vân Khanh',
     title: 'Bạch Y Dược Sư',
     rarity: 'SR',
+    archetype: 'HAU_CAN',
     portrait: '/assets/generals/hero_to_van_khanh.jpg',
     accent: '#6ee7b7',
-    bio: 'Nhân tâm tế thế, cứu thương dưỡng binh nơi tiền tuyến.',
+    bio: 'Nhân tâm tế thế, cứu thương dưỡng binh & dập tắt hỏa công tiền tuyến.',
     unlockSource: 'STAGE',
     unlockStageId: 'C2_S5',
     unlockHint: 'Vượt Ải 2-5 (Tây Vực) hoặc Chiêu Mộ',
-    playstyleTag: 'Cứu Thương · Thủ Hậu Phương',
+    playstyleTag: 'Y Dược · Kháng Hỏa Công',
     talent: {
       name: 'Y Tâm Tế Thế',
       icon: '🌿',
       summary: 'Tăng lớn tốc độ dưỡng binh & phòng ngự kiên cường.',
-      mods: { attackPct: 0.01, defensePct: 0.06, regenPct: 0.12, marchSpeedPct: 0.02, grainBonus: 150 },
+      mods: { attackPct: 0.02, defensePct: 0.07, regenPct: 0.12, marchSpeedPct: 0.02, grainBonus: 160 },
+    },
+    combatTrait: {
+      key: 'ANTI_FIRE',
+      name: 'Thanh Tâm Dập Hỏa',
+      icon: '💧',
+      counterTag: 'Khắc Hỏa Công & Thiêu Đốt',
+      base: {
+        fireDamageReducePct: 0.45, // Giảm 45% -> 68% sát thương Hỏa Công, Hỏa Tiễn, Hỏa Thuyền & Hàn Liệt Hỏa!
+        woundedSaveBonus: 0.16, // Cứu thêm +16% -> +25% thương binh sau trận
+      },
     },
   },
   {
@@ -228,18 +413,29 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
     name: 'Lâm Như Nguyệt',
     title: 'Ngọc Cung Nữ Tướng',
     rarity: 'SR',
+    archetype: 'MUU_LUOC',
     portrait: '/assets/generals/hero_lam_nhu_nguyet.jpg',
     accent: '#5eead4',
-    bio: 'Bách phát bách trúng, trầm tĩnh giữ vững phòng tuyến.',
+    bio: 'Bách phát bách trúng, bắn tỉa chặn đường tiến quân của địch.',
     unlockSource: 'STAGE',
     unlockStageId: 'C3_S2',
     unlockHint: 'Vượt Ải 3-2 (Kiến Nghiệp) hoặc Chiêu Mộ',
-    playstyleTag: 'Xạ Tiễn · Phản Công',
+    playstyleTag: 'Xạ Tiễn · Bắn Chặn Đường',
     talent: {
       name: 'Lưu Tinh Xuyên Vân',
       icon: '🏹',
-      summary: 'Tăng sát thương tấn công & giữ vững phòng tuyến xạ tiễn.',
-      mods: { attackPct: 0.08, defensePct: 0.05, regenPct: 0.04, marchSpeedPct: 0.05, grainBonus: 0 },
+      summary: 'Tăng sát thương tấn công & cường hóa hỏa lực phòng thủ xạ tiễn.',
+      mods: { attackPct: 0.08, defensePct: 0.05, regenPct: 0.04, marchSpeedPct: 0.05, grainBonus: 40 },
+    },
+    combatTrait: {
+      key: 'ANTI_MARCH_SNIPE',
+      name: 'Truy Phong Tiễn',
+      icon: '🎯',
+      counterTag: 'Khắc Quân Đẩy Đường',
+      base: {
+        turretDamageBonusPct: 0.25, // +25% -> +40% sát thương tháp cung/pháo tại thành đang trấn giữ
+        midRoadBonusPct: 0.16, // +16% -> +25% công khi đánh chặn giữa đường
+      },
     },
   },
   {
@@ -247,39 +443,61 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
     name: 'Mã Cuồng Long',
     title: 'Tây Lương Thiết Kỵ',
     rarity: 'SR',
+    archetype: 'XUNG_KICH',
     portrait: '/assets/generals/hero_ma_cuong_long.jpg',
     accent: '#cbd5e1',
-    bio: 'Phong trần biên ải, tung hoành thảo nguyên không ai cản nổi.',
+    bio: 'Phong trần biên ải, tung hoành xuyên mưa tên phá nát trận địa cung thủ.',
     unlockSource: 'GACHA',
     unlockStageId: null,
     unlockHint: 'Chiêu Mộ tại Điểm Tướng Đài',
-    playstyleTag: 'Kỵ Binh · Đột Kích Nhanh',
+    playstyleTag: 'Kỵ Binh · Phá Cung & Tháp',
     talent: {
       name: 'Thiết Kỵ Phi Phong',
       icon: '🐎',
       summary: 'Tăng vượt trội tốc độ hành quân & sức đột kích mở giao tranh.',
-      mods: { attackPct: 0.07, defensePct: 0.02, regenPct: 0.03, marchSpeedPct: 0.11, grainBonus: 0 },
+      mods: { attackPct: 0.07, defensePct: 0.03, regenPct: 0.03, marchSpeedPct: 0.11, grainBonus: 30 },
+    },
+    combatTrait: {
+      key: 'ANTI_ARCHER_RAID',
+      name: 'Đột Kích Phá Cung',
+      icon: '🐎',
+      counterTag: 'Khắc Cung Thủ & Mưa Tên',
+      base: {
+        vsRangedBonus: 0.18, // +18% -> +29% công trước quân có Cung Thủ hoặc tướng Mưu Lược
+        rangedDamageReducePct: 0.28, // Giảm 28% -> 45% sát thương tên/pháo bắn tỉa dọc đường
+      },
     },
   },
 
-  // ==================== BẬC SSR · THẦN TƯỚNG (3 TƯỚNG — 3 TRƯỜNG PHÁI CHUYÊN BIỆT) ====================
+  // ==================== BẬC SSR · THẦN TƯỚNG (3 TƯỚNG — COST 4, TRỤ CỘT CHUYÊN BIỆT) ====================
   {
     id: 'hero_quan_thiet_son',
     name: 'Quan Thiết Sơn',
     title: 'Huyền Giáp Mãnh Tướng',
     rarity: 'SSR',
+    archetype: 'KIEN_THU',
     portrait: '/assets/generals/hero_quan_thiet_son.jpg',
     accent: '#fb923c',
     bio: 'Trọng đao chấn núi, một người giữ ải vạn phu nan khai.',
     unlockSource: 'STAGE',
     unlockStageId: 'C4_S3',
     unlockHint: 'Vượt Ải 4-3 (Trần Lưu) hoặc Chiêu Mộ',
-    playstyleTag: 'Thiết Giáp · Thủ Thành',
+    playstyleTag: 'Thiết Giáp · Pháo Đài Thủ',
     talent: {
       name: 'Bất Động Như Sơn',
       icon: '🏯',
       summary: 'Gia cố phòng thủ cực đại & giảm mạnh tổn thất khi thủ thành.',
-      mods: { attackPct: 0.05, defensePct: 0.13, regenPct: 0.06, marchSpeedPct: 0, grainBonus: 130 },
+      mods: { attackPct: 0.05, defensePct: 0.12, regenPct: 0.06, marchSpeedPct: 0, grainBonus: 120 },
+    },
+    combatTrait: {
+      key: 'IRON_BASTION',
+      name: 'Huyền Giáp Thủ Ải',
+      icon: '🏯',
+      counterTag: 'Khắc Công Thành',
+      base: {
+        garrisonDefBonus: 0.16, // +16% -> +26% phòng thủ nội thành
+        wallDamageReducePct: 0.24, // Giảm 24% -> 38% sát thương phá tường
+      },
     },
   },
   {
@@ -287,18 +505,29 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
     name: 'Thẩm Mặc Vũ',
     title: 'Vũ Phiến Quân Sư',
     rarity: 'SSR',
+    archetype: 'MUU_LUOC',
     portrait: '/assets/generals/hero_tham_mac_vu.jpg',
     accent: '#a78bfa',
-    bio: 'Phe phẩy quạt lông, liệu định thế trận ngoài ngàn dặm.',
+    bio: 'Phe phẩy quạt lông, phá giải trận pháp địch ngoài ngàn dặm.',
     unlockSource: 'GACHA',
     unlockStageId: null,
     unlockHint: 'Chiêu Mộ tại Điểm Tướng Đài',
-    playstyleTag: 'Mưu Lược · Toàn Năng',
+    playstyleTag: 'Mưu Lược · Phá Trận',
     talent: {
       name: 'Khổng Minh Di Kế',
       icon: '🪶',
       summary: 'Cường hóa toàn diện công, thủ, tốc độ và hậu cần toàn quân.',
-      mods: { attackPct: 0.07, defensePct: 0.07, regenPct: 0.08, marchSpeedPct: 0.06, grainBonus: 180 },
+      mods: { attackPct: 0.07, defensePct: 0.07, regenPct: 0.07, marchSpeedPct: 0.06, grainBonus: 160 },
+    },
+    combatTrait: {
+      key: 'TACTICAL_WEAKEN',
+      name: 'Kỳ Môn Phá Trận',
+      icon: '🪶',
+      counterTag: 'Khắc Đội Hình Giáp Dày',
+      base: {
+        enemyWeakenPct: 0.13, // Giảm 13% -> 21% công & thủ của đối thủ trực tiếp
+        wallPenetrationPct: 0.14, // Xuyên 14% -> 22% giáp thủ thành
+      },
     },
   },
   {
@@ -306,27 +535,39 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
     name: 'Hàn Liệt Hỏa',
     title: 'Xích Diễm Hỏa Công',
     rarity: 'SSR',
+    archetype: 'MUU_LUOC',
     portrait: '/assets/generals/hero_han_liet_hoa.jpg',
     accent: '#f97316',
-    bio: 'Hỏa kích liên hoàn, đốt sạch chiến tuyến trong chớp mắt.',
+    bio: 'Hỏa kích liên hoàn, đốt sạch tường thành trong chớp mắt.',
     unlockSource: 'STAGE',
     unlockStageId: 'C4_S6',
     unlockHint: 'Vượt Ải 4-6 (Nghiệp Thành) hoặc Chiêu Mộ',
-    playstyleTag: 'Hỏa Công · Bùng Nổ',
+    playstyleTag: 'Hỏa Công · Thiêu Tường',
     talent: {
       name: 'Xích Diễm Phần Thành',
       icon: '☄️',
       summary: 'Dồn sát thương bạo phát cực mạnh kết hợp tốc hành tập kích.',
-      mods: { attackPct: 0.12, defensePct: 0.03, regenPct: 0.03, marchSpeedPct: 0.08, grainBonus: 80 },
+      mods: { attackPct: 0.11, defensePct: 0.03, regenPct: 0.03, marchSpeedPct: 0.07, grainBonus: 80 },
+    },
+    combatTrait: {
+      key: 'INFERNO_BURST',
+      name: 'Xích Diễm Liên Hoàn',
+      icon: '🔥',
+      counterTag: 'Khắc Kiên Thủ (Sợ Dập Hỏa)',
+      base: {
+        fireBurstAtkPct: 0.18, // +18% -> +29% sát thương Hỏa Công (bị Tô Vân Khanh khắc cứng!)
+        fireWallBonusPct: 0.18, // +18% -> +29% đốt tường thành
+      },
     },
   },
 
-  // ==================== BẬC UR · TUYỆT THẾ (3 TƯỚNG — 3 ĐẠI TRƯỜNG PHÁI CÂN BẰNG) ====================
+  // ==================== BẬC UR · TUYỆT THẾ (3 TƯỚNG — COST 5, MẠNH TOÀN DIỆN NHƯNG CÓ ĐIỂM YẾU HỆ) ====================
   {
     id: 'hero_duong_pha_quan',
     name: 'Dương Phá Quân',
     title: 'Công Thành Đại Tướng',
     rarity: 'UR',
+    archetype: 'XUNG_KICH',
     portrait: '/assets/generals/hero_duong_pha_quan.jpg',
     accent: '#fb7185',
     bio: 'Thiết chùy phá thành, uy danh lừng lẫy khắp trung nguyên.',
@@ -338,7 +579,17 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
       name: 'Phá Thành Chấn Thiên',
       icon: '🔥',
       summary: 'Thiên phú Tuyệt Thế: sức công kích phá thành áp đảo & trụ tuyến vững.',
-      mods: { attackPct: 0.14, defensePct: 0.07, regenPct: 0.05, marchSpeedPct: 0.05, grainBonus: 140 },
+      mods: { attackPct: 0.12, defensePct: 0.06, regenPct: 0.05, marchSpeedPct: 0.04, grainBonus: 120 },
+    },
+    combatTrait: {
+      key: 'SIEGE_BREAKER',
+      name: 'Chùy Phá Thiên Quan',
+      icon: '🔨',
+      counterTag: 'Phá Tường (Ngại Kiên Thủ)',
+      base: {
+        siegeWallBonusPct: 0.26, // +26% -> +42% sát thương phá tường thành
+        wallPenetrationPct: 0.14, // Xuyên 14% -> 22% phòng thủ thành trì
+      },
     },
   },
   {
@@ -346,6 +597,7 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
     name: 'Triệu Phong',
     title: 'Bạch Bào Kỵ Tướng',
     rarity: 'UR',
+    archetype: 'XUNG_KICH',
     portrait: '/assets/generals/hero_trieu_phong.jpg',
     accent: '#38bdf8',
     bio: 'Thương ra như rồng, đơn kỵ xông pha vạn quân không đổi sắc.',
@@ -357,7 +609,17 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
       name: 'Long Đảm Xung Trận',
       icon: '⚡',
       summary: 'Thiên phú Tuyệt Thế: tốc độ xung phong thần tốc & sát thương sắc bén.',
-      mods: { attackPct: 0.12, defensePct: 0.05, regenPct: 0.05, marchSpeedPct: 0.12, grainBonus: 60 },
+      mods: { attackPct: 0.11, defensePct: 0.05, regenPct: 0.04, marchSpeedPct: 0.11, grainBonus: 60 },
+    },
+    combatTrait: {
+      key: 'DRAGON_CHARGE',
+      name: 'Long Đảm Đột Trận',
+      icon: '⚡',
+      counterTag: 'Tốc Chiến (Ngại Trọng Thuẫn)',
+      base: {
+        chargeClashBonusPct: 0.18, // +18% -> +29% sát thương chạm trán / xung phong
+        rangedDamageReducePct: 0.2, // Giảm 20% -> 32% sát thương tên/pháo dọc đường
+      },
     },
   },
   {
@@ -365,6 +627,7 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
     name: 'Lục Trường Sinh',
     title: 'Bát Trận Quỷ Mưu',
     rarity: 'UR',
+    archetype: 'MUU_LUOC',
     portrait: '/assets/generals/hero_luc_truong_sinh.jpg',
     accent: '#c084fc',
     bio: 'Ngồi trong trướng xoay Bát Quái, lấy ít thắng nhiều định thiên hạ.',
@@ -375,8 +638,18 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
     talent: {
       name: 'Bát Quái Định Giang Sơn',
       icon: '☯️',
-      summary: 'Thiên phú Tuyệt Thế: phòng thủ bền bỉ, hồi binh cực nhanh & kho lương dồi dào.',
-      mods: { attackPct: 0.07, defensePct: 0.1, regenPct: 0.12, marchSpeedPct: 0.05, grainBonus: 260 },
+      summary: 'Thiên phú Tuyệt Thế: phòng thủ bền bỉ, hồi binh nhanh & kho lương dồi dào.',
+      mods: { attackPct: 0.07, defensePct: 0.09, regenPct: 0.1, marchSpeedPct: 0.04, grainBonus: 220 },
+    },
+    combatTrait: {
+      key: 'EIGHT_TRIGRAMS',
+      name: 'Bát Quái Hồi Sinh',
+      icon: '☯️',
+      counterTag: 'Khắc Kiên Thủ (Ngại Xung Kích)',
+      base: {
+        enemyWeakenPct: 0.11, // Giảm 11% -> 18% công địch đối đầu
+        woundedSaveBonus: 0.15, // Cứu thêm +15% -> +24% thương binh
+      },
     },
   },
 ]);
@@ -402,6 +675,111 @@ export function getHeroById(heroId, fallbackRole = 'CHU_CONG') {
   return GENERAL_HERO_BY_ID[defId] || GENERAL_HERO_ROSTER[0];
 }
 
+export function getHeroArchetype(heroOrId) {
+  const hero = typeof heroOrId === 'string' ? GENERAL_HERO_BY_ID[heroOrId] : heroOrId;
+  const code = hero?.archetype || 'KIEN_THU';
+  return HERO_ARCHETYPES[code] || HERO_ARCHETYPES.KIEN_THU;
+}
+
+export function getHeroCommandCost(heroOrId) {
+  const hero = typeof heroOrId === 'string' ? GENERAL_HERO_BY_ID[heroOrId] : heroOrId;
+  return HERO_RARITY_META[hero?.rarity]?.commandCost || 3;
+}
+
+/**
+ * Lấy giá trị Nội Tại Khắc Chế thực chiến đã nhân theo cấp Sao (1★=1.0x -> 5★=1.6x)
+ * cùng dòng mô tả khớp 100% số liệu chạy trong conquestEngine.
+ */
+export function getHeroCombatTraitValues(heroId, stars = 1) {
+  const hero = GENERAL_HERO_BY_ID[heroId] || GENERAL_HERO_ROSTER[0];
+  const st = Math.max(1, Math.min(5, Number(stars || 1)));
+  const scale = STAR_UPGRADE_RULES.costs[st]?.traitScale || 1.0;
+  const tr = hero.combatTrait || { key: 'NONE', name: '', icon: '⚔️', counterTag: '', base: {} };
+  const b = tr.base || {};
+  const pct = (v, cap = 0.72) => Math.min(cap, Number(((v || 0) * scale).toFixed(3)));
+  const vals = {
+    grainUpkeepReducePct: pct(b.grainUpkeepReducePct, 0.56),
+    minStarveMorale: b.minStarveMorale ? Math.min(0.96, Number((b.minStarveMorale + (st - 1) * 0.015).toFixed(3))) : 0,
+    localRegenPct: pct(b.localRegenPct, 0.3),
+    ignoreNightRangePenalty: Boolean(b.ignoreNightRangePenalty),
+    nightSpeedBonus: pct(b.nightSpeedBonus, 0.35),
+    nightAttackBonus: pct(b.nightAttackBonus, 0.26),
+    vsChargeBonus: pct(b.vsChargeBonus, 0.34),
+    wallDamageReducePct: pct(b.wallDamageReducePct, 0.42),
+    damageTakenReducePct: pct(b.damageTakenReducePct, 0.24),
+    outnumberedAtkBonus: pct(b.outnumberedAtkBonus, 0.26),
+    fireDamageReducePct: pct(b.fireDamageReducePct, 0.72),
+    woundedSaveBonus: pct(b.woundedSaveBonus, 0.28),
+    turretDamageBonusPct: pct(b.turretDamageBonusPct, 0.45),
+    midRoadBonusPct: pct(b.midRoadBonusPct, 0.28),
+    vsRangedBonus: pct(b.vsRangedBonus, 0.34),
+    rangedDamageReducePct: pct(b.rangedDamageReducePct, 0.48),
+    garrisonDefBonus: pct(b.garrisonDefBonus, 0.3),
+    enemyWeakenPct: pct(b.enemyWeakenPct, 0.24),
+    wallPenetrationPct: pct(b.wallPenetrationPct, 0.26),
+    fireBurstAtkPct: pct(b.fireBurstAtkPct, 0.32),
+    fireWallBonusPct: pct(b.fireWallBonusPct, 0.32),
+    siegeWallBonusPct: pct(b.siegeWallBonusPct, 0.45),
+    chargeClashBonusPct: pct(b.chargeClashBonusPct, 0.32),
+  };
+
+  let description = '';
+  const p = (x) => `${Math.round(x * 100)}%`;
+  switch (tr.key) {
+    case 'SUPPLY_FORTIFY':
+      description = `Giảm ${p(vals.grainUpkeepReducePct)} tiêu hao lương hành quân, giữ sĩ khí tối thiểu ${p(vals.minStarveMorale)} khi cạn lương & +${p(vals.localRegenPct)} tuyển quân tại thành trấn giữ.`;
+      break;
+    case 'NIGHT_VISION':
+      description = `Thành trấn giữ miễn 100% phạt giảm tầm cung/pháo ban đêm; cầm quân ban đêm +${p(vals.nightSpeedBonus)} tốc & +${p(vals.nightAttackBonus)} công.`;
+      break;
+    case 'ANTI_CHARGE':
+      description = `Gây thêm +${p(vals.vsChargeBonus)} sát thương trước tướng Xung Kích hoặc Kỵ Binh & giảm ${p(vals.wallDamageReducePct)} sát thương phá tường.`;
+      break;
+    case 'RALLY_GUARD':
+      description = `Giảm ${p(vals.damageTakenReducePct)} sát thương nhận vào; khi quân số ít hơn địch nhận thêm +${p(vals.outnumberedAtkBonus)} công kích.`;
+      break;
+    case 'ANTI_FIRE':
+      description = `Giảm ${p(vals.fireDamageReducePct)} sát thương Hỏa Công / Hỏa Tiễn / Hỏa Thuyền & cứu thêm +${p(vals.woundedSaveBonus)} thương binh.`;
+      break;
+    case 'ANTI_MARCH_SNIPE':
+      description = `Tăng +${p(vals.turretDamageBonusPct)} sát thương tháp cung/pháo thành trấn giữ & +${p(vals.midRoadBonusPct)} công khi đánh chặn giữa đường.`;
+      break;
+    case 'ANTI_ARCHER_RAID':
+      description = `Gây thêm +${p(vals.vsRangedBonus)} sát thương trước tướng Mưu Lược / Cung Thủ & giảm ${p(vals.rangedDamageReducePct)} sát thương cung/pháo dọc đường.`;
+      break;
+    case 'IRON_BASTION':
+      description = `Tăng +${p(vals.garrisonDefBonus)} phòng thủ nội thành & giảm ${p(vals.wallDamageReducePct)} sát thương phá tường thành.`;
+      break;
+    case 'TACTICAL_WEAKEN':
+      description = `Giảm ${p(vals.enemyWeakenPct)} công/thủ của quân địch đối đầu & xuyên ${p(vals.wallPenetrationPct)} giáp phòng thủ thành trì.`;
+      break;
+    case 'INFERNO_BURST':
+      description = `Kích hoạt Hỏa Công gây thêm +${p(vals.fireBurstAtkPct)} sát thương & +${p(vals.fireWallBonusPct)} đốt tường (bị giảm mạnh trước Tô Vân Khanh).`;
+      break;
+    case 'SIEGE_BREAKER':
+      description = `Tăng +${p(vals.siegeWallBonusPct)} sát thương phá tường thành & xuyên ${p(vals.wallPenetrationPct)} giáp phòng thủ thành trì.`;
+      break;
+    case 'DRAGON_CHARGE':
+      description = `Tăng +${p(vals.chargeClashBonusPct)} sát thương xung kích khi giao chiến & giảm ${p(vals.rangedDamageReducePct)} sát thương cung/pháo dọc đường.`;
+      break;
+    case 'EIGHT_TRIGRAMS':
+      description = `Giảm ${p(vals.enemyWeakenPct)} công địch đối đầu & cứu thêm +${p(vals.woundedSaveBonus)} thương binh sau giao tranh.`;
+      break;
+    default:
+      description = hero.talent?.summary || '';
+  }
+
+  return {
+    key: tr.key,
+    name: tr.name,
+    icon: tr.icon,
+    counterTag: tr.counterTag,
+    scale,
+    values: vals,
+    description,
+  };
+}
+
 /**
  * Tính tổng chỉ số cộng thêm & buff thiên phú của 1 võ tướng dựa trên Sao (1-5★) và 3 Trang Bị (1-10).
  */
@@ -415,11 +793,15 @@ export function computeHeroPowerBonuses(heroId, ownedData = null) {
   const starRule = STAR_UPGRADE_RULES.costs[stars] || STAR_UPGRADE_RULES.costs[1];
   const tMult = starRule.talentMult || 1;
   const baseMods = hero.talent?.mods || {};
+  const traitInfo = getHeroCombatTraitValues(hero.id, stars);
 
   return {
     stars,
     statPct: starRule.statPct || 0,
     talentMult: tMult,
+    commandCost: getHeroCommandCost(hero),
+    archetype: getHeroArchetype(hero),
+    trait: traitInfo,
     gearBonus: {
       attack: (weaponLv - 1) * 4,
       defense: (armorLv - 1) * 4,
@@ -437,8 +819,444 @@ export function computeHeroPowerBonuses(heroId, ownedData = null) {
 }
 
 /**
- * Chọn nhanh 1 bộ võ tướng mới ngẫu nhiên (không trùng) cho phe AI / Bot trong trận
- * thay vì lấy dữ liệu tên tướng cũ của vùng đất!
+ * Quy đổi trực tiếp 4 chỉ số (Công / Thủ / Tốc / Lãnh Đạo) của từng vị tướng
+ * (đã gồm Cấp Chức Vụ + Đột Phá Sao + 3 Món Trang Bị) thành sức mạnh THỰC CHIẾN khi tướng đó cầm quân/thủ thành.
+ */
+export function computeGeneralBattleStats(general) {
+  if (!general) {
+    return {
+      directAtkBonus: 0,
+      directDefBonus: 0,
+      directSpdBonus: 0,
+      maxHpBonus: 0,
+      woundedSaveBonus: 0,
+    };
+  }
+  const atk = Number(general.attack || 65);
+  const def = Number(general.defense || 65);
+  const spd = Number(general.speed || 65);
+  const lead = Number(general.leadership || 70);
+  return {
+    directAtkBonus: Math.max(-0.04, Math.min(0.28, Number(((atk - 65) * 0.0026).toFixed(4)))),
+    directDefBonus: Math.max(-0.04, Math.min(0.28, Number(((def - 65) * 0.0026).toFixed(4)))),
+    directSpdBonus: Math.max(-0.04, Math.min(0.24, Number(((spd - 65) * 0.0022).toFixed(4)))),
+    maxHpBonus: Math.max(0, Math.min(110, Math.round((lead - 70) * 1.15))),
+    woundedSaveBonus: Math.max(0, Math.min(0.12, Number(((lead - 70) * 0.0012).toFixed(4)))),
+  };
+}
+
+/**
+ * Kiểm tra tương khắc vòng tròn giữa 2 hệ tướng:
+ * Trả về +1 (A khắc B), -1 (A bị B khắc), 0 (hòa hệ / có Hậu Cần).
+ */
+export function getArchetypeRelation(archA, archB) {
+  const a = HERO_ARCHETYPES[archA];
+  const b = HERO_ARCHETYPES[archB];
+  if (!a || !b) return 0;
+  if (a.counters && a.counters === b.code) return 1;
+  if (b.counters && b.counters === a.code) return -1;
+  return 0;
+}
+
+/**
+ * Đánh giá hiệu ứng của võ tướng cầm quân trên đường hành quân (tốc độ, công ban đêm, giảm sát thương tên/pháo, dập hỏa, tiết kiệm lương).
+ */
+export function evaluateConvoyHeroModifiers(convoyGeneral, { isNight = false } = {}) {
+  const stats = computeGeneralBattleStats(convoyGeneral);
+  let speedBonus = stats.directSpdBonus;
+  let attackBonus = stats.directAtkBonus;
+  let rangedMitMult = 1;
+  let fireDamageTakenMult = 1;
+  let grainUpkeepMult = 1;
+  let minStarveMorale = 0.72;
+  let nightBoostActive = false;
+
+  if (convoyGeneral?.heroId && GENERAL_HERO_BY_ID[convoyGeneral.heroId]) {
+    const tr = getHeroCombatTraitValues(convoyGeneral.heroId, convoyGeneral.stars || 1);
+    const v = tr.values;
+    if (isNight && v.nightSpeedBonus > 0) {
+      speedBonus += v.nightSpeedBonus;
+      attackBonus += v.nightAttackBonus;
+      nightBoostActive = true;
+    }
+    if (v.rangedDamageReducePct > 0) {
+      rangedMitMult = Math.max(0.45, 1 - v.rangedDamageReducePct);
+    }
+    if (v.fireDamageReducePct > 0) {
+      fireDamageTakenMult = Math.max(0.28, 1 - v.fireDamageReducePct);
+    }
+    if (v.grainUpkeepReducePct > 0) {
+      grainUpkeepMult = Math.max(0.42, 1 - v.grainUpkeepReducePct);
+    }
+    if (v.minStarveMorale > minStarveMorale) {
+      minStarveMorale = v.minStarveMorale;
+    }
+  }
+
+  return {
+    speedBonus,
+    attackBonus,
+    rangedMitMult,
+    fireDamageTakenMult,
+    grainUpkeepMult,
+    minStarveMorale,
+    nightBoostActive,
+  };
+}
+
+/**
+ * Đánh giá aura thực chiến của các võ tướng đang trấn giữ trong 1 thành trì (tháp bắn ban đêm, tăng sát thương tháp, dập hỏa, tuyển quân).
+ */
+export function evaluateStationedHeroAura(stationedGenerals = [], { isNight = false } = {}) {
+  let ignoresNightPenalty = false;
+  let turretDamageMult = 1;
+  let fireDamageTakenMult = 1;
+  let localRegenBonusPct = 0;
+
+  for (const g of stationedGenerals || []) {
+    if (!g?.heroId || !GENERAL_HERO_BY_ID[g.heroId]) continue;
+    const tr = getHeroCombatTraitValues(g.heroId, g.stars || 1);
+    const v = tr.values;
+    if (v.ignoreNightRangePenalty) ignoresNightPenalty = true;
+    if (v.turretDamageBonusPct > 0) turretDamageMult += v.turretDamageBonusPct;
+    if (v.fireDamageReducePct > 0) fireDamageTakenMult = Math.min(fireDamageTakenMult, Math.max(0.28, 1 - v.fireDamageReducePct));
+    if (v.localRegenPct > 0) localRegenBonusPct += v.localRegenPct;
+  }
+
+  return {
+    ignoresNightPenalty: Boolean(ignoresNightPenalty && isNight),
+    hasNightVision: ignoresNightPenalty,
+    turretDamageMult: Math.min(1.75, turretDamageMult),
+    fireDamageTakenMult,
+    localRegenBonusPct: Math.min(0.45, localRegenBonusPct),
+  };
+}
+
+/**
+ * HÀM CỐT LÕI KHẮC CHẾ VÕ TƯỚNG THỰC CHIẾN — dùng chung cho:
+ * 1) resolveMidRoadClash (chạm trán giữa đường)
+ * 2) resolveConquestArrival (công thành / thủ thành)
+ * 3) DeployModal.vue (dự báo khắc chế trực tiếp trước khi xuất quân)
+ */
+export function evaluateHeroMatchup({
+  attGeneral = null,
+  defGenerals = [],
+  attUnits = null,
+  defUnits = null,
+  attTroops = 0,
+  defTroops = 0,
+  isNight = false,
+  isMidRoad = false,
+  isSiege = false,
+} = {}) {
+  const attHero = attGeneral?.heroId ? GENERAL_HERO_BY_ID[attGeneral.heroId] : null;
+  const defList = (Array.isArray(defGenerals) ? defGenerals : [defGenerals]).filter((g) => g && g.heroId && GENERAL_HERO_BY_ID[g.heroId]);
+
+  const attStats = computeGeneralBattleStats(attGeneral);
+  let defDirectDefBonus = 0;
+  let defWoundedStatBonus = 0;
+  for (const dg of defList) {
+    const ds = computeGeneralBattleStats(dg);
+    defDirectDefBonus += ds.directDefBonus;
+    defWoundedStatBonus = Math.max(defWoundedStatBonus, ds.woundedSaveBonus);
+  }
+  defDirectDefBonus = Math.min(0.32, defDirectDefBonus);
+
+  const attTrait = attHero ? getHeroCombatTraitValues(attHero.id, attGeneral.stars || 1) : null;
+  const defTraits = defList.map((dg) => ({
+    gen: dg,
+    hero: GENERAL_HERO_BY_ID[dg.heroId],
+    trait: getHeroCombatTraitValues(dg.heroId, dg.stars || 1),
+  }));
+
+  // 1) Tương khắc vòng tròn 3 Hệ (Xung Kích -> Mưu Lược -> Kiên Thủ -> Xung Kích)
+  let archScore = 0; // >0: phe công khắc phe thủ; <0: phe thủ khắc phe công
+  let primaryCounteredHeroName = null;
+  let primaryCounteringHeroName = null;
+  if (attHero && defList.length > 0) {
+    for (const dg of defList) {
+      const dh = GENERAL_HERO_BY_ID[dg.heroId];
+      const rel = getArchetypeRelation(attHero.archetype, dh.archetype);
+      if (rel > 0) {
+        archScore += 1;
+        if (!primaryCounteredHeroName) primaryCounteredHeroName = dg.name || dh.name;
+      } else if (rel < 0) {
+        archScore -= 1;
+        if (!primaryCounteringHeroName) primaryCounteringHeroName = dg.name || dh.name;
+      }
+    }
+  }
+
+  let attMult = 1 + attStats.directAtkBonus;
+  let defMult = 1 + defDirectDefBonus;
+  let attWallBonus = 0;
+  let defWallReduction = 0;
+  let attPenetration = 0;
+  let defWoundedBonus = defWoundedStatBonus;
+  let attWoundedBonus = attStats.woundedSaveBonus;
+  let fireTriggeredByHero = false;
+  let antiFireTriggered = false;
+  let status = 'NEUTRAL';
+  const tags = [];
+
+  if (archScore > 0) {
+    attMult *= (1 + ARCHETYPE_COUNTER_RULES.advantageAtkBonus);
+    defMult *= (1 - ARCHETYPE_COUNTER_RULES.disadvantageAtkPenalty);
+    status = 'COUNTER';
+    const attArch = getHeroArchetype(attHero);
+    tags.push(`${attArch.icon} Khắc Hệ +${Math.round(ARCHETYPE_COUNTER_RULES.advantageAtkBonus * 100)}%`);
+  } else if (archScore < 0) {
+    attMult *= (1 - ARCHETYPE_COUNTER_RULES.disadvantageAtkPenalty);
+    defMult *= (1 + ARCHETYPE_COUNTER_RULES.advantageDefBonus);
+    status = 'COUNTERED';
+    const defArch = getHeroArchetype(defList[0].heroId);
+    tags.push(`${defArch.icon} Bị Khắc -${Math.round(ARCHETYPE_COUNTER_RULES.disadvantageAtkPenalty * 100)}%`);
+  }
+
+  // Hỗ trợ kiểm tra thành phần binh chủng địch
+  const sumMix = (u) => (!u ? 0 : Number(u.INFANTRY || 0) + Number(u.ARCHER || 0) + Number(u.CAVALRY || 0) + Number(u.SIEGE || 0));
+  const attTotalU = sumMix(attUnits);
+  const defTotalU = sumMix(defUnits);
+  const attHasCav = attTotalU > 0 && Number(attUnits.CAVALRY || 0) / attTotalU >= 0.12;
+  const defHasCav = defTotalU > 0 && Number(defUnits.CAVALRY || 0) / defTotalU >= 0.12;
+  const attHasArcher = attTotalU > 0 && Number(attUnits.ARCHER || 0) / attTotalU >= 0.15;
+  const defHasArcher = defTotalU > 0 && Number(defUnits.ARCHER || 0) / defTotalU >= 0.15;
+
+  const defHasAntiFire = defTraits.reduce((maxRed, dt) => Math.max(maxRed, dt.trait.values.fireDamageReducePct || 0), 0);
+  const attHasAntiFire = attTrait ? (attTrait.values.fireDamageReducePct || 0) : 0;
+
+  // 2) Nội Tại Khắc Chế của Tướng Công
+  if (attTrait && attHero) {
+    const v = attTrait.values;
+    if (isNight && v.nightAttackBonus > 0) {
+      attMult *= (1 + v.nightAttackBonus);
+      tags.push(`🌙 Dạ Hành +${Math.round(v.nightAttackBonus * 100)}%`);
+    }
+    if (v.vsChargeBonus > 0 && (defTraits.some((d) => d.hero.archetype === 'XUNG_KICH') || defHasCav)) {
+      attMult *= (1 + v.vsChargeBonus);
+      tags.push(`🛡️ Phản Kỵ +${Math.round(v.vsChargeBonus * 100)}%`);
+    }
+    if (v.vsRangedBonus > 0 && (defTraits.some((d) => d.hero.archetype === 'MUU_LUOC') || defHasArcher)) {
+      attMult *= (1 + v.vsRangedBonus);
+      tags.push(`🐎 Phá Cung +${Math.round(v.vsRangedBonus * 100)}%`);
+    }
+    if (v.midRoadBonusPct > 0 && isMidRoad) {
+      attMult *= (1 + v.midRoadBonusPct);
+      tags.push(`🎯 Truy Phong +${Math.round(v.midRoadBonusPct * 100)}%`);
+    }
+    if (v.chargeClashBonusPct > 0 && (isMidRoad || isSiege)) {
+      attMult *= (1 + v.chargeClashBonusPct);
+    }
+    if (v.damageTakenReducePct > 0) {
+      defMult *= (1 - v.damageTakenReducePct * 0.85);
+    }
+    if (v.outnumberedAtkBonus > 0 && defTroops > 0 && attTroops > 0 && attTroops < defTroops * 0.92) {
+      attMult *= (1 + v.outnumberedAtkBonus);
+      tags.push(`👑 Lấy Ít Địch Nhiều +${Math.round(v.outnumberedAtkBonus * 100)}%`);
+    }
+    if (v.enemyWeakenPct > 0) {
+      defMult *= (1 - v.enemyWeakenPct);
+    }
+    if (v.wallPenetrationPct > 0 && isSiege) {
+      attPenetration += v.wallPenetrationPct;
+    }
+    if (v.siegeWallBonusPct > 0 && isSiege) {
+      attWallBonus += v.siegeWallBonusPct;
+    }
+    if (v.fireBurstAtkPct > 0) {
+      fireTriggeredByHero = true;
+      const fireEffScale = defHasAntiFire > 0 ? Math.max(0.25, 1 - defHasAntiFire) : 1;
+      attMult *= (1 + v.fireBurstAtkPct * fireEffScale);
+      attWallBonus += v.fireWallBonusPct * fireEffScale;
+      if (defHasAntiFire > 0) {
+        antiFireTriggered = true;
+        tags.push(`💧 Dập Hỏa -${Math.round(defHasAntiFire * 100)}%`);
+      } else {
+        tags.push(`🔥 Hỏa Công +${Math.round(v.fireBurstAtkPct * 100)}%`);
+      }
+    }
+    if (v.woundedSaveBonus > 0) {
+      attWoundedBonus += v.woundedSaveBonus;
+    }
+  }
+
+  // 3) Nội Tại Khắc Chế của Tướng Thủ (trấn thành hoặc đối đầu giữa đường)
+  for (const dt of defTraits) {
+    const v = dt.trait.values;
+    if (isNight && v.nightAttackBonus > 0) {
+      defMult *= (1 + v.nightAttackBonus);
+    }
+    if (v.vsChargeBonus > 0 && (attHero?.archetype === 'XUNG_KICH' || attHasCav)) {
+      defMult *= (1 + v.vsChargeBonus);
+      if (status !== 'COUNTERED') status = 'COUNTERED';
+      tags.push(`🛡️ Thiết Bích Phản Kỵ!`);
+    }
+    if (v.vsRangedBonus > 0 && (attHero?.archetype === 'MUU_LUOC' || attHasArcher)) {
+      defMult *= (1 + v.vsRangedBonus);
+    }
+    if (v.midRoadBonusPct > 0 && isMidRoad) {
+      defMult *= (1 + v.midRoadBonusPct);
+    }
+    if (v.chargeClashBonusPct > 0 && isMidRoad) {
+      defMult *= (1 + v.chargeClashBonusPct);
+    }
+    if (v.garrisonDefBonus > 0 && isSiege) {
+      defMult *= (1 + v.garrisonDefBonus);
+    }
+    if (v.wallDamageReducePct > 0 && isSiege) {
+      defWallReduction += v.wallDamageReducePct;
+    }
+    if (v.damageTakenReducePct > 0) {
+      attMult *= (1 - v.damageTakenReducePct);
+    }
+    if (v.outnumberedAtkBonus > 0 && attTroops > 0 && defTroops > 0 && defTroops < attTroops * 0.92) {
+      defMult *= (1 + v.outnumberedAtkBonus);
+    }
+    if (v.enemyWeakenPct > 0) {
+      attMult *= (1 - v.enemyWeakenPct);
+    }
+    if (v.fireBurstAtkPct > 0 && isMidRoad) {
+      const fireEffScale = attHasAntiFire > 0 ? Math.max(0.25, 1 - attHasAntiFire) : 1;
+      defMult *= (1 + v.fireBurstAtkPct * fireEffScale);
+      if (attHasAntiFire > 0) {
+        antiFireTriggered = true;
+        tags.push(`💧 Dập Hỏa -${Math.round(attHasAntiFire * 100)}%`);
+      }
+    }
+    if (v.woundedSaveBonus > 0) {
+      defWoundedBonus += v.woundedSaveBonus;
+    }
+  }
+
+  return {
+    attMult: Math.max(0.62, Math.min(1.75, Number(attMult.toFixed(4)))),
+    defMult: Math.max(0.62, Math.min(1.75, Number(defMult.toFixed(4)))),
+    attWallBonus: Math.min(0.65, Number(attWallBonus.toFixed(4))),
+    defWallReduction: Math.min(0.5, Number(defWallReduction.toFixed(4))),
+    attPenetration: Math.min(0.32, Number(attPenetration.toFixed(4))),
+    attWoundedBonus: Math.min(0.3, Number(attWoundedBonus.toFixed(4))),
+    defWoundedBonus: Math.min(0.3, Number(defWoundedBonus.toFixed(4))),
+    fireTriggeredByHero,
+    antiFireTriggered,
+    archScore,
+    status,
+    primaryCounteredHeroName,
+    primaryCounteringHeroName,
+    tag: tags[0] || '',
+    tags,
+  };
+}
+
+/**
+ * Đánh giá Thống Soái Hợp Trận của đội hình đang bổ nhiệm (dùng chung cho UI Quân Doanh & Battle Setup):
+ * - Khuyến khích phủ đủ 3-4 Hệ Khắc Chế và phối hợp thông minh R/SR với SSR/UR (không phạt gắt người mới ít ô).
+ */
+export function evaluateLineupSynergy(appointedGenerals = []) {
+  const counts = { XUNG_KICH: 0, MUU_LUOC: 0, KIEN_THU: 0, HAU_CAN: 0 };
+  let totalCost = 0;
+  let activeCount = 0;
+  for (const g of appointedGenerals || []) {
+    if (!g) continue;
+    const hero = getHeroById(g.heroId, g.role);
+    if (!hero) continue;
+    activeCount += 1;
+    const arch = hero.archetype || 'KIEN_THU';
+    if (counts[arch] !== undefined) counts[arch] += 1;
+    totalCost += getHeroCommandCost(hero);
+  }
+
+  const hasTriad = counts.XUNG_KICH > 0 && counts.MUU_LUOC > 0 && counts.KIEN_THU > 0;
+  const hasQuad = hasTriad && counts.HAU_CAN > 0;
+  const recommendedMaxCost = 20;
+  const isLean = activeCount >= 4 && totalCost <= recommendedMaxCost;
+  const isHeavy = activeCount >= 4 && totalCost > 22;
+
+  const mods = {
+    attackPct: 0,
+    defensePct: 0,
+    regenPct: 0,
+    marchSpeedPct: 0,
+    grainBonus: 0,
+    grainUpkeepMult: 1,
+  };
+  const badges = [];
+
+  if (hasQuad) {
+    mods.attackPct += 0.08;
+    mods.defensePct += 0.08;
+    mods.regenPct += 0.1;
+    mods.grainBonus += 160;
+    badges.push({
+      id: 'QUAD',
+      tone: 'good',
+      icon: '☯️',
+      label: 'Tứ Tượng Hợp Nhất',
+      detail: 'Đủ 4 hệ: +8% Công/Thủ · +10% Hồi binh · +160 Lương',
+    });
+  } else if (hasTriad) {
+    mods.attackPct += 0.05;
+    mods.defensePct += 0.05;
+    badges.push({
+      id: 'TRIAD',
+      tone: 'good',
+      icon: '🔺',
+      label: 'Tam Tài Khắc Chế',
+      detail: 'Đủ 3 hệ khắc chế: +5% Công/Thủ toàn quân',
+    });
+  } else if (activeCount >= 3) {
+    const missing = ['XUNG_KICH', 'MUU_LUOC', 'KIEN_THU']
+      .filter((k) => counts[k] === 0)
+      .map((k) => `${HERO_ARCHETYPES[k].icon} ${HERO_ARCHETYPES[k].label}`);
+    if (missing.length) {
+      badges.push({
+        id: 'GAP',
+        tone: 'warn',
+        icon: '⚠️',
+        label: `Thiếu hệ ${missing.join(', ')}`,
+        detail: 'Bổ sung đủ 3 hệ chính (hoặc cả 4 hệ) để kích hoạt buff Hợp Trận & tránh bị khắc cứng.',
+      });
+    }
+  }
+
+  if (isLean) {
+    mods.marchSpeedPct += 0.1;
+    mods.grainBonus += 180;
+    mods.grainUpkeepMult = 0.85;
+    badges.push({
+      id: 'LEAN',
+      tone: 'good',
+      icon: '⚡',
+      label: `Quân Đoàn Tinh Nhuệ (${totalCost}/${recommendedMaxCost} điểm)`,
+      detail: 'Phối hợp R/SR hợp lý: +10% Tốc hành quân · -15% Hao lương · +180 Lương mở màn',
+    });
+  } else if (isHeavy) {
+    mods.grainUpkeepMult = 1.15;
+    badges.push({
+      id: 'HEAVY',
+      tone: 'warn',
+      icon: '🌾',
+      label: `Quân Phí Nặng (${totalCost}/${recommendedMaxCost} điểm)`,
+      detail: 'Dồn quá nhiều UR/SSR khiến hậu cần nặng: +15% tiêu hao lương hành quân. Đan xen tướng R/SR để nhận buff Tinh Nhuệ!',
+    });
+  }
+
+  return {
+    activeCount,
+    counts,
+    totalCost,
+    recommendedMaxCost,
+    hasTriad,
+    hasQuad,
+    isLean,
+    isHeavy,
+    mods,
+    badges,
+  };
+}
+
+/**
+ * Chọn nhanh 1 bộ võ tướng mới đa hệ (không trùng) cho phe AI / Bot trong trận
+ * với đầy đủ chỉ số thực chiến & hệ khắc chế để đấu công bằng với người chơi!
  */
 export function buildFreshBotGeneralsFromRoster(roles = [], seedStr = 'bot', level = 1) {
   const roleList = roles.length ? roles : ['CHU_CONG', 'DAI_TUONG', 'TIEN_PHONG', 'PHO_TUONG_1', 'PHO_TUONG_2', 'HAU_UNG'];
@@ -448,20 +1266,37 @@ export function buildFreshBotGeneralsFromRoster(roles = [], seedStr = 'bot', lev
     hash ^= s.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
+  const lv = Math.max(1, Number(level || 1));
+  const botStars = Math.max(1, Math.min(4, Math.ceil(lv / 4)));
   const startIdx = Math.abs(hash >>> 0) % GENERAL_HERO_ROSTER.length;
+  const pickedIds = new Set();
   return roleList.map((role, idx) => {
-    const hero = GENERAL_HERO_ROSTER[(startIdx + idx * 2) % GENERAL_HERO_ROSTER.length];
+    let hero = GENERAL_HERO_ROSTER[(startIdx + idx * 3) % GENERAL_HERO_ROSTER.length];
+    for (let step = 0; step < GENERAL_HERO_ROSTER.length; step += 1) {
+      const cand = GENERAL_HERO_ROSTER[(startIdx + idx * 3 + step) % GENERAL_HERO_ROSTER.length];
+      if (!pickedIds.has(cand.id)) {
+        hero = cand;
+        break;
+      }
+    }
+    pickedIds.add(hero.id);
+    const baseStat = 64 + Math.min(36, (lv - 1) * 3) + (botStars - 1) * 4;
     return {
       role,
       heroId: hero.id,
+      archetype: hero.archetype,
       name: hero.name,
       portrait: hero.portrait,
       rarity: hero.rarity,
-      stars: 1,
+      stars: botStars,
       status: 'SAN_SANG',
       lives: 2,
       dead: false,
-      level,
+      level: lv,
+      attack: baseStat,
+      defense: baseStat,
+      speed: baseStat,
+      leadership: baseStat + 5,
       skills: [],
       stationedCode: null,
     };

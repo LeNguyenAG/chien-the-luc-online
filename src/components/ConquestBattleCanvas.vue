@@ -124,6 +124,11 @@ import {
   tickGeneralHealing,
 } from '../data/conquestEngine.js';
 import {
+  evaluateConvoyHeroModifiers,
+  evaluateStationedHeroAura,
+  getHeroArchetype,
+} from '../data/generalsRoster.data.js';
+import {
   getBattleAssetVersion,
   preloadBattleAssets,
 } from '../data/battleAssetManager.js';
@@ -157,7 +162,7 @@ const props = defineProps({
   initialSnapshot: { type: Object, default: null },
 });
 
-const emit = defineEmits(['match-end', 'match-recorded', 'exit', 'update-controls']);
+const emit = defineEmits(['match-end', 'match-recorded', 'exit', 'update-controls', 'hero-fallen']);
 const mp = useMultiplayerStore();
 const armyStore = useArmyStore();
 let unsubMp = null;
@@ -1365,6 +1370,20 @@ function killGeneralInBattle(faction, general, nearX = 0, nearY = 0, reason = t(
   spawnFloat(nearX, nearY - 48, t('cb.fl.genDead', { n: realGen.name }), '#ff8a80');
   pushFeed(t('cb.f.genDead', { n: realGen.name, f: faction.baseName, r: reason }));
   refreshStationedIcons();
+
+  // Ghi nhận Tử Trận bền vững ra ngoài Quân Doanh nếu là võ tướng của người chơi hiện tại!
+  const isMyHumanFaction = !faction.isAi
+    && !isObserver.value
+    && (!isOnline.value || faction.id === props.onlineCtx?.myFactionId);
+  if (isMyHumanFaction && realGen.heroId) {
+    emit('hero-fallen', {
+      heroId: realGen.heroId,
+      role: realGen.role,
+      name: realGen.name,
+      reason: String(reason || 'Tử trận nơi sa trường'),
+    });
+    showCmdToast(`🕯️ ${realGen.name} đã TỬ TRẬN! Trận sau cần dùng 🪷 Cửu Chuyển Hoàn Hồn Đan để hồi sinh.`);
+  }
 }
 
 function retreatGeneralToSafety(faction, general, damage = 0, nearX = 0, nearY = 0) {
@@ -1428,7 +1447,42 @@ function openDeployModal(factionId, fromCode, toCode, ratio = 0.5) {
   const stationed = faction
     ? (faction.generals || [])
         .filter((g) => g.stationedCode === fromCode && !g.dead && g.status === 'SAN_SANG' && !g.marchingConvoyId && !g.recovering && (g.hp ?? 1) >= (g.maxHp ?? 120) * 0.3)
-        .map((g) => ({ role: g.role, name: g.name, hp: g.hp, maxHp: g.maxHp, skills: [...(g.skills || [])] }))
+        .map((g) => ({
+          role: g.role,
+          heroId: g.heroId || null,
+          archetype: g.archetype || null,
+          rarity: g.rarity || null,
+          stars: Number(g.stars || 1),
+          attack: Number(g.attack || 65),
+          defense: Number(g.defense || 65),
+          speed: Number(g.speed || 65),
+          leadership: Number(g.leadership || 70),
+          name: g.name,
+          hp: g.hp,
+          maxHp: g.maxHp,
+          skills: [...(g.skills || [])],
+        }))
+    : [];
+
+  const toIsAlly = isAllyOwner(toNode.ownerId, factionId);
+  const toDefFaction = !toIsAlly && toNode.ownerId && toNode.ownerId !== CONQUEST_CONSTANTS.BANDIT_FACTION_ID
+    ? state.factionById[toNode.ownerId]
+    : null;
+  const enemyStationed = toDefFaction
+    ? (toDefFaction.generals || [])
+        .filter((g) => g.stationedCode === toNode.code && !g.dead && g.status === 'SAN_SANG' && !g.marchingConvoyId && !g.recovering && (g.hp ?? 1) > 0)
+        .map((g) => ({
+          role: g.role,
+          heroId: g.heroId || null,
+          archetype: g.archetype || null,
+          rarity: g.rarity || null,
+          stars: Number(g.stars || 1),
+          attack: Number(g.attack || 65),
+          defense: Number(g.defense || 65),
+          speed: Number(g.speed || 65),
+          leadership: Number(g.leadership || 70),
+          name: g.name,
+        }))
     : [];
 
   if (!isOnline.value) {
@@ -1469,8 +1523,12 @@ function openDeployModal(factionId, fromCode, toCode, ratio = 0.5) {
       name: toNode.name,
       short: toNode.short,
       troops: toNode.troops,
-      isAlly: isAllyOwner(toNode.ownerId, factionId),
+      units: toNode.units ? { ...toNode.units } : null,
+      isAlly: toIsAlly,
+      enemyGenerals: enemyStationed,
     },
+    isNight: Boolean(computeBattleDayNight(state.elapsed || 0, state.weather?.code).isNight),
+    lineupGrainUpkeepMult: Number(faction?.lineupGrainUpkeepMult || 1),
     stationedGenerals: stationed,
     allGenerals,
     distancePx: Math.round(distancePx),
@@ -2322,8 +2380,10 @@ function dispatchMarch(factionId, fromCode, toCode, ratio = 0.5, customOrder = n
   const unitSkillsMap = faction?.unitSkills || {};
   const generalSkills = leadingGen?.skills || [];
   const skillEff = collectSkillEffects(generalSkills, unitSkillsMap);
+  const launchDayNight = computeBattleDayNight(state.elapsed || 0, state.weather?.code);
+  const heroConvoyMods = evaluateConvoyHeroModifiers(leadingGen, { isNight: Boolean(launchDayNight.isNight) });
   const compSpeedMult = computeConvoySpeedMult(sentUnits, unitSkillsMap);
-  const speed = CONQUEST_CONSTANTS.BASE_MARCH_SPEED * Math.max(0.5, (1 + mods.marchSpeedPct + genSpd + skillEff.marchSpeedPct + Number(trait?.marchSpeedPct || 0) + biomeSpeed) * compSpeedMult);
+  const speed = CONQUEST_CONSTANTS.BASE_MARCH_SPEED * Math.max(0.5, (1 + mods.marchSpeedPct + genSpd + heroConvoyMods.speedBonus + skillEff.marchSpeedPct + Number(trait?.marchSpeedPct || 0) + biomeSpeed) * compSpeedMult);
 
   const neededGrain = Math.max(20, Math.round(actualSent * 1.45));
   const curCityGrain = Math.max(0, Number(fromNode.localGrain ?? neededGrain));
@@ -2350,6 +2410,14 @@ function dispatchMarch(factionId, fromCode, toCode, ratio = 0.5, customOrder = n
     leadingGen.stationedCode = null;
     convoyGeneral = {
       role: leadingGen.role,
+      heroId: leadingGen.heroId || null,
+      archetype: leadingGen.archetype || null,
+      rarity: leadingGen.rarity || null,
+      stars: Number(leadingGen.stars || 1),
+      attack: Number(leadingGen.attack || 65),
+      defense: Number(leadingGen.defense || 65),
+      speed: Number(leadingGen.speed || 65),
+      leadership: Number(leadingGen.leadership || 70),
       name: leadingGen.name,
       hp: Math.round(leadingGen.hp ?? leadingGen.maxHp ?? 120),
       maxHp: Math.round(leadingGen.maxHp ?? 120),
@@ -2357,7 +2425,8 @@ function dispatchMarch(factionId, fromCode, toCode, ratio = 0.5, customOrder = n
     };
     refreshStationedIcons();
     const gProf = GENERAL_GARRISON_BUFFS[leadingGen.role];
-    spawnFloat(fromNode.x, fromNode.y - 54, t('cb.fl.genMarch', { i: gProf?.auraTag || '⚔️', n: leadingGen.name }), '#ffe585');
+    const archIcon = leadingGen.heroId ? getHeroArchetype(leadingGen.heroId).icon : (gProf?.auraTag || '⚔️');
+    spawnFloat(fromNode.x, fromNode.y - 54, t('cb.fl.genMarch', { i: archIcon, n: leadingGen.name }), '#ffe585');
   }
 
   state.convoys.push({
@@ -2388,8 +2457,11 @@ function dispatchMarch(factionId, fromCode, toCode, ratio = 0.5, customOrder = n
     generalSkills,
     grain: carriedGrain,
     maxGrain: neededGrain,
-    grainUpkeepMult: skillEff.grainUpkeepMult,
-    grainMoraleMult: carriedGrain > 0 ? 1 : 0.72,
+    grainUpkeepMult: Number(skillEff.grainUpkeepMult || 1) * Number(heroConvoyMods.grainUpkeepMult || 1) * Number(faction?.lineupGrainUpkeepMult || 1),
+    minStarveMorale: heroConvoyMods.minStarveMorale || 0.72,
+    rangedMitMult: heroConvoyMods.rangedMitMult || 1,
+    fireDamageTakenMult: heroConvoyMods.fireDamageTakenMult || 1,
+    grainMoraleMult: carriedGrain > 0 ? 1 : (heroConvoyMods.minStarveMorale || 0.72),
     starving: carriedGrain <= 0,
     starveFrac: 0,
     starveWarnCd: 0,
@@ -2494,11 +2566,13 @@ function useTacticalItem(factionId, preferredIndex = 0) {
       const c = state.convoys[i];
       if (isAllyOwner(c.ownerId, factionId)) continue;
       if (Math.hypot(c.x - focusNode.x, c.y - focusNode.y) <= radius) {
-        const dmg = Math.max(2, Math.ceil(c.troops * CONQUEST_TACTICAL_ITEMS.HOA_CONG.damagePct));
+        const fireMit = Number(c.fireDamageTakenMult ?? 1);
+        const dmg = Math.max(1, Math.ceil(c.troops * CONQUEST_TACTICAL_ITEMS.HOA_CONG.damagePct * fireMit));
         c.troops -= dmg;
         burnedTotal += dmg;
-        spawnParticles(c.x, c.y, '#ff7b29', 12);
+        spawnParticles(c.x, c.y, fireMit < 0.9 ? '#6ee7b7' : '#ff7b29', 12);
         spawnSmoke(c.x, c.y, 3);
+        if (fireMit < 0.9) spawnFloat(c.x, c.y - 30, `💧 Dập Hỏa -${Math.round((1 - fireMit) * 100)}%`, '#6ee7b7');
         if (c.troops <= 0) state.convoys.splice(i, 1);
       }
     }
@@ -3180,12 +3254,14 @@ function detonateFireShip(fs) {
     const cv = state.convoys[i];
     if (cv === fs || cv._dead || isAllyOwner(cv.ownerId, fs.ownerId)) continue;
     if (Math.hypot(cv.x - fs.x, cv.y - fs.y) <= radius) {
-      const dmg = Math.min(cv.troops, Math.max(4, Math.round(baseDmg * (0.75 + Math.random() * 0.4))));
+      const fireMit = Number(cv.fireDamageTakenMult ?? 1);
+      const dmg = Math.min(cv.troops, Math.max(2, Math.round(baseDmg * (0.75 + Math.random() * 0.4) * fireMit)));
       cv.troops = Math.max(0, cv.troops - dmg);
       if (cv.units) cv.units = normalizeUnitMix(cv.units, cv.troops);
       cv.hitFlash = 0.8;
       cv.hitShake = 1.2;
       totalHit += dmg;
+      if (fireMit < 0.9) spawnFloat(cv.x, cv.y - 28, `💧 Dập Hỏa!`, '#6ee7b7');
       if (cv.troops <= 0) cv._dead = true;
     }
   }
@@ -3193,15 +3269,19 @@ function detonateFireShip(fs) {
     const nd = state.nodes[i];
     if (isAllyOwner(nd.ownerId, fs.ownerId)) continue;
     if (Math.hypot(nd.x - fs.x, nd.y - fs.y) <= radius * 0.85) {
-      nd.wallHp = Math.max(0, (nd.wallHp ?? nd.wallMaxHp ?? 60) - Math.round(baseDmg * 1.1));
-      nd.burnTimer = Math.max(nd.burnTimer || 0, 5.5);
+      const ndOwner = nd.ownerId && nd.ownerId !== CONQUEST_CONSTANTS.BANDIT_FACTION_ID ? state.factionById[nd.ownerId] : null;
+      const ndStationed = ndOwner ? (ndOwner.generals || []).filter((g) => g.stationedCode === nd.code && g.status === 'SAN_SANG' && !g.marchingConvoyId) : [];
+      const ndFireMit = evaluateStationedHeroAura(ndStationed).fireDamageTakenMult;
+      nd.wallHp = Math.max(0, (nd.wallHp ?? nd.wallMaxHp ?? 60) - Math.round(baseDmg * 1.1 * ndFireMit));
+      nd.burnTimer = Math.max(nd.burnTimer || 0, ndFireMit < 0.9 ? 2.5 : 5.5);
       nd.siegeShake = 0.8;
-      const tDmg = Math.min(Math.max(0, nd.troops - 1), Math.round(baseDmg * 0.7));
+      const tDmg = Math.min(Math.max(0, nd.troops - 1), Math.round(baseDmg * 0.7 * ndFireMit));
       if (tDmg > 0) {
         nd.troops -= tDmg;
         if (nd.units) nd.units = normalizeUnitMix(nd.units, nd.troops);
         totalHit += tDmg;
       }
+      if (ndFireMit < 0.9) spawnFloat(nd.x, nd.y - 38, '💧 Dập Hỏa!', '#6ee7b7');
     }
   }
   spawnExplosion(fs.x, fs.y, radius * 0.65, '#ff6b1a', true, true);
@@ -3778,7 +3858,12 @@ function surrenderFaction(factionId, skipConfirm = false) {
   const faction = state.factionById[factionId];
   if (!faction || faction.eliminated || faction.surrendered) return;
   const aliveTroops = state.nodes.filter((n) => n.ownerId === factionId).reduce((sum, n) => sum + Math.floor(n.troops), 0);
-  if (!skipConfirm && !window.confirm(t('cb.c.surr', { f: faction.name, n: CONQUEST_CONSTANTS.MAX_RESERVE_CARRYOVER }))) return;
+  const aliveGensCount = (faction.generals || []).filter((g) => !g.dead && g.status !== 'TU_TRAN').length;
+  const baseSurrConfirm = t('cb.c.surr', { f: faction.name, n: CONQUEST_CONSTANTS.MAX_RESERVE_CARRYOVER });
+  const protectNote = aliveGensCount > 0
+    ? `\n\n🛡️ Rút lui lúc này sẽ bảo toàn toàn bộ ${aliveGensCount} võ tướng còn sống về Quân Doanh (tránh tử trận mất tướng)!`
+    : '';
+  if (!skipConfirm && !window.confirm(`${baseSurrConfirm}${protectNote}`)) return;
 
   if (isOnlineGuest.value && factionId === props.onlineCtx?.myFactionId && !skipConfirm) {
     mp.sendPacket('MP_CONQUEST_CMD', { roomId: props.onlineCtx.roomId, cmd: 'SURRENDER', factionId });
@@ -4219,7 +4304,7 @@ function buildOnlineSnapshotPayload(includeFullNodeMeta = false) {
       shipType: c.shipType || null,
       isFireShip: Boolean(c.isFireShip),
       troops: c.troops, speed: Math.round(c.speed), attackBonus: Number((c.attackBonus || 0).toFixed(2)), phase: Number((c.phase || 0).toFixed(2)),
-      general: c.general ? { role: c.general.role, name: c.general.name, hp: Math.round(c.general.hp), maxHp: Math.round(c.general.maxHp) } : null,
+      general: c.general ? { role: c.general.role, heroId: c.general.heroId || null, archetype: c.general.archetype || null, stars: c.general.stars || 1, rarity: c.general.rarity || null, name: c.general.name, hp: Math.round(c.general.hp), maxHp: Math.round(c.general.maxHp) } : null,
     })),
     projectiles: state.projectiles.slice(-26).map((p) => ({
       sx: Math.round(p.sx), sy: Math.round(p.sy), tx: Math.round(p.tx), ty: Math.round(p.ty),
@@ -4986,8 +5071,12 @@ function updateSimulation(dt) {
     if (turret && node.ownerId !== CONQUEST_CONSTANTS.BANDIT_FACTION_ID && state.convoys.length > 0) {
       node.turretCd = (node.turretCd || 0) - dt;
       if (node.turretCd <= 0 && Math.floor(node.troops) >= turret.minTroops) {
+        const ownerF = state.factionById[node.ownerId];
+        const nodeStationedGens = (ownerF?.generals || []).filter((g) => g.stationedCode === node.code && g.status === 'SAN_SANG' && !g.marchingConvoyId);
+        const heroAura = evaluateStationedHeroAura(nodeStationedGens, { isNight: Boolean(simDayNight.isNight) });
+        const nightMult = heroAura.ignoresNightPenalty ? 1.0 : (turret.kind === 'CANNON' ? cannonNightMult : archerNightMult);
         let bestTarget = null;
-        let bestDist = turret.range * (turret.kind === 'CANNON' ? cannonNightMult : archerNightMult);
+        let bestDist = turret.range * nightMult;
         for (let k = 0; k < state.convoys.length; k += 1) {
           const cv = state.convoys[k];
           if (isAllyOwner(cv.ownerId, node.ownerId) || cv.troops <= 0) continue;
@@ -4998,9 +5087,8 @@ function updateSimulation(dt) {
           }
         }
         if (bestTarget) {
-          const ownerF = state.factionById[node.ownerId];
-          const hasPho1 = Boolean(ownerF?.generals?.some((g) => g.role === 'PHO_TUONG_1' && g.stationedCode === node.code && g.status === 'SAN_SANG'));
-          const dmg = computeCitadelTurretDamage(node, hasPho1);
+          const hasPho1 = nodeStationedGens.some((g) => g.role === 'PHO_TUONG_1');
+          const dmg = Math.max(1, Math.round(computeCitadelTurretDamage(node, hasPho1) * heroAura.turretDamageMult));
           node.turretCd = turret.interval;
           node.cannonAngle = Math.atan2(bestTarget.y - node.y, bestTarget.x - node.x);
           node.cannonRecoil = 1;
@@ -5515,7 +5603,11 @@ function updateSimulation(dt) {
       const attF = c.isBandit ? null : state.factionById[c.ownerId];
       const defF = target.ownerId && target.ownerId !== CONQUEST_CONSTANTS.BANDIT_FACTION_ID ? state.factionById[target.ownerId] : null;
       const prevOwner = target.ownerId;
-      const res = resolveConquestArrival({ targetNode: target, convoy: c, attackerFaction: attF, defenderFaction: defF, allNodes: state.nodes });
+      const res = resolveConquestArrival({ targetNode: target, convoy: c, attackerFaction: attF, defenderFaction: defF, allNodes: state.nodes, isNight: Boolean(simDayNight.isNight) });
+      if (res.action !== 'REINFORCE' && res.heroCounterTag) {
+        const tagColor = res.heroCounterStatus === 'COUNTER' ? '#6ee7b7' : res.heroCounterStatus === 'COUNTERED' ? '#fca5a5' : '#fde68a';
+        spawnFloat(target.x, target.y - targetR - 46, res.heroCounterTag, tagColor);
+      }
 
       const prevDefSiege = Number(target.units?.SIEGE || 0);
       const prevAttSiege = Number(c.units?.SIEGE || 0);
@@ -5760,8 +5852,8 @@ function updateSimulation(dt) {
       c.grain = Math.max(0, c.grain - drain);
       if (c.grain <= 0) {
         c.starving = true;
-        convoyGrainSpeedMult = 0.62;
-        c.grainMoraleMult = 0.72;
+        convoyGrainSpeedMult = Number(c.minStarveMorale || 0.72) >= 0.85 ? 0.82 : 0.62;
+        c.grainMoraleMult = Number(c.minStarveMorale || 0.72);
         c.starveWarnCd = Math.max(0, (c.starveWarnCd || 0) - dt);
         if (c.starveWarnCd <= 0) {
           c.starveWarnCd = 5.5;
@@ -5851,7 +5943,11 @@ function updateSimulation(dt) {
         }
         const mx = (a.x + b.x) / 2;
         const my = (a.y + b.y) / 2;
-        const clashRes = resolveMidRoadClash(a, b);
+        const clashRes = resolveMidRoadClash(a, b, { isNight: Boolean(simDayNight.isNight) });
+        if (clashRes.heroCounterTag) {
+          const tagColor = clashRes.heroCounterStatus === 'COUNTER' ? '#6ee7b7' : clashRes.heroCounterStatus === 'COUNTERED' ? '#fca5a5' : '#fde68a';
+          spawnFloat(mx, my - 56, clashRes.heroCounterTag, tagColor);
+        }
         const fA = a.isBandit ? null : state.factionById[a.ownerId];
         const fB = b.isBandit ? null : state.factionById[b.ownerId];
         const lostA = Math.max(0, a.troops - clashRes.remainingA);
@@ -5932,7 +6028,7 @@ function updateSimulation(dt) {
             const cv = state.convoys[k];
             if (isAllyOwner(cv.ownerId, p.ownerId)) continue;
             if (Math.hypot(cv.x - p.tx, cv.y - p.ty) <= (p.splashRadius || 76)) {
-              const rangeMit = cv.general?.role === 'TIEN_PHONG' ? 0.8 : 1;
+              const rangeMit = (cv.general?.role === 'TIEN_PHONG' ? 0.8 : 1) * Number(cv.rangedMitMult ?? 1);
               const deal = Math.min(cv.troops, Math.max(1, Math.round(p.damage * rangeMit)));
               cv.troops -= deal;
               cv.hitShake = 1.25;
@@ -5957,7 +6053,7 @@ function updateSimulation(dt) {
           const hitConvoy = state.convoys.find((cv) => cv.id === p.targetId && !isAllyOwner(cv.ownerId, p.ownerId))
             || state.convoys.find((cv) => !isAllyOwner(cv.ownerId, p.ownerId) && Math.hypot(cv.x - p.tx, cv.y - p.ty) <= 56);
           if (hitConvoy) {
-            const rangeMit = hitConvoy.general?.role === 'TIEN_PHONG' ? 0.8 : 1;
+            const rangeMit = (hitConvoy.general?.role === 'TIEN_PHONG' ? 0.8 : 1) * Number(hitConvoy.rangedMitMult ?? 1);
             const deal = Math.min(hitConvoy.troops, Math.max(1, Math.round(p.damage * rangeMit)));
             hitConvoy.troops -= deal;
             hitConvoy.hitShake = 0.85;
@@ -10790,6 +10886,8 @@ onBeforeUnmount(() => {
       :unit-skills="pendingDeploy.unitSkills"
       :initial-ratio="pendingDeploy.initialRatio"
       :grain-economy="pendingDeploy.grainEconomy"
+      :is-night="pendingDeploy.isNight"
+      :lineup-grain-upkeep-mult="pendingDeploy.lineupGrainUpkeepMult"
       @confirm="confirmDeployModal"
       @open-supply="openSupplyModal(pendingDeploy.fromNode.code, pendingDeploy.toNode.code)"
       @cancel="closeDeployModal"

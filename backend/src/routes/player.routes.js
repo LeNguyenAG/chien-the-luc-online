@@ -6,8 +6,10 @@ import {
   GENERAL_HERO_BY_ID,
   GENERAL_HERO_ROSTER,
   HERO_RARITY_META,
+  REVIVE_ELIXIR_META,
   STAR_UPGRADE_RULES,
   getGearUpgradeCost,
+  getHeroReviveCost,
 } from '../../../src/data/generalsRoster.data.js';
 import pool from '../config/db.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
@@ -210,8 +212,8 @@ function todayDateKey() {
 async function syncHeroWalletAndUnlocks(userId, clearedStages = []) {
   await pool.query(
     `INSERT IGNORE INTO player_hero_wallet
-      (user_id, recruit_orders, chests, universal_shards, forge_stones, pity_sr, pity_ur, claimed_stage_rewards)
-     VALUES (?, 3, 1, 10, 15, 0, 0, '[]')`,
+      (user_id, recruit_orders, chests, universal_shards, forge_stones, revive_elixirs, pity_sr, pity_ur, claimed_stage_rewards)
+     VALUES (?, 3, 1, 10, 15, 2, 0, 0, '[]')`,
     [userId],
   );
   // Tặng sẵn tướng khởi đầu Lý Thanh Vân
@@ -264,22 +266,28 @@ async function syncHeroWalletAndUnlocks(userId, clearedStages = []) {
   }
 
   const [wFreshRows] = await pool.query(
-    'SELECT recruit_orders, chests, universal_shards, forge_stones, pity_sr, pity_ur, last_event_claim_date FROM player_hero_wallet WHERE user_id = ? LIMIT 1',
+    'SELECT recruit_orders, chests, universal_shards, forge_stones, revive_elixirs, ad_revive_date, ad_revive_count, pity_sr, pity_ur, last_event_claim_date FROM player_hero_wallet WHERE user_id = ? LIMIT 1',
     [userId],
   );
   const wf = wFreshRows[0] || w;
   const [heroRows] = await pool.query(
-    'SELECT hero_id, stars, shards, weapon_lv, armor_lv, relic_lv, unlocked_at FROM player_heroes WHERE user_id = ? ORDER BY unlocked_at ASC',
+    'SELECT hero_id, stars, shards, weapon_lv, armor_lv, relic_lv, is_fallen, fallen_at, fallen_reason, unlocked_at FROM player_heroes WHERE user_id = ? ORDER BY unlocked_at ASC',
     [userId],
   );
 
   const today = todayDateKey();
+  const adReviveToday = wf.ad_revive_date === today ? Number(wf.ad_revive_count || 0) : 0;
+  const adReviveLimit = Number(REVIVE_ELIXIR_META.dailyAdLimit || 3);
   return {
     wallet: {
       recruitOrders: Number(wf.recruit_orders || 0),
       chests: Number(wf.chests || 0),
       universalShards: Number(wf.universal_shards || 0),
       forgeStones: Number(wf.forge_stones || 0),
+      reviveElixirs: Number(wf.revive_elixirs ?? 2),
+      adReviveToday,
+      adReviveLimit,
+      canWatchAdRevive: adReviveToday < adReviveLimit,
       pitySr: Number(wf.pity_sr || 0),
       pityUr: Number(wf.pity_ur || 0),
       lastEventClaimDate: wf.last_event_claim_date || null,
@@ -292,6 +300,9 @@ async function syncHeroWalletAndUnlocks(userId, clearedStages = []) {
       weaponLv: Number(r.weapon_lv || 1),
       armorLv: Number(r.armor_lv || 1),
       relicLv: Number(r.relic_lv || 1),
+      isFallen: Boolean(r.is_fallen),
+      fallenAt: r.fallen_at || null,
+      fallenReason: r.fallen_reason || null,
       unlockedAt: r.unlocked_at,
     })),
   };
@@ -759,12 +770,12 @@ router.post('/heroes/claim-daily-event', requireAuth, async (req, res) => {
     if (!profile.heroWallet?.canClaimDailyEvent) {
       return res.status(400).json({ message: 'Hôm nay bạn đã nhận Quà Sự Kiện Chiêu Mộ rồi. Hẹn ngày mai nhé!' });
     }
-    const reward = { recruitOrders: 2, chests: 1, forgeStones: 10 };
+    const reward = { recruitOrders: 2, chests: 1, forgeStones: 10, reviveElixirs: 1 };
     await pool.query(
       `UPDATE player_hero_wallet
-       SET recruit_orders = recruit_orders + ?, chests = chests + ?, forge_stones = forge_stones + ?, last_event_claim_date = ?
+       SET recruit_orders = recruit_orders + ?, chests = chests + ?, forge_stones = forge_stones + ?, revive_elixirs = revive_elixirs + ?, last_event_claim_date = ?
        WHERE user_id = ?`,
-      [reward.recruitOrders, reward.chests, reward.forgeStones, today, req.user.id],
+      [reward.recruitOrders, reward.chests, reward.forgeStones, reward.reviveElixirs, today, req.user.id],
     );
     const updated = await loadFullProfile(req.user.id, req.user.displayName);
     return res.json({ ok: true, reward, profile: updated });
@@ -786,23 +797,27 @@ router.post('/heroes/open-chest', requireAuth, async (req, res) => {
     let addOrders = 0;
     let addUniversal = 0;
     let addStones = 0;
+    let addElixirs = 0;
     let addGold = 0;
     const drops = [];
 
     for (let i = 0; i < openCount; i += 1) {
       const r = Math.random() * 100;
-      if (r < 48) {
-        const n = r < 12 ? 3 : r < 28 ? 2 : 1;
+      if (r < 42) {
+        const n = r < 10 ? 3 : r < 24 ? 2 : 1;
         addOrders += n;
         drops.push({ kind: 'ORDER', icon: '🎟️', label: `Lệnh Chiêu Mộ ×${n}`, rarity: n >= 3 ? 'SSR' : n === 2 ? 'SR' : 'R' });
-      } else if (r < 72) {
+      } else if (r < 62) {
         const n = 6 + Math.floor(Math.random() * 10);
         addUniversal += n;
         drops.push({ kind: 'SHARD', icon: '💎', label: `Mảnh Vạn Năng ×${n}`, rarity: n >= 12 ? 'SSR' : 'SR' });
-      } else if (r < 90) {
+      } else if (r < 78) {
         const n = 8 + Math.floor(Math.random() * 11);
         addStones += n;
         drops.push({ kind: 'STONE', icon: '⚒️', label: `Đá Rèn Trang Bị ×${n}`, rarity: 'R' });
+      } else if (r < 92) {
+        addElixirs += 1;
+        drops.push({ kind: 'ELIXIR', icon: REVIVE_ELIXIR_META.icon, label: `${REVIVE_ELIXIR_META.name} ×1`, rarity: 'SSR' });
       } else {
         const n = 250 + Math.floor(Math.random() * 351);
         addGold += n;
@@ -812,9 +827,9 @@ router.post('/heroes/open-chest', requireAuth, async (req, res) => {
 
     await pool.query(
       `UPDATE player_hero_wallet
-       SET chests = chests - ?, recruit_orders = recruit_orders + ?, universal_shards = universal_shards + ?, forge_stones = forge_stones + ?
+       SET chests = chests - ?, recruit_orders = recruit_orders + ?, universal_shards = universal_shards + ?, forge_stones = forge_stones + ?, revive_elixirs = revive_elixirs + ?
        WHERE user_id = ?`,
-      [openCount, addOrders, addUniversal, addStones, req.user.id],
+      [openCount, addOrders, addUniversal, addStones, addElixirs, req.user.id],
     );
     if (addGold > 0) {
       await pool.query('UPDATE player_campaign SET gold = gold + ? WHERE user_id = ?', [addGold, req.user.id]);
@@ -824,7 +839,7 @@ router.post('/heroes/open-chest', requireAuth, async (req, res) => {
       ok: true,
       opened: openCount,
       drops,
-      summary: { recruitOrders: addOrders, universalShards: addUniversal, forgeStones: addStones, gold: addGold },
+      summary: { recruitOrders: addOrders, universalShards: addUniversal, forgeStones: addStones, reviveElixirs: addElixirs, gold: addGold },
       profile: updated,
     });
   } catch (err) {
@@ -989,6 +1004,157 @@ router.post('/heroes/:heroId/upgrade-gear', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[HEROES UPGRADE GEAR]', err);
     return res.status(500).json({ message: 'Không thể rèn nâng bậc trang bị.' });
+  }
+});
+
+// POST /api/player/heroes/mark-fallen — Ghi nhận võ tướng tử trận trong chiến đấu (bền vững ngoài Quân Doanh)
+router.post('/heroes/mark-fallen', requireAuth, async (req, res) => {
+  try {
+    const rawList = Array.isArray(req.body?.fallen) ? req.body.fallen : [];
+    const normalized = [];
+    const seen = new Set();
+    for (const item of rawList) {
+      const heroId = String(typeof item === 'string' ? item : (item?.heroId || '')).trim();
+      if (!heroId || !GENERAL_HERO_BY_ID[heroId] || seen.has(heroId)) continue;
+      seen.add(heroId);
+      const reason = String(typeof item === 'object' && item?.reason ? item.reason : 'Tử trận nơi sa trường').trim().slice(0, 130);
+      normalized.push({ heroId, reason });
+    }
+    if (!normalized.length) {
+      const profile = await loadFullProfile(req.user.id, req.user.displayName);
+      return res.json({ ok: true, markedIds: [], profile });
+    }
+
+    await ensurePlayerProfile(req.user.id, req.user.displayName);
+    const markedIds = [];
+    for (const entry of normalized) {
+      const [upd] = await pool.query(
+        `UPDATE player_heroes
+         SET is_fallen = 1, fallen_at = CURRENT_TIMESTAMP(3), fallen_reason = ?
+         WHERE user_id = ? AND hero_id = ? AND is_fallen = 0`,
+        [entry.reason, req.user.id, entry.heroId],
+      );
+      if (upd.affectedRows > 0) markedIds.push(entry.heroId);
+    }
+
+    const profile = await loadFullProfile(req.user.id, req.user.displayName);
+    return res.json({ ok: true, markedIds, profile });
+  } catch (err) {
+    console.error('[HEROES MARK FALLEN]', err);
+    return res.status(500).json({ message: 'Không thể ghi nhận trạng thái tử trận của võ tướng.' });
+  }
+});
+
+// POST /api/player/heroes/:heroId/revive — Dùng Cửu Chuyển Hoàn Hồn Đan (+ Mảnh/Vàng hoặc Thuần Đan) để hồi sinh võ tướng tử trận
+router.post('/heroes/:heroId/revive', requireAuth, async (req, res) => {
+  try {
+    const heroId = String(req.params.heroId || '').trim();
+    const hero = GENERAL_HERO_BY_ID[heroId];
+    if (!hero) return res.status(404).json({ message: 'Không tìm thấy võ tướng.' });
+
+    const mode = String(req.body?.mode || 'STANDARD').toUpperCase() === 'PURE_ELIXIR' ? 'PURE_ELIXIR' : 'STANDARD';
+    const profile = await loadFullProfile(req.user.id, req.user.displayName);
+    const owned = (profile.ownedHeroes || []).find((h) => h.heroId === heroId);
+    if (!owned) return res.status(403).json({ message: 'Bạn chưa sở hữu võ tướng này.' });
+    if (!owned.isFallen) {
+      return res.status(400).json({ message: `${hero.name} vẫn đang mạnh khỏe, không cần dùng ${REVIVE_ELIXIR_META.name}!` });
+    }
+
+    const rule = getHeroReviveCost(hero);
+    const haveElixirs = Number(profile.heroWallet?.reviveElixirs || 0);
+    const haveHeroShards = Number(owned.shards || 0);
+    const haveUni = Number(profile.heroWallet?.universalShards || 0);
+
+    if (mode === 'PURE_ELIXIR') {
+      const needElixirs = Number(rule.fastElixirs || 1);
+      if (haveElixirs < needElixirs) {
+        return res.status(400).json({
+          message: `Cần ${needElixirs} ${REVIVE_ELIXIR_META.name} (hiện có ${haveElixirs}). Hãy xem quảng cáo hoặc nhận quà sự kiện tại Dược Đường!`,
+        });
+      }
+      await pool.query(
+        'UPDATE player_hero_wallet SET revive_elixirs = revive_elixirs - ? WHERE user_id = ?',
+        [needElixirs, req.user.id],
+      );
+    } else {
+      const needElixirs = Number(rule.elixirs || 1);
+      const needShards = Number(rule.shards || 0);
+      const needGold = Number(rule.gold || 0);
+      if (haveElixirs < needElixirs) {
+        return res.status(400).json({
+          message: `Thiếu ${REVIVE_ELIXIR_META.name} (cần ${needElixirs}, hiện có ${haveElixirs}). Bạn có thể xem quảng cáo để nhận miễn phí!`,
+        });
+      }
+      if (haveHeroShards + haveUni < needShards) {
+        return res.status(400).json({
+          message: `Thiếu mảnh tướng để hồi sinh (cần ${needShards} mảnh, có ${haveHeroShards} riêng + ${haveUni} vạn năng). Bạn có thể chuyển sang cách Thuần Đan (${rule.fastElixirs} viên)!`,
+        });
+      }
+      if (profile.campaign.gold < needGold) {
+        return res.status(400).json({ message: `Không đủ vàng (cần ${needGold} vàng).` });
+      }
+      const useHeroShards = Math.min(haveHeroShards, needShards);
+      const useUniShards = needShards - useHeroShards;
+
+      if (needGold > 0) {
+        await pool.query('UPDATE player_campaign SET gold = gold - ? WHERE user_id = ?', [needGold, req.user.id]);
+      }
+      await pool.query(
+        'UPDATE player_hero_wallet SET revive_elixirs = revive_elixirs - ?, universal_shards = universal_shards - ? WHERE user_id = ?',
+        [needElixirs, useUniShards, req.user.id],
+      );
+      if (useHeroShards > 0) {
+        await pool.query(
+          'UPDATE player_heroes SET shards = shards - ? WHERE user_id = ? AND hero_id = ?',
+          [useHeroShards, req.user.id, heroId],
+        );
+      }
+    }
+
+    await pool.query(
+      'UPDATE player_heroes SET is_fallen = 0, fallen_at = NULL, fallen_reason = NULL WHERE user_id = ? AND hero_id = ?',
+      [req.user.id, heroId],
+    );
+
+    const updated = await loadFullProfile(req.user.id, req.user.displayName);
+    return res.json({ ok: true, heroId, heroName: hero.name, mode, profile: updated });
+  } catch (err) {
+    console.error('[HEROES REVIVE]', err);
+    return res.status(500).json({ message: 'Không thể hồi sinh võ tướng lúc này.' });
+  }
+});
+
+// POST /api/player/heroes/claim-ad-elixir — Xem Quảng Cáo nhận Cửu Chuyển Hoàn Hồn Đan + Mảnh Vạn Năng (tối đa 3 lượt/ngày)
+router.post('/heroes/claim-ad-elixir', requireAuth, async (req, res) => {
+  try {
+    const profile = await loadFullProfile(req.user.id, req.user.displayName);
+    const today = todayDateKey();
+    const limit = Number(REVIVE_ELIXIR_META.dailyAdLimit || 3);
+    const usedToday = Number(profile.heroWallet?.adReviveToday || 0);
+    if (usedToday >= limit) {
+      return res.status(400).json({ message: `Bạn đã xem đủ ${limit}/${limit} lượt quảng cáo nhận linh đan hôm nay. Hẹn ngày mai nhé!` });
+    }
+
+    const reward = REVIVE_ELIXIR_META.adReward;
+    const nextCount = usedToday + 1;
+    await pool.query(
+      `UPDATE player_hero_wallet
+       SET revive_elixirs = revive_elixirs + ?, universal_shards = universal_shards + ?, ad_revive_date = ?, ad_revive_count = ?
+       WHERE user_id = ?`,
+      [reward.reviveElixirs, reward.universalShards, today, nextCount, req.user.id],
+    );
+
+    const updated = await loadFullProfile(req.user.id, req.user.displayName);
+    return res.json({
+      ok: true,
+      reward,
+      adReviveToday: nextCount,
+      adReviveLimit: limit,
+      profile: updated,
+    });
+  } catch (err) {
+    console.error('[HEROES AD ELIXIR]', err);
+    return res.status(500).json({ message: 'Không thể nhận linh đan từ quảng cáo lúc này.' });
   }
 });
 

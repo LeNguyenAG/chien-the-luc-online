@@ -402,6 +402,9 @@ export async function initDatabase() {
         \`chests\` int unsigned NOT NULL DEFAULT '1',
         \`universal_shards\` int unsigned NOT NULL DEFAULT '10',
         \`forge_stones\` int unsigned NOT NULL DEFAULT '15',
+        \`revive_elixirs\` int unsigned NOT NULL DEFAULT '2',
+        \`ad_revive_date\` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`ad_revive_count\` tinyint unsigned NOT NULL DEFAULT '0',
         \`pity_sr\` tinyint unsigned NOT NULL DEFAULT '0',
         \`pity_ur\` tinyint unsigned NOT NULL DEFAULT '0',
         \`last_event_claim_date\` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -421,6 +424,9 @@ export async function initDatabase() {
         \`weapon_lv\` tinyint unsigned NOT NULL DEFAULT '1',
         \`armor_lv\` tinyint unsigned NOT NULL DEFAULT '1',
         \`relic_lv\` tinyint unsigned NOT NULL DEFAULT '1',
+        \`is_fallen\` tinyint(1) NOT NULL DEFAULT '0',
+        \`fallen_at\` datetime(3) DEFAULT NULL,
+        \`fallen_reason\` varchar(140) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
         \`unlocked_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
         \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
         PRIMARY KEY (\`user_id\`,\`hero_id\`),
@@ -439,6 +445,12 @@ export async function initDatabase() {
     await ensureColumn(conn, 'users', 'is_online', "tinyint(1) NOT NULL DEFAULT '0'");
     await ensureColumn(conn, 'users', 'last_seen', 'datetime(3) DEFAULT NULL');
     await ensureColumn(conn, 'player_generals', 'hero_id', 'varchar(48) COLLATE utf8mb4_unicode_ci DEFAULT NULL');
+    await ensureColumn(conn, 'player_hero_wallet', 'revive_elixirs', "int unsigned NOT NULL DEFAULT '2'");
+    await ensureColumn(conn, 'player_hero_wallet', 'ad_revive_date', 'varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL');
+    await ensureColumn(conn, 'player_hero_wallet', 'ad_revive_count', "tinyint unsigned NOT NULL DEFAULT '0'");
+    await ensureColumn(conn, 'player_heroes', 'is_fallen', "tinyint(1) NOT NULL DEFAULT '0'");
+    await ensureColumn(conn, 'player_heroes', 'fallen_at', 'datetime(3) DEFAULT NULL');
+    await ensureColumn(conn, 'player_heroes', 'fallen_reason', 'varchar(140) COLLATE utf8mb4_unicode_ci DEFAULT NULL');
 
     await ensureColumn(conn, 'match_history', 'performance_grade', "enum('D','C','B','A','S','SS','SSS') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'B'");
   await conn.query("ALTER TABLE match_history MODIFY COLUMN performance_grade enum('D','C','B','A','S','SS','SSS') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'B'").catch(() => {});
