@@ -4010,6 +4010,8 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
   gap: 10px;
+  min-height: 360px;
+  align-content: start;
 }
 
 .vault-hero-card {
@@ -4202,6 +4204,25 @@ onBeforeUnmount(() => {
   backface-visibility: hidden;
   contain: layout style;
   will-change: transform, opacity;
+}
+
+/* Cố định kích thước khung Bổ Nhiệm để chuyển bộ lọc KHÔNG bao giờ thu phóng / nhảy khung */
+.army-float-modal.appoint-modal {
+  width: min(780px, 95vw);
+  height: min(84dvh, 660px);
+  max-height: min(84dvh, 660px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.army-float-modal.appoint-modal .hero-roster-grid {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  align-content: start;
+  scrollbar-gutter: stable;
 }
 
 .gacha-reveal-modal {
