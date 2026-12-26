@@ -477,6 +477,17 @@ export async function initDatabase() {
       await conn.query('ALTER TABLE `friendships` CHANGE COLUMN `friend_id` `addressee_id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL').catch(() => {});
     }
 
+    // Bảng cấu hình vận hành hệ thống do ADMIN quản lý (bật/tắt chế độ chơi, bảo trì, thông báo toàn server)
+    await conn.query(`
+      CREATE TABLE IF NOT EXISTS \`system_settings\` (
+        \`setting_key\` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+        \`value_json\` json NOT NULL,
+        \`updated_by\` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+        \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+        PRIMARY KEY (\`setting_key\`)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
     // Bảng lưu các migration chạy 1 lần duy nhất (ví dụ: dọn sạch các phòng Chiến Khu cũ bị spam trước khi áp luật tối đa 3 phòng/3 chế độ)
     await conn.query(`
       CREATE TABLE IF NOT EXISTS \`app_migrations\` (
@@ -555,6 +566,12 @@ export async function initDatabase() {
         await conn.query('UPDATE users SET display_name = ? WHERE id = ?', [candidate, u.id]).catch(() => {});
       }
       await conn.query("INSERT IGNORE INTO app_migrations (id) VALUES ('users_dedupe_display_names_hash_v2')").catch(() => {});
+    }
+    const [migPurgeBotsV2] = await conn.query("SELECT 1 FROM app_migrations WHERE id = 'rank_s1_purge_legacy_bots_v2' LIMIT 1");
+    if (!migPurgeBotsV2.length) {
+      // Dọn dứt điểm 24 acc bot seed cũ từng bị seedBotAccounts() nạp lại khi restart
+      await conn.query("DELETE FROM users WHERE is_bot = 1 AND id LIKE 'bot-%'").catch(() => {});
+      await conn.query("INSERT IGNORE INTO app_migrations (id) VALUES ('rank_s1_purge_legacy_bots_v2')").catch(() => {});
     }
   } finally {
     conn.release();

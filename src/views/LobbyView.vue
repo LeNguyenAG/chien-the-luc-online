@@ -36,6 +36,7 @@ const ArmyUpgradeView = defineAsyncComponent(() => import('./ArmyUpgradeView.vue
 const FriendsView = defineAsyncComponent(() => import('./FriendsView.vue'));
 const HistoryView = defineAsyncComponent(() => import('./HistoryView.vue'));
 const RankedLobbyView = defineAsyncComponent(() => import('./RankedLobbyView.vue'));
+const AdminDashboardView = defineAsyncComponent(() => import('./AdminDashboardView.vue'));
 
 const REGION_OPTIONS = [
   { code: 'TU_LE', get label() { return t('data.map.prov.TU_LE.name'); } },
@@ -67,11 +68,51 @@ const emit = defineEmits(['enter-game', 'enter-room-game', 'start-campaign', 'st
 const auth = useAuthStore();
 const mp = useMultiplayerStore();
 
-const lobbyTab = ref('CAMPAIGN'); // 'CAMPAIGN' | 'RANKED' | 'NAVAL' | 'ARMY' | 'HISTORY' | 'FRIENDS' | 'ROOMS'
+const lobbyTab = ref('CAMPAIGN'); // 'CAMPAIGN' | 'RANKED' | 'NAVAL' | 'ARMY' | 'HISTORY' | 'FRIENDS' | 'ROOMS' | 'ADMIN'
 const lastPvpTab = ref('RANKED');
 const lastSocialTab = ref('HISTORY');
 
+function modeAccess(key) {
+  const cfg = mp.systemConfig || {};
+  const isAdmin = Boolean(auth.isAdmin);
+  if (cfg.maintenanceMode?.enabled && !isAdmin) {
+    return {
+      allowed: false,
+      lockedForPlayers: true,
+      adminBypass: false,
+      note: cfg.maintenanceMode.message || 'Hệ thống đang bảo trì.',
+    };
+  }
+  const m = cfg.modes?.[key];
+  if (!m || m.enabled) {
+    return { allowed: true, lockedForPlayers: false, adminBypass: false, note: '' };
+  }
+  if (isAdmin && cfg.allowAdminBypass) {
+    return {
+      allowed: true,
+      lockedForPlayers: true,
+      adminBypass: true,
+      note: m.note || 'Đang khóa với người chơi',
+    };
+  }
+  return {
+    allowed: false,
+    lockedForPlayers: true,
+    adminBypass: false,
+    note: m.note || 'Tạm khóa bởi Quản Trị Viên',
+  };
+}
+
+const activeAnnouncement = computed(() => {
+  const ann = mp.systemConfig?.announcement;
+  if (!ann?.enabled || !String(ann.text || '').trim()) return null;
+  return ann;
+});
+
+const isMaintenanceActive = computed(() => Boolean(mp.systemConfig?.maintenanceMode?.enabled));
+
 const activeLobbyGroup = computed(() => {
+  if (lobbyTab.value === 'ADMIN') return 'ADMIN';
   if (lobbyTab.value === 'RANKED' || lobbyTab.value === 'ROOMS') return 'PVP';
   if (lobbyTab.value === 'ARMY') return 'ARMY';
   if (lobbyTab.value === 'HISTORY' || lobbyTab.value === 'FRIENDS') return 'SOCIAL';
@@ -79,18 +120,47 @@ const activeLobbyGroup = computed(() => {
 });
 
 function selectLobbyTab(tab) {
+  if (tab === 'ADMIN' && !auth.isAdmin) return;
+  if (['CAMPAIGN', 'NAVAL', 'RANKED', 'ROOMS', 'ARMY'].includes(tab)) {
+    const acc = modeAccess(tab);
+    if (!acc.allowed) {
+      error.value = acc.note || 'Chế độ này đang tạm khóa.';
+      return;
+    }
+  }
+  error.value = '';
   lobbyTab.value = tab;
   if (tab === 'RANKED' || tab === 'ROOMS') lastPvpTab.value = tab;
   if (tab === 'HISTORY' || tab === 'FRIENDS') lastSocialTab.value = tab;
 }
 
+function handleEnterSolo() {
+  const acc = modeAccess('SOLO');
+  if (!acc.allowed) {
+    error.value = acc.note || 'Chế độ Chiến Dịch Tự Do đang tạm khóa.';
+    return;
+  }
+  error.value = '';
+  emit('enter-game');
+}
+
 function selectLobbyGroup(group) {
+  error.value = '';
+  if (group === 'ADMIN') {
+    if (auth.isAdmin) lobbyTab.value = 'ADMIN';
+    return;
+  }
   if (group === 'BATTLE') {
-    lobbyTab.value = 'CAMPAIGN';
+    if (modeAccess('CAMPAIGN').allowed) lobbyTab.value = 'CAMPAIGN';
+    else if (modeAccess('NAVAL').allowed) lobbyTab.value = 'NAVAL';
+    else lobbyTab.value = 'CAMPAIGN';
   } else if (group === 'PVP') {
-    lobbyTab.value = lastPvpTab.value || 'RANKED';
+    const pref = lastPvpTab.value || 'RANKED';
+    if (modeAccess(pref).allowed) lobbyTab.value = pref;
+    else if (modeAccess(pref === 'RANKED' ? 'ROOMS' : 'RANKED').allowed) lobbyTab.value = pref === 'RANKED' ? 'ROOMS' : 'RANKED';
+    else lobbyTab.value = pref;
   } else if (group === 'ARMY') {
-    lobbyTab.value = 'ARMY';
+    selectLobbyTab('ARMY');
   } else if (group === 'SOCIAL') {
     if (pendingFriendCount.value > 0 && activeLobbyGroup.value !== 'SOCIAL') {
       selectLobbyTab('FRIENDS');
@@ -126,8 +196,17 @@ const NAVAL_DIFF_CHOICES = [
   { id: 'EXTRA_HIGH', label: '🔴 Extra High', sub: 'Địa ngục' },
 ];
 function launchNavalBattle() {
-  // Khóa chế độ Thủy Chiến cho tới khi hoàn thiện xong
-  return;
+  const acc = modeAccess('NAVAL');
+  if (!acc.allowed) {
+    error.value = acc.note || 'Chế độ Thủy Chiến đang tạm khóa.';
+    return;
+  }
+  error.value = '';
+  emit('start-naval', {
+    homeCode: navalHomeCode.value,
+    factionCount: navalFactionCount.value,
+    botDifficulty: navalBotDifficulty.value,
+  });
 }
 const showProfileModal = ref(false);
 const pendingFriendCount = ref(0);
@@ -299,6 +378,7 @@ function formatTime(iso) {
 
 onMounted(() => {
   mp.connect();
+  mp.fetchSystemConfig();
   refreshRooms();
   refreshPendingFriends();
   unsubStart = mp.onRoomStarted((room) => {
@@ -350,6 +430,14 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </header>
+
+    <div v-if="isMaintenanceActive" class="sys-banner warn">
+      <span>🛠️ <b>Chế độ Bảo Trì đang bật:</b> {{ mp.systemConfig?.maintenanceMode?.message }}</span>
+      <small v-if="auth.isAdmin" class="sys-admin-chip">👑 Bạn là ADMIN (có thể thao tác bình thường)</small>
+    </div>
+    <div v-if="activeAnnouncement" class="sys-banner" :class="activeAnnouncement.tone || 'info'">
+      <span>📢 <b>Thông báo hệ thống:</b> {{ activeAnnouncement.text }}</span>
+    </div>
 
     <div v-if="error" class="alert alert-error">{{ error }}</div>
     <div v-if="notice" class="alert alert-success">{{ notice }}</div>
@@ -509,11 +597,16 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="nav-group-btn g-army"
-            :class="{ active: activeLobbyGroup === 'ARMY' }"
+            :class="{ active: activeLobbyGroup === 'ARMY', 'is-locked': !modeAccess('ARMY').allowed }"
+            :disabled="!modeAccess('ARMY').allowed"
+            :title="modeAccess('ARMY').lockedForPlayers ? modeAccess('ARMY').note : ''"
             @click="selectLobbyGroup('ARMY')"
           >
             <Shield :size="16" />
             <span>{{ t('lobby.tabArmy') }}</span>
+            <span v-if="modeAccess('ARMY').lockedForPlayers" class="tab-soon-tag">
+              {{ modeAccess('ARMY').adminBypass ? '👑 Test' : '🔒 Khóa' }}
+            </span>
           </button>
 
           <button
@@ -527,6 +620,17 @@ onBeforeUnmount(() => {
             <span v-if="pendingFriendCount > 0" class="tab-badge">{{ pendingFriendCount }}</span>
             <ChevronDown :size="14" class="nav-caret" :class="{ open: activeLobbyGroup === 'SOCIAL' }" />
           </button>
+
+          <button
+            v-if="auth.isAdmin"
+            type="button"
+            class="nav-group-btn g-admin"
+            :class="{ active: activeLobbyGroup === 'ADMIN' }"
+            @click="selectLobbyGroup('ADMIN')"
+          >
+            <Crown :size="16" />
+            <span>Quản Trị</span>
+          </button>
         </nav>
 
         <!-- Thanh lựa chọn con chỉ hiện khi chọn nhóm có nhiều chế độ -->
@@ -534,25 +638,42 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="subtab-btn"
-            :class="{ active: lobbyTab === 'CAMPAIGN' }"
+            :class="{ active: lobbyTab === 'CAMPAIGN', 'is-locked': !modeAccess('CAMPAIGN').allowed }"
+            :disabled="!modeAccess('CAMPAIGN').allowed"
+            :title="modeAccess('CAMPAIGN').lockedForPlayers ? modeAccess('CAMPAIGN').note : ''"
             @click="selectLobbyTab('CAMPAIGN')"
           >
             <MapIcon :size="14" /> {{ t('lobby.tabCampaign') }}
+            <span v-if="modeAccess('CAMPAIGN').lockedForPlayers" class="tab-soon-tag">
+              {{ modeAccess('CAMPAIGN').adminBypass ? '👑 Test' : '🔒 Khóa' }}
+            </span>
           </button>
           <button
             type="button"
             class="subtab-btn subtab-action"
-            @click="emit('enter-game')"
+            :class="{ 'is-locked': !modeAccess('SOLO').allowed }"
+            :disabled="!modeAccess('SOLO').allowed"
+            :title="modeAccess('SOLO').lockedForPlayers ? modeAccess('SOLO').note : ''"
+            @click="handleEnterSolo"
           >
             <Swords :size="14" /> {{ t('lobby.ctaSolo') }}
+            <span v-if="modeAccess('SOLO').lockedForPlayers" class="tab-soon-tag">
+              {{ modeAccess('SOLO').adminBypass ? '👑 Test' : '🔒 Khóa' }}
+            </span>
           </button>
           <button
             type="button"
-            class="subtab-btn tab-naval is-locked"
-            disabled
-            title="Chế độ Thủy Chiến đang hoàn thiện — Sẽ sớm mở"
+            class="subtab-btn tab-naval"
+            :class="{ active: lobbyTab === 'NAVAL', 'is-locked': !modeAccess('NAVAL').allowed }"
+            :disabled="!modeAccess('NAVAL').allowed"
+            :title="modeAccess('NAVAL').lockedForPlayers ? modeAccess('NAVAL').note : 'Chế độ Thủy Chiến Xích Bích & Hải Đảo'"
+            @click="selectLobbyTab('NAVAL')"
           >
-            ⚓ Thủy Chiến <span class="tab-soon-tag">🔒 Sẽ sớm mở</span>
+            ⚓ Thủy Chiến
+            <span v-if="modeAccess('NAVAL').lockedForPlayers" class="tab-soon-tag">
+              {{ modeAccess('NAVAL').adminBypass ? '👑 Test (Đang khóa)' : `🔒 ${modeAccess('NAVAL').note || 'Sẽ sớm mở'}` }}
+            </span>
+            <span v-else class="tab-new-tag">MỞ</span>
           </button>
         </div>
 
@@ -560,18 +681,28 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="subtab-btn"
-            :class="{ active: lobbyTab === 'RANKED' }"
+            :class="{ active: lobbyTab === 'RANKED', 'is-locked': !modeAccess('RANKED').allowed }"
+            :disabled="!modeAccess('RANKED').allowed"
+            :title="modeAccess('RANKED').lockedForPlayers ? modeAccess('RANKED').note : ''"
             @click="selectLobbyTab('RANKED')"
           >
             <Flame :size="14" /> {{ t('lobby.tabRanked') }}
+            <span v-if="modeAccess('RANKED').lockedForPlayers" class="tab-soon-tag">
+              {{ modeAccess('RANKED').adminBypass ? '👑 Test' : '🔒 Khóa' }}
+            </span>
           </button>
           <button
             type="button"
             class="subtab-btn"
-            :class="{ active: lobbyTab === 'ROOMS' }"
+            :class="{ active: lobbyTab === 'ROOMS', 'is-locked': !modeAccess('ROOMS').allowed }"
+            :disabled="!modeAccess('ROOMS').allowed"
+            :title="modeAccess('ROOMS').lockedForPlayers ? modeAccess('ROOMS').note : ''"
             @click="selectLobbyTab('ROOMS')"
           >
             <Users :size="14" /> {{ t('lobby.tabRooms', { count: mp.rooms.length }) }}
+            <span v-if="modeAccess('ROOMS').lockedForPlayers" class="tab-soon-tag">
+              {{ modeAccess('ROOMS').adminBypass ? '👑 Test' : '🔒 Khóa' }}
+            </span>
           </button>
         </div>
 
@@ -596,8 +727,22 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <AdminDashboardView
+        v-if="lobbyTab === 'ADMIN' && auth.isAdmin"
+        @back="lobbyTab = 'CAMPAIGN'"
+      />
+
+      <section
+        v-else-if="['CAMPAIGN', 'NAVAL', 'RANKED', 'ROOMS', 'ARMY'].includes(lobbyTab) && !modeAccess(lobbyTab).allowed"
+        class="panel mode-locked-panel"
+      >
+        <Lock :size="36" class="mlp-icon" />
+        <h2>Chế độ này đang tạm khóa</h2>
+        <p>{{ modeAccess(lobbyTab).note || 'Quản Trị Viên đã tạm đóng chế độ này. Vui lòng quay lại sau.' }}</p>
+      </section>
+
       <CampaignMap
-        v-if="lobbyTab === 'CAMPAIGN'"
+        v-else-if="lobbyTab === 'CAMPAIGN'"
         @deploy="(stage) => emit('start-campaign', stage)"
       />
 
@@ -659,8 +804,19 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
-            <button type="button" class="nh-launch-btn" disabled>
-              🔒 SẼ SỚM MỞ — ĐANG HOÀN THIỆN THỦY CHIẾN
+            <button
+              type="button"
+              class="nh-launch-btn"
+              :disabled="!modeAccess('NAVAL').allowed"
+              @click="launchNavalBattle"
+            >
+              <template v-if="modeAccess('NAVAL').allowed">
+                ⚓ RA KHƠI ĐẠI CHIẾN THỦY SƯ
+                <span v-if="modeAccess('NAVAL').adminBypass"> (👑 Admin Test)</span>
+              </template>
+              <template v-else>
+                🔒 {{ modeAccess('NAVAL').note || 'SẼ SỚM MỞ — ĐANG HOÀN THIỆN THỦY CHIẾN' }}
+              </template>
             </button>
           </div>
         </div>
@@ -1001,6 +1157,73 @@ onBeforeUnmount(() => {
 .lobby-tabs .g-pvp { --t1: #d46b24; --t2: #d8a82e; }
 .lobby-tabs .g-army { --t1: #1f9b76; --t2: #1c8cb0; }
 .lobby-tabs .g-social { --t1: #2f68c2; --t2: #7248c4; }
+.lobby-tabs .g-admin { --t1: #a16207; --t2: #eab308; }
+
+.sys-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  border-radius: var(--radius-chamfer);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(14, 42, 68, 0.72);
+  color: #e0f2fe;
+  font-size: 13px;
+}
+
+.sys-banner.warn {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(92, 46, 12, 0.76);
+  color: #fef3c7;
+}
+
+.sys-banner.event {
+  border-color: rgba(168, 85, 247, 0.55);
+  background: rgba(59, 20, 92, 0.76);
+  color: #f3e8ff;
+}
+
+.sys-admin-chip {
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: rgba(250, 204, 21, 0.2);
+  border: 1px solid rgba(250, 204, 21, 0.5);
+  color: #fde047;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.mode-locked-panel {
+  padding: 46px 24px;
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+
+.mlp-icon {
+  color: var(--gold);
+  opacity: 0.85;
+}
+
+.mode-locked-panel h2 {
+  margin: 0;
+  color: var(--gold-light);
+}
+
+.mode-locked-panel p {
+  margin: 0;
+  color: var(--muted);
+  max-width: 480px;
+}
+
+.subtab-btn.is-locked,
+.nav-group-btn.is-locked {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
 
 .lobby-tabs .nav-group-btn:hover {
   color: #ffffff;

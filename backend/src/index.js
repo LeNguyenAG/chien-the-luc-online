@@ -14,8 +14,9 @@ import matchRoutes from './routes/match.routes.js';
 import rankRoutes from './routes/rank.routes.js';
 import friendRoutes from './routes/friend.routes.js';
 import worldRoutes from './routes/world.routes.js';
-import { seedBotAccounts } from './scripts/seedBots.js';
+import adminRoutes from './routes/admin.routes.js';
 import { broadcastRooms, cleanupStaleRooms } from './services/room.service.js';
+import { ensureSystemConfigLoaded, initSystemConfig } from './services/systemConfig.service.js';
 import { createRateLimiter } from './middleware/rateLimit.middleware.js';
 import { jsonGzipMiddleware } from './middleware/gzip.middleware.js';
 import { setupSocket } from './socket/index.js';
@@ -80,6 +81,15 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+app.get('/api/system/config', async (_req, res) => {
+  try {
+    const config = await ensureSystemConfigLoaded();
+    return res.json({ config });
+  } catch {
+    return res.status(500).json({ message: 'Không thể tải cấu hình trò chơi.' });
+  }
+});
+
 app.use('/api/auth', authRoutes);
 app.use('/api/rooms', roomRoutes);
 app.use('/api/player', playerRoutes);
@@ -87,6 +97,7 @@ app.use('/api/matches', matchRoutes);
 app.use('/api/rank', rankRoutes);
 app.use('/api/friends', friendRoutes);
 app.use('/api/worlds', worldRoutes);
+app.use('/api/admin', adminRoutes);
 app.use('/api', gameRoutes);
 
 setupSocket(io);
@@ -94,7 +105,7 @@ setupSocket(io);
 async function start() {
   try {
     await initDatabase();
-    await seedBotAccounts();
+    await initSystemConfig();
     const cleaned = await cleanupStaleRooms({ isStartup: true, force: true });
     if (cleaned > 0) console.log(`[ROOMS] Đã tự động dọn ${cleaned} phòng kẹt cũ khi khởi động.`);
     setInterval(() => {

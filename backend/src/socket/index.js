@@ -28,6 +28,7 @@ import {
   saveActiveMatchSnapshot,
 } from '../services/matchmaking.service.js';
 import { getRankTier } from '../../../src/data/rank.data.js';
+import { checkModeAccess, getSystemConfig } from '../services/systemConfig.service.js';
 import { getWorldDetail, joinSpecificWorld, resolveRegionDefender } from '../services/seasonWorld.service.js';
 import { areRegionsOrEmpiresBordering, isRegionFullyOwnedBy, resolveControllingEmpire } from '../../../src/offline/season.rules.js';
 import {
@@ -267,6 +268,7 @@ export function setupSocket(io) {
     pool.query('UPDATE users SET is_online = 1, last_seen = NOW(3) WHERE id = ?', [uid]).catch(() => {});
     notifyFriendsPresence(io, uid, true);
     socket.emit('auth:ready', { user: socket.user });
+    socket.emit('system:config:updated', getSystemConfig());
 
     socket.on('disconnect', () => {
       const discUid = socket.user?.id || uid;
@@ -335,6 +337,11 @@ export function setupSocket(io) {
     // ========================================================================
     socket.on('mm:join', async ({ mode = 'solo', teamSize = 2, roomId = null } = {}) => {
       try {
+        const access = checkModeAccess('RANKED', socket.user);
+        if (!access.allowed) {
+          socket.emit('mm:error', { message: access.message });
+          return;
+        }
         let partyUsers = null;
         let sourceRoomId = null;
         if (roomId) {
@@ -1422,6 +1429,11 @@ export function setupSocket(io) {
     });
 
     socket.on('chat:world:send', (payload = {}, cb) => {
+      const access = checkModeAccess('WORLD_CHAT', socket.user);
+      if (!access.allowed) {
+        if (typeof cb === 'function') cb({ ok: false, error: access.message });
+        return;
+      }
       const res = postUserWorldMessage(socket.user, payload);
       if (typeof cb === 'function') cb(res);
     });

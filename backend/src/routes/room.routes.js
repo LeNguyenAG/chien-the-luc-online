@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import pool from '../config/db.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
+import { checkModeAccess } from '../services/systemConfig.service.js';
 import {
   broadcastRoom,
   broadcastRooms,
@@ -42,6 +43,10 @@ router.get('/:id', requireAuth, async (req, res) => {
 
 router.post('/', requireAuth, async (req, res) => {
   try {
+    const access = checkModeAccess('ROOMS', req.user);
+    if (!access.allowed) {
+      return res.status(403).json({ code: access.code, message: access.message });
+    }
     const name = String(req.body?.name || '').trim().slice(0, 120);
     const isPrivate = Boolean(req.body?.isPrivate);
     const password = String(req.body?.password || '');

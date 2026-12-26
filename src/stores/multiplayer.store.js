@@ -66,6 +66,21 @@ const state = reactive({
   groupUnread: 0,
   pendingLobbyTab: '',
   inBattle: false,
+  systemConfig: {
+    modes: {
+      CAMPAIGN: { enabled: true, note: '' },
+      SOLO: { enabled: true, note: '' },
+      NAVAL: { enabled: false, note: 'Đang hoàn thiện — Sẽ sớm mở' },
+      RANKED: { enabled: true, note: '' },
+      ROOMS: { enabled: true, note: '' },
+      ARMY: { enabled: true, note: '' },
+      WORLD_CHAT: { enabled: true, note: '' },
+    },
+    allowAdminBypass: true,
+    maintenanceMode: { enabled: false, message: '' },
+    announcement: { enabled: false, tone: 'info', text: '' },
+    updatedAt: null,
+  },
 
   connect() {
     const token = getToken();
@@ -125,6 +140,22 @@ const state = reactive({
 
     socket.on('rooms:updated', ({ rooms } = {}) => {
       if (Array.isArray(rooms)) state.rooms = rooms;
+    });
+
+    socket.on('system:config:updated', (cfg) => {
+      if (cfg && typeof cfg === 'object' && cfg.modes) {
+        state.systemConfig = cfg;
+      }
+    });
+
+    socket.on('auth:kicked', ({ message } = {}) => {
+      try {
+        localStorage.removeItem(AUTH_TOKEN_KEY);
+      } catch { /* ignore */ }
+      if (message && typeof window !== 'undefined') {
+        window.alert(message);
+        window.location.reload();
+      }
     });
 
     socket.on('room:updated', ({ room } = {}) => {
@@ -904,6 +935,16 @@ const state = reactive({
     state.season = data.season;
     state.empires = data.empires || [];
     return data;
+  },
+
+  async fetchSystemConfig() {
+    try {
+      const { data } = await api.get('/system/config');
+      if (data?.config) state.systemConfig = data.config;
+      return state.systemConfig;
+    } catch {
+      return state.systemConfig;
+    }
   },
 
   async editSeason(patch = {}) {

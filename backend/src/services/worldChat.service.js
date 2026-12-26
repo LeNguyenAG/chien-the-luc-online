@@ -2328,6 +2328,33 @@ export function attachWorldChatIO(io) {
   if (!botTimer) scheduleNextBotChatter();
 }
 
+export function postSystemWorldAnnouncement(text, authorName = 'Quản Trị Hệ Thống') {
+  const cleanText = String(text || '').trim().slice(0, 320);
+  if (!cleanText) return { ok: false, error: 'Nội dung thông báo không được để trống.' };
+  const msg = {
+    id: crypto.randomUUID(),
+    userId: 'system',
+    username: 'system',
+    displayName: `👑 ${String(authorName || 'Quản Trị Hệ Thống').slice(0, 48)}`,
+    rankIcon: '📢',
+    isBot: false,
+    isSystem: true,
+    lang: 'vi',
+    text: cleanText,
+    invite: null,
+    replyTo: null,
+    reactions: {},
+    recalled: false,
+    createdAt: new Date().toISOString(),
+  };
+  worldMessages.push(msg);
+  if (worldMessages.length > MAX_WORLD_MESSAGES) {
+    worldMessages.splice(0, worldMessages.length - MAX_WORLD_MESSAGES);
+  }
+  if (ioRef) ioRef.emit('chat:world:msg', msg);
+  return { ok: true, message: msg };
+}
+
 export function getRecentWorldMessages(limit = 65) {
   return worldMessages.slice(-Math.min(MAX_WORLD_MESSAGES, Math.max(1, limit)));
 }
