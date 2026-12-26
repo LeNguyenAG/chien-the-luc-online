@@ -7,6 +7,7 @@ import { createRateLimiter } from '../middleware/rateLimit.middleware.js';
 import { sendPasswordResetEmail } from '../services/mail.service.js';
 import { broadcastRoom, broadcastRooms } from '../services/room.service.js';
 import { getHeroAvatarByUrl } from '../../../src/data/generalsRoster.data.js';
+import { getGlobalChatLeaderboardEntries } from '../services/worldChat.service.js';
 import { invalidateLeaderboardCache } from './rank.routes.js';
 
 const router = Router();
@@ -63,6 +64,27 @@ function validateAvatarInput(raw) {
   return { ok: true, value: val, heroAvatar };
 }
 
+async function isDisplayNameTaken(displayName, excludeUserId = null) {
+  const norm = String(displayName || '').trim().toLowerCase();
+  if (!norm) return false;
+  // Kiểm tra trùng với 34 tài khoản AI Toàn Cầu
+  const aiMatch = getGlobalChatLeaderboardEntries().some(
+    (ai) => String(ai.display_name || '').trim().toLowerCase() === norm,
+  );
+  if (aiMatch) return true;
+  // Kiểm tra trùng với tài khoản người chơi thật trong DB (không phân biệt hoa/thường)
+  const [rows] = excludeUserId
+    ? await pool.query(
+      'SELECT id FROM users WHERE LOWER(TRIM(display_name)) = ? AND id <> ? AND is_active = 1 LIMIT 1',
+      [norm, excludeUserId],
+    )
+    : await pool.query(
+      'SELECT id FROM users WHERE LOWER(TRIM(display_name)) = ? AND is_active = 1 LIMIT 1',
+      [norm],
+    );
+  return rows.length > 0;
+}
+
 router.post('/register', registerLimiter, async (req, res) => {
   try {
     const rawUsername = String(req.body?.username || '').trim().toLowerCase();
@@ -99,6 +121,13 @@ router.post('/register', registerLimiter, async (req, res) => {
         ? 'Tên đăng nhập này đã có người sử dụng.'
         : 'Email này đã được đăng ký.';
       return res.status(409).json({ code: isUser ? 'USERNAME_EXISTS' : 'EMAIL_EXISTS', message: msg });
+    }
+
+    if (await isDisplayNameTaken(displayName)) {
+      return res.status(409).json({
+        code: 'DISPLAY_NAME_EXISTS',
+        message: 'Tên hiển thị này đã có Thái Thú khác sử dụng. Vui lòng chọn tên khác.',
+      });
     }
 
     // Tài khoản đầu tiên trong hệ thống được cấp quyền ADMIN để quản lý mùa giải
@@ -202,6 +231,12 @@ async function handleUpdateProfile(req, res) {
     if (body.displayName !== undefined) {
       const cleanName = String(body.displayName || '').trim().slice(0, 80);
       if (!cleanName) return res.status(400).json({ message: 'Tên hiển thị không được để trống.' });
+      if (await isDisplayNameTaken(cleanName, uid)) {
+        return res.status(409).json({
+          code: 'DISPLAY_NAME_EXISTS',
+          message: 'Tên hiển thị này đã có Thái Thú khác sử dụng. Vui lòng chọn tên khác.',
+        });
+      }
       updates.push('display_name = ?');
       params.push(cleanName);
     }

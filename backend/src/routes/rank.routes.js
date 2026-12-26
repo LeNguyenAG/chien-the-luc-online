@@ -101,18 +101,23 @@ async function loadLeaderboardSnapshot() {
 
     const globalEntries = getGlobalChatLeaderboardEntries();
     const mergeUnique = (dbRows, extraRows, sortFn) => {
-      const seen = new Set();
+      const seenIds = new Set();
+      const seenNames = new Set();
       const merged = [];
       for (const r of dbRows || []) {
-        const key = String(r.user_id || r.display_name);
-        if (seen.has(key)) continue;
-        seen.add(key);
+        const idKey = String(r.user_id || '');
+        const nameKey = String(r.display_name || '').trim().toLowerCase();
+        if ((idKey && seenIds.has(idKey)) || (nameKey && seenNames.has(nameKey))) continue;
+        if (idKey) seenIds.add(idKey);
+        if (nameKey) seenNames.add(nameKey);
         merged.push(r);
       }
       for (const r of extraRows || []) {
-        const key = String(r.user_id || r.display_name);
-        if (seen.has(key)) continue;
-        seen.add(key);
+        const idKey = String(r.user_id || '');
+        const nameKey = String(r.display_name || '').trim().toLowerCase();
+        if ((idKey && seenIds.has(idKey)) || (nameKey && seenNames.has(nameKey))) continue;
+        if (idKey) seenIds.add(idKey);
+        if (nameKey) seenNames.add(nameKey);
         merged.push(r);
       }
       merged.sort(sortFn);

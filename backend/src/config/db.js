@@ -507,6 +507,31 @@ export async function initDatabase() {
       await conn.query("DELETE FROM users WHERE is_bot = 1 AND id LIKE 'bot-%'").catch(() => {});
       await conn.query("INSERT IGNORE INTO app_migrations (id) VALUES ('rank_s1_cleanup_legacy_bots_v1')").catch(() => {});
     }
+    const [migDedupeNamesRows] = await conn.query("SELECT 1 FROM app_migrations WHERE id = 'users_dedupe_display_names_v1' LIMIT 1");
+    if (!migDedupeNamesRows.length) {
+      // Đảm bảo không còn 2 tài khoản nào trùng tên hiển thị (vd: @bomo3 và @bomo33 cùng tên 'Ngưu Đại Đế')
+      const [allUsers] = await conn.query(
+        'SELECT id, username, display_name FROM users WHERE is_bot = 0 ORDER BY created_at ASC, id ASC',
+      );
+      const usedNames = new Set();
+      for (const u of allUsers || []) {
+        const base = String(u.display_name || u.username || '').trim();
+        const key = base.toLowerCase();
+        if (!usedNames.has(key)) {
+          usedNames.add(key);
+          continue;
+        }
+        let candidate = `${base} (${u.username})`.slice(0, 80);
+        let n = 2;
+        while (usedNames.has(candidate.toLowerCase())) {
+          candidate = `${base} #${n}`.slice(0, 80);
+          n += 1;
+        }
+        usedNames.add(candidate.toLowerCase());
+        await conn.query('UPDATE users SET display_name = ? WHERE id = ?', [candidate, u.id]).catch(() => {});
+      }
+      await conn.query("INSERT IGNORE INTO app_migrations (id) VALUES ('users_dedupe_display_names_v1')").catch(() => {});
+    }
   } finally {
     conn.release();
   }
