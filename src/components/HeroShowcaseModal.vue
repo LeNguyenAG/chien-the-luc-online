@@ -71,10 +71,10 @@ const radarData = computed(() => {
   const rCharm = Math.max(0.12, Math.min(1, t.charm / 100)) * RADAR_R;
 
   const pts = [
-    { key: 'might', x: RADAR_CX, y: RADAR_CY - rMight, val: t.might, color: '#fb7185' },
-    { key: 'intellect', x: RADAR_CX + rInt, y: RADAR_CY, val: t.intellect, color: '#a78bfa' },
-    { key: 'command', x: RADAR_CX, y: RADAR_CY + rCmd, val: t.command, color: '#38bdf8' },
-    { key: 'charm', x: RADAR_CX - rCharm, y: RADAR_CY, val: t.charm, color: '#facc15' },
+    { key: 'might', x: RADAR_CX, y: RADAR_CY - rMight, val: t.might, over: Math.max(0, t.might - 100), color: '#fb7185' },
+    { key: 'intellect', x: RADAR_CX + rInt, y: RADAR_CY, val: t.intellect, over: Math.max(0, t.intellect - 100), color: '#a78bfa' },
+    { key: 'command', x: RADAR_CX, y: RADAR_CY + rCmd, val: t.command, over: Math.max(0, t.command - 100), color: '#38bdf8' },
+    { key: 'charm', x: RADAR_CX - rCharm, y: RADAR_CY, val: t.charm, over: Math.max(0, t.charm - 100), color: '#facc15' },
   ];
   return {
     polygon: pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '),
@@ -83,8 +83,28 @@ const radarData = computed(() => {
     avg: fa?.avg || 70,
     base: fa?.base || t,
     bonus: fa?.bonus || { might: 0, intellect: 0, command: 0, charm: 0 },
+    over: fa?.over || { might: 0, intellect: 0, command: 0, charm: 0 },
+    overTotal: fa?.overTotal || 0,
     total: t,
   };
+});
+
+const starUpStatus = computed(() => {
+  const h = hero.value;
+  if (!h?.isOwned || !h.nextNeedShards) {
+    return { enoughShards: true, enoughGold: true, missingShards: 0, missingGold: 0, label: '' };
+  }
+  const haveShards = Number(h.shards || 0) + Number(props.universalShards || 0);
+  const needShards = Number(h.nextNeedShards || 0);
+  const needGold = Number(h.nextStarGold || 0);
+  const missingShards = Math.max(0, needShards - haveShards);
+  const missingGold = Math.max(0, needGold - Number(props.gold || 0));
+  const enoughShards = missingShards === 0;
+  const enoughGold = missingGold === 0;
+  let label = `⭐ Đột Phá ${h.stars + 1}★`;
+  if (!enoughShards) label = `🧩 Thiếu ${missingShards} mảnh`;
+  else if (!enoughGold) label = `🪙 Thiếu ${missingGold.toLocaleString('vi-VN')} vàng`;
+  return { enoughShards, enoughGold, missingShards, missingGold, haveShards, needShards, needGold, label };
 });
 
 function goPrev() {
@@ -226,16 +246,16 @@ onBeforeUnmount(() => {
                           class="radar-shape"
                           :style="{ fill: hero.rMeta.color, stroke: hero.rMeta.color }"
                         />
-                        <!-- 4 đỉnh chấm sáng -->
+                        <!-- 4 đỉnh chấm sáng (đỉnh Phá Cực > 100 phát viền vàng kim!) -->
                         <circle
                           v-for="pt in radarData.pts"
                           :key="pt.key"
                           :cx="pt.x"
                           :cy="pt.y"
-                          r="3.8"
-                          :fill="pt.color"
-                          stroke="#0b101c"
-                          stroke-width="1.3"
+                          :r="pt.over > 0 ? 4.8 : 3.8"
+                          :fill="pt.over > 0 ? '#fef08a' : pt.color"
+                          :stroke="pt.over > 0 ? '#f59e0b' : '#0b101c'"
+                          :stroke-width="pt.over > 0 ? 1.8 : 1.3"
                         />
                         <!-- Nhãn 4 cực -->
                         <text x="90" y="17" text-anchor="middle" class="radar-lbl" fill="#fb7185">Võ {{ radarData.total.might }}</text>
@@ -248,20 +268,25 @@ onBeforeUnmount(() => {
                         <div v-for="ax in HERO_FOUR_AXIS_META" :key="ax.key" class="hs-bar-row">
                           <div class="hs-bar-top">
                             <span>{{ ax.icon }} {{ ax.label }}</span>
-                            <b :style="{ color: ax.color }">
+                            <b :style="{ color: radarData.over[ax.key] > 0 ? '#fef08a' : ax.color }">
                               {{ radarData.total[ax.key] }}
-                              <em v-if="hero.isOwned && radarData.bonus[ax.key] > 0">+{{ radarData.bonus[ax.key] }}</em>
+                              <em v-if="radarData.over[ax.key] > 0" class="over-tag" title="Phá Cực >100: chuyển thẳng thành thưởng thực chiến khi ra trận!">✨+{{ radarData.over[ax.key] }}</em>
+                              <em v-else-if="hero.isOwned && radarData.bonus[ax.key] > 0">+{{ radarData.bonus[ax.key] }}</em>
                             </b>
                           </div>
                           <div class="hs-bar-track">
                             <div
                               class="hs-bar-fill"
-                              :style="{ width: `${radarData.total[ax.key]}%`, background: ax.color }"
+                              :class="{ 'is-over': radarData.over[ax.key] > 0 }"
+                              :style="{ width: `${Math.min(100, radarData.total[ax.key])}%`, background: radarData.over[ax.key] > 0 ? 'linear-gradient(90deg, #f59e0b, #fef08a)' : ax.color }"
                             />
                           </div>
                         </div>
                       </div>
                     </div>
+                    <small v-if="radarData.overTotal > 0" class="hs-over-note">
+                      ✨ <b>Phá Cực (+{{ radarData.overTotal }} điểm vượt 100):</b> Chuyển thẳng thành thưởng thực chiến (Công/Thủ/Tốc/HP/Cứu thương)!
+                    </small>
                   </section>
                 </aside>
 
@@ -327,12 +352,18 @@ onBeforeUnmount(() => {
                     <section class="hs-panel">
                       <div class="hs-panel-head">
                         <span>⭐ Đột Phá Sao ({{ hero.stars }}/5★)</span>
-                        <small>Mảnh riêng: <b>{{ hero.shards }}</b> · 💎 Vạn năng: <b>{{ universalShards }}</b></small>
+                        <small>Mảnh riêng: <b>{{ hero.shards }}</b> · 💎 Vạn năng: <b>{{ universalShards }}</b> · 🪙 Vàng: <b :class="{ 'lack-txt': !starUpStatus.enoughGold }">{{ gold.toLocaleString('vi-VN') }}</b></small>
                       </div>
                       <div v-if="hero.nextNeedShards" class="hs-star-row">
                         <div>
-                          <span>Cần <b>{{ hero.nextNeedShards }} mảnh</b> (tự bù 💎) + <b>{{ hero.nextStarGold }} vàng</b></span>
-                          <small>Tăng mạnh hệ số Thiên Phú, Nội Tại &amp; điểm Tứ Diện!</small>
+                          <span>
+                            Cần
+                            <b :class="starUpStatus.enoughShards ? 'ok-txt' : 'lack-txt'">{{ hero.nextNeedShards }} mảnh</b> <i>(tự bù 💎)</i>
+                            + <b :class="starUpStatus.enoughGold ? 'ok-txt' : 'lack-txt'">{{ hero.nextStarGold.toLocaleString('vi-VN') }} vàng</b>
+                          </span>
+                          <small v-if="!starUpStatus.enoughGold" class="lack-note">⚠️ Bạn đang thiếu {{ starUpStatus.missingGold.toLocaleString('vi-VN') }} vàng (cày Chiến Dịch / mở Rương để nhận thêm vàng)!</small>
+                          <small v-else-if="!starUpStatus.enoughShards" class="lack-note">⚠️ Cần thêm {{ starUpStatus.missingShards }} mảnh riêng hoặc 💎 Mảnh Vạn Năng!</small>
+                          <small v-else>Tăng mạnh hệ số Thiên Phú, Nội Tại &amp; điểm Tứ Diện!</small>
                         </div>
                         <button
                           type="button"
@@ -341,7 +372,7 @@ onBeforeUnmount(() => {
                           :disabled="busy || !hero.canStarUp"
                           @click="emit('star-up', hero.id)"
                         >
-                          ⭐ Đột Phá {{ hero.stars + 1 }}★
+                          {{ starUpStatus.label }}
                         </button>
                       </div>
                       <p v-else class="hs-max-note">✨ Danh tướng đã đạt cực phẩm 5★ (Thiên Phú ×2.35, Chỉ số +34%)!</p>
@@ -998,6 +1029,34 @@ onBeforeUnmount(() => {
 .hs-star-row small {
   font-size: 11px;
   color: #94a3b8;
+}
+
+.ok-txt {
+  color: #6ee7b7;
+}
+
+.lack-txt {
+  color: #fda4af !important;
+}
+
+.lack-note {
+  color: #fda4af !important;
+  font-weight: 600;
+}
+
+.over-tag {
+  color: #fef08a !important;
+  font-weight: 800;
+}
+
+.hs-over-note {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #fde68a;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(234, 179, 8, 0.12);
+  border: 1px solid rgba(250, 204, 21, 0.32);
 }
 
 .hs-max-note {

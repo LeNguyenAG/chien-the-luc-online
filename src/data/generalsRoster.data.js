@@ -870,19 +870,28 @@ export function computeHeroFourAttributes(heroId, ownedData = null) {
     charm: starAdd + Math.floor((relicLv - 1) * 0.5),
   };
 
-  const clamp100 = (n) => Math.max(1, Math.min(100, Math.round(n)));
+  const clampMin = (n) => Math.max(1, Math.round(n));
   const total = {
-    might: clamp100(base.might + bonus.might),
-    intellect: clamp100(base.intellect + bonus.intellect),
-    command: clamp100(base.command + bonus.command),
-    charm: clamp100(base.charm + bonus.charm),
+    might: clampMin(base.might + bonus.might),
+    intellect: clampMin(base.intellect + bonus.intellect),
+    command: clampMin(base.command + bonus.command),
+    charm: clampMin(base.charm + bonus.charm),
   };
+  const over = {
+    might: Math.max(0, total.might - 100),
+    intellect: Math.max(0, total.intellect - 100),
+    command: Math.max(0, total.command - 100),
+    charm: Math.max(0, total.charm - 100),
+  };
+  const overTotal = over.might + over.intellect + over.command + over.charm;
   const avg = Math.round((total.might + total.intellect + total.command + total.charm) / 4);
 
   // Tự phân loại thiên hướng tứ diện hợp logic Tam Quốc
   let profileLabel = 'Tướng Toàn Tài';
   const spread = Math.max(base.might, base.intellect, base.command, base.charm) - Math.min(base.might, base.intellect, base.command, base.charm);
-  if (spread <= 14) {
+  if (overTotal > 0) {
+    profileLabel = `Phá Cực +${overTotal}`;
+  } else if (spread <= 14) {
     profileLabel = 'Văn Võ Toàn Tài';
   } else if (base.might >= 85 && base.intellect <= 66) {
     profileLabel = 'Mãnh Tướng Sa Trường';
@@ -898,7 +907,7 @@ export function computeHeroFourAttributes(heroId, ownedData = null) {
     profileLabel = 'Đô Đốc Trấn Ải';
   }
 
-  return { base, bonus, total, avg, profileLabel };
+  return { base, bonus, total, over, overTotal, avg, profileLabel };
 }
 
 /**
@@ -959,19 +968,21 @@ export function computeGeneralBattleStats(general) {
   const def = Number(general.defense || 65);
   const spd = Number(general.speed || 65);
   const lead = Number(general.leadership || 70);
-  // Đồng bộ thêm ảnh hưởng tinh tế từ Tứ Diện chính sử (Võ Lực / Chỉ Huy / Trí Lực / Mị Lực) vào sức chiến đấu thật!
+  // Đồng bộ toàn bộ Tứ Diện (gồm cả điểm Phá Cực > 100 từ Sao & 3 Trang Bị) vào sức chiến đấu thật!
   const hero = general.heroId ? GENERAL_HERO_BY_ID[general.heroId] : null;
-  const attr = hero?.attributes || null;
-  const mightShift = attr ? (attr.might - 75) * 0.0012 : 0;
-  const commandShift = attr ? (attr.command - 78) * 0.0012 : 0;
-  const intellectShift = attr ? (attr.intellect - 75) * 0.001 : 0;
-  const charmShift = attr ? (attr.charm - 75) * 0.001 : 0;
+  const four = hero ? computeHeroFourAttributes(hero.id, general) : null;
+  const attr = four?.total || null;
+  const over = four?.over || { might: 0, intellect: 0, command: 0, charm: 0 };
+  const mightShift = attr ? (Math.min(100, attr.might) - 75) * 0.0012 + over.might * 0.006 : 0;
+  const commandShift = attr ? (Math.min(100, attr.command) - 78) * 0.0012 + over.command * 0.006 : 0;
+  const intellectShift = attr ? (Math.min(100, attr.intellect) - 75) * 0.001 + over.intellect * 0.005 : 0;
+  const charmShift = attr ? (Math.min(100, attr.charm) - 75) * 0.001 + over.charm * 0.005 : 0;
   return {
-    directAtkBonus: Math.max(-0.04, Math.min(0.32, Number(((atk - 65) * 0.0026 + mightShift).toFixed(4)))),
-    directDefBonus: Math.max(-0.04, Math.min(0.32, Number(((def - 65) * 0.0026 + commandShift).toFixed(4)))),
-    directSpdBonus: Math.max(-0.04, Math.min(0.26, Number(((spd - 65) * 0.0022 + intellectShift * 0.6).toFixed(4)))),
-    maxHpBonus: Math.max(0, Math.min(130, Math.round((lead - 70) * 1.15 + (attr ? (attr.command - 70) * 0.6 : 0)))),
-    woundedSaveBonus: Math.max(0, Math.min(0.15, Number(((lead - 70) * 0.0012 + Math.max(0, charmShift)).toFixed(4)))),
+    directAtkBonus: Math.max(-0.04, Math.min(0.4, Number(((atk - 65) * 0.0026 + mightShift + over.intellect * 0.004).toFixed(4)))),
+    directDefBonus: Math.max(-0.04, Math.min(0.4, Number(((def - 65) * 0.0026 + commandShift).toFixed(4)))),
+    directSpdBonus: Math.max(-0.04, Math.min(0.32, Number(((spd - 65) * 0.0022 + intellectShift * 0.7).toFixed(4)))),
+    maxHpBonus: Math.max(0, Math.min(180, Math.round((lead - 70) * 1.15 + (attr ? (Math.min(100, attr.command) - 70) * 0.6 : 0) + over.command * 4))),
+    woundedSaveBonus: Math.max(0, Math.min(0.22, Number(((lead - 70) * 0.0012 + Math.max(0, charmShift)).toFixed(4)))),
   };
 }
 
