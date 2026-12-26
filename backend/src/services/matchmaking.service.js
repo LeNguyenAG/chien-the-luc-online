@@ -566,6 +566,7 @@ async function pickBotsNearRank(avgTierIndex, count, excludeIds = []) {
       userId: r.user_id,
       username: r.username,
       displayName: r.display_name,
+      avatarUrl: r.avatar_url || null,
       isBot: true,
       rankTier: t.code,
       rankTierIndex: t.index,

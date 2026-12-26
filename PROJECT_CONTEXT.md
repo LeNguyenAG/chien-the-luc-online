@@ -82,6 +82,7 @@
   - **KHÔNG** bỏ `mp.fetchSeason()` ở `ConquestView.vue` `onMounted`.
   - Giữ DPR Canvas tối đa `1.5` (PC) / `1.25` (mobile), không dùng `ctx.roundRect` (crash iOS Safari) và không dùng `ctx.shadowBlur` trong vòng vẽ 60fps.
   - Mọi ảnh chân dung võ tướng mới thêm vào `public/assets/generals/` phải nén `256×256` (~15–20 KB JPEG) để không gây khựng mở bảng.
+  - **Kho Avatar Võ Tướng tự động (`HERO_AVATAR_CATALOG`):** Mỗi khi tạo tướng mới trong `src/data/generalsRoster.data.js`, ảnh chân dung `portrait` của tướng đó phải đi kèm để tự động xuất hiện trong kho Avatar Hồ Sơ người chơi (mở khóa khi sở hữu tướng) và kho avatar của 34 tài khoản AI Toàn Cầu (`worldChat.service.js`).
 - **Quy tắc an toàn UI:** Không đổi tên sự kiện (`@click`, `emit`, `v-model`) hoặc phá layout `<canvas>` khi chỉnh style.
 
 ---

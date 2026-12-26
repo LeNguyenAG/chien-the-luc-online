@@ -152,6 +152,7 @@ async function loadLeaderboardSnapshot() {
         isBot: Boolean(r.is_bot),
         isOnline: Boolean(r.is_online),
         lastSeen: r.last_seen || null,
+        rankTrend: Number(r.rank_trend || 0),
         ...serializeRank(r),
       })),
       topKills: mergedTopKills.map((r, idx) => {

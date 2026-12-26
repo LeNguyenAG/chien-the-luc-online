@@ -1,8 +1,10 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
-import { Award, Camera, Check, Crown, Flame, Shield, Swords, Trash2, Trophy, Upload, X } from '@lucide/vue';
+import { Award, Camera, Check, Crown, Flame, Lock, Shield, Sparkles, Swords, Trash2, Trophy, Upload, X } from '@lucide/vue';
 import { useAuthStore } from '../stores/auth.store.js';
+import { useArmyStore } from '../stores/army.store.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
+import { HERO_AVATAR_CATALOG, HERO_RARITY_META } from '../data/generalsRoster.data.js';
 import { POINTS_PER_BONUS_STAR, getRankTier } from '../data/rank.data.js';
 import api, { apiError } from '../api/axios.js';
 import { i18nState, setLocale, t } from '../i18n/index.js';
@@ -12,7 +14,9 @@ import RankBadge from './icons/RankBadge.vue';
 
 const emit = defineEmits(['close']);
 const auth = useAuthStore();
+const army = useArmyStore();
 const mp = useMultiplayerStore();
+const showHeroAvatars = ref(false);
 
 const displayName = ref(auth.user?.displayName || '');
 const email = ref(auth.user?.email || '');
@@ -39,10 +43,43 @@ const rankPointsPct = computed(() => {
   return Math.min(100, Math.round((pts / POINTS_PER_BONUS_STAR) * 100));
 });
 
+const ownedHeroIdSet = computed(() => {
+  const set = new Set();
+  for (const h of army.ownedHeroes || []) {
+    const id = typeof h === 'string' ? h : (h?.heroId || h?.hero_id || h?.id);
+    if (id) set.add(String(id));
+  }
+  return set;
+});
+
+const heroAvatarOptions = computed(() => {
+  const owned = ownedHeroIdSet.value;
+  return HERO_AVATAR_CATALOG
+    .map((item) => ({
+      ...item,
+      unlocked: item.isApprentice || owned.has(item.heroId),
+      rarityColor: HERO_RARITY_META[item.rarity]?.color || '#94a3b8',
+    }))
+    .sort((a, b) => Number(b.unlocked) - Number(a.unlocked));
+});
+
+const unlockedHeroAvatarCount = computed(() => heroAvatarOptions.value.filter((x) => x.unlocked).length);
+
+function selectHeroAvatar(item) {
+  if (!item?.unlocked) return;
+  localError.value = '';
+  localSuccess.value = '';
+  avatarPreview.value = item.portrait;
+  compressedKb.value = 0;
+}
+
 onMounted(async () => {
   loadingStats.value = true;
   try {
-    const { data } = await api.get('/rank/me');
+    const tasks = [api.get('/rank/me')];
+    if (!army.loaded) tasks.push(army.fetchProfile().catch(() => null));
+    const [rankRes] = await Promise.all(tasks);
+    const data = rankRes?.data;
     if (data?.stats) stats.value = data.stats;
     if (data?.rank) rankInfo.value = data.rank;
     if (data?.ladderPosition) ladderPos.value = Number(data.ladderPosition);
@@ -186,6 +223,14 @@ async function handleSave() {
                 <button type="button" class="button button-secondary sm" @click="fileInput?.click()">
                   <Upload :size="14" /> {{ t('profile.pickAvatar') }}
                 </button>
+                <button
+                  type="button"
+                  class="button button-secondary sm hero-avt-toggle"
+                  :class="{ active: showHeroAvatars }"
+                  @click="showHeroAvatars = !showHeroAvatars"
+                >
+                  <Sparkles :size="14" /> Ảnh Tướng ({{ unlockedHeroAvatarCount }}/{{ heroAvatarOptions.length }})
+                </button>
                 <button v-if="avatarPreview" type="button" class="button button-ghost sm" @click="clearAvatar">
                   <Trash2 :size="14" /> {{ t('profile.removeAvatar') }}
                 </button>
@@ -195,6 +240,36 @@ async function handleSave() {
                 {{ t('profile.avatarHint') }}
                 <b v-if="compressedKb > 0" class="gold-note"> {{ t('profile.compressed', { kb: compressedKb }) }}</b>
               </small>
+            </div>
+          </div>
+
+          <!-- KHO ẢNH ĐẠI DIỆN VÕ TƯỚNG (SỞ HỮU TƯỚNG NÀO MỞ KHÓA ẢNH TƯỚNG ĐÓ) -->
+          <div v-if="showHeroAvatars" class="pm-hero-avatar-drawer">
+            <div class="pm-had-head">
+              <b>Chọn Ảnh Võ Tướng Trong Game</b>
+              <small class="muted">Sở hữu tướng nào sẽ mở khóa ảnh đại diện tướng đó</small>
+            </div>
+            <div class="pm-had-grid">
+              <button
+                v-for="item in heroAvatarOptions"
+                :key="item.heroId"
+                type="button"
+                class="pm-had-item"
+                :class="{
+                  selected: avatarPreview === item.portrait,
+                  locked: !item.unlocked,
+                }"
+                :disabled="!item.unlocked"
+                :title="item.unlocked ? `${item.name} (${item.rarity}) — Bấm để chọn làm ảnh đại diện` : `${item.name} — Chiêu mộ / mở khóa tướng để dùng ảnh này`"
+                @click="selectHeroAvatar(item)"
+              >
+                <span class="pm-had-thumb" :style="{ borderColor: avatarPreview === item.portrait ? '#fde047' : item.rarityColor }">
+                  <img :src="item.portrait" :alt="item.name" loading="lazy" />
+                  <span v-if="!item.unlocked" class="pm-had-lock"><Lock :size="12" /></span>
+                  <span v-else-if="avatarPreview === item.portrait" class="pm-had-check"><Check :size="12" /></span>
+                </span>
+                <span class="pm-had-name">{{ item.name }}</span>
+              </button>
             </div>
           </div>
 
@@ -496,6 +571,128 @@ async function handleSave() {
 .pm-foot {
   padding-top: 10px;
   border-top: 1px solid var(--line);
+}
+
+.hero-avt-toggle.active {
+  border-color: var(--gold);
+  color: var(--gold-light);
+  background: rgba(230, 184, 92, 0.16);
+}
+
+.pm-hero-avatar-drawer {
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(230, 184, 92, 0.28);
+  background: rgba(11, 15, 24, 0.88);
+  display: grid;
+  gap: 9px;
+}
+
+.pm-had-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pm-had-head b {
+  font-size: 12.5px;
+  color: var(--gold-light);
+}
+
+.pm-had-head small {
+  font-size: 11px;
+}
+
+.pm-had-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+  gap: 8px;
+  max-height: 184px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.pm-had-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(20, 26, 39, 0.72);
+  color: #e6dcc8;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.pm-had-item:not(:disabled):hover {
+  transform: translateY(-1px);
+  border-color: rgba(230, 184, 92, 0.6);
+  background: rgba(34, 43, 62, 0.88);
+}
+
+.pm-had-item.selected {
+  border-color: #fde047;
+  background: rgba(212, 152, 42, 0.22);
+}
+
+.pm-had-item.locked {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.pm-had-thumb {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 2px solid rgba(230, 184, 92, 0.55);
+  overflow: hidden;
+  background: #141824;
+  flex-shrink: 0;
+}
+
+.pm-had-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.pm-had-lock,
+.pm-had-check {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.pm-had-lock {
+  background: rgba(8, 12, 20, 0.62);
+  color: #cbd5e1;
+}
+
+.pm-had-check {
+  inset: auto 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #eab308;
+  color: #111;
+}
+
+.pm-had-name {
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pm-stats-box {

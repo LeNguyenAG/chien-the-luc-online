@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import pool from '../config/db.js';
+import { HERO_AVATAR_CATALOG } from '../../../src/data/generalsRoster.data.js';
 
 const MAX_WORLD_MESSAGES = 100;
 const MAX_THREAD_MESSAGES = 100;
@@ -3229,15 +3230,18 @@ export function recallMessage(user, { scope = 'WORLD', messageId, peerId, groupI
 }
 
 // ============================================================================
-// 8. ĐỒNG BỘ 34 TÀI KHOẢN AI TOÀN CẦU VÀO BẢNG XẾP HẠNG MÙA 1 (SEASON 1)
+// 8. ĐỒNG BỘ 34 TÀI KHOẢN AI TOÀN CẦU VÀO BẢNG XẾP HẠNG MÙA 1 (SỐNG ĐỘNG THEO THỜI GIAN)
 // ============================================================================
-// Mùa 1 mới khởi tranh: phân bổ thực tế từ Sắt -> Đồng -> Vàng (tối đa Vàng 3 sao),
-// chưa có ai ở Bạch Kim / Kim Cương / Tinh Anh / Cao Thủ để người chơi thật dễ leo Top 1.
-const SEASON1_AI_TIERS = Object.freeze([
-  { code: 'VANG', index: 2, maxStars: 3 },
-  { code: 'DONG', index: 1, maxStars: 4 },
-  { code: 'SAT', index: 0, maxStars: 4 },
+// Mùa 1 mới khởi tranh: phân bổ thực tế từ Sắt (0) -> Đồng (1) -> Vàng (2) (tối đa Vàng 4★),
+// rank, sao, điểm và 4 hạng mục BXH đều lên/xuống tự nhiên theo chu kỳ thời gian như người chơi thật.
+const SEASON1_TIERS = Object.freeze([
+  { code: 'SAT', index: 0 },
+  { code: 'DONG', index: 1 },
+  { code: 'VANG', index: 2 },
 ]);
+const AI_SIM_CYCLE_MS = 18 * 60 * 1000; // Mỗi ~18 phút mô phỏng 1 nhịp đấu mới (lên/xuống sao, tăng trận)
+const AI_AVATAR_ROTATE_MS = 72 * 3600 * 1000; // Đổi tướng yêu thích nhẹ mỗi ~3 ngày cho tự nhiên
+const SEASON1_EPOCH_MS = Date.UTC(2026, 11, 25, 0, 0, 0); // Mốc mở Mùa 1
 
 function deterministicHash(str) {
   let h = 2166136261;
@@ -3248,52 +3252,99 @@ function deterministicHash(str) {
   return Math.abs(h >>> 0);
 }
 
-export function getGlobalChatLeaderboardEntries() {
+/**
+ * Chọn ảnh đại diện cho từng tài khoản AI từ HERO_AVATAR_CATALOG (tự động cập nhật khi có tướng mới):
+ * ~76% dùng ảnh tướng yêu thích trong game, ~24% giữ chữ cái viết tắt giống người chơi thật chưa đặt ảnh.
+ */
+export function getBotAvatarUrl(personaId, nowMs = Date.now()) {
+  if (!HERO_AVATAR_CATALOG.length) return null;
+  const baseH = deterministicHash(`avt:${personaId}`);
+  if ((baseH % 100) < 24) return null; // ~24% giữ avatar chữ cái mặc định
+  const rotateBucket = Math.floor(nowMs / AI_AVATAR_ROTATE_MS);
+  // Chỉ 1 số AI thi thoảng đổi ảnh tướng yêu thích theo chu kỳ dài
+  const shift = (baseH % 4 === 0) ? (rotateBucket % 3) : 0;
+  const pickIdx = (baseH + shift) % HERO_AVATAR_CATALOG.length;
+  return HERO_AVATAR_CATALOG[pickIdx]?.portrait || null;
+}
+
+export function getGlobalChatLeaderboardEntries(nowMs = Date.now()) {
+  const cycle = Math.floor(nowMs / AI_SIM_CYCLE_MS);
+  // Tiến độ nhẹ theo số ngày kể từ mốc mở Mùa 1 (giới hạn 0..14 ngày để không phình quá đà)
+  const daysElapsed = Math.max(0, Math.min(14, Math.floor((nowMs - SEASON1_EPOCH_MS) / (24 * 3600 * 1000))));
+
   return BOT_PERSONAS.map((p, idx) => {
     const h = deterministicHash(`s1:${p.id}`);
-    // 34 AI Mùa 1: 6 Vàng (dẫn đầu đầu mùa), 14 Đồng, 14 Sắt
-    const tierSlot = idx < 6 ? 0 : idx < 20 ? 1 : 2;
-    const tier = SEASON1_AI_TIERS[tierSlot];
-    const stars = tierSlot === 0
-      ? (1 + (h % tier.maxStars)) // Vàng: 1..3 sao
-      : (h % (tier.maxStars + 1)); // Đồng / Sắt: 0..4 sao
-    const points = 60 + (h % 680);
+    // Nền khởi điểm Mùa 1: 6 Vàng, 14 Đồng, 14 Sắt (quy đổi ra tổng số sao: 0..14; Sắt=0..4, Đồng=5..9, Vàng=10..14)
+    const baseTotalStars = idx < 6
+      ? 10 + (h % 3) // Vàng 0..2★
+      : idx < 20
+        ? 5 + (h % 5) // Đồng 0..4★
+        : (h % 5); // Sắt 0..4★
 
-    // Thống kê trận đấu đầu Mùa 1 hợp lý (2–12 trận, chưa cày chục nghìn mạng)
-    const totalMatches = tierSlot === 0
-      ? 8 + (h % 5) // 8..12 trận
-      : tierSlot === 1
-        ? 4 + (h % 5) // 4..8 trận
-        : 2 + (h % 4); // 2..5 trận
-    const avgKillsPerMatch = tierSlot === 0
-      ? 310 + (h % 140)
-      : tierSlot === 1
-        ? 210 + (h % 120)
-        : 130 + (h % 95);
-    const totalKills = totalMatches * avgKillsPerMatch;
-    const maxKillsInMatch = Math.round(avgKillsPerMatch * (1.25 + ((h % 35) / 100)));
-    const totalSiegeKilled = Math.max(1, Math.round(totalMatches * (tierSlot === 0 ? 1.8 : 1.0) + (h % 4)));
-    const citiesPerMin = Number((0.45 + (2 - tierSlot) * 0.24 + ((h % 42) / 100)).toFixed(2));
-    const bestDurationSec = 240 + tierSlot * 55 + (h % 140);
-    const maxCities = 3 + (2 - tierSlot) * 2 + (h % 3);
+    // Mô phỏng dao động LÊN / XUỐNG rank theo thời gian (cửa sổ 6 nhịp gần nhất)
+    let waveDelta = 0;
+    let lastStepDelta = 0;
+    for (let k = 5; k >= 0; k -= 1) {
+      const stepHash = deterministicHash(`step:${p.id}:${cycle - k}`);
+      // ~38% thắng (+1 sao), ~32% thua (-1 sao), ~30% nghỉ/giữ nguyên (0)
+      const roll = stepHash % 100;
+      const d = roll < 38 ? 1 : roll < 70 ? -1 : 0;
+      waveDelta += d;
+      if (k === 0) lastStepDelta = d;
+    }
 
-    // Chưa có ai đạt SSS đầu mùa; nhóm Vàng có 0–1 SS và 1–3 S
+    // Tổng sao hiện tại dao động mượt quanh nền (tối thiểu 0 = Sắt 0★, tối đa 14 = Vàng 4★ trong đầu Mùa 1)
+    const clampedDelta = Math.max(-3, Math.min(3, waveDelta));
+    const currentTotalStars = Math.max(0, Math.min(14, baseTotalStars + clampedDelta));
+    const peakTotalStars = Math.max(currentTotalStars, Math.min(14, baseTotalStars + Math.max(0, clampedDelta) + (h % 2)));
+
+    const tierIndex = Math.min(2, Math.floor(currentTotalStars / 5));
+    const stars = currentTotalStars % 5;
+    const peakTierIndex = Math.min(2, Math.floor(peakTotalStars / 5));
+    const tier = SEASON1_TIERS[tierIndex];
+    const peakTier = SEASON1_TIERS[peakTierIndex];
+
+    const pointHash = deterministicHash(`pts:${p.id}:${cycle}`);
+    const points = 60 + (pointHash % 860);
+
+    // Thống kê cho cả 4 hạng mục BXH — tăng nhẹ & tự nhiên theo tiến độ mùa + nhịp đấu
+    const extraMatches = Math.min(10, Math.floor(daysElapsed * 0.6) + (cycle % 4));
+    const baseMatches = tierIndex === 2 ? 7 + (h % 5) : tierIndex === 1 ? 4 + (h % 4) : 2 + (h % 4);
+    const totalMatches = baseMatches + extraMatches;
+
+    const avgKillsPerMatch = tierIndex === 2
+      ? 310 + (h % 145)
+      : tierIndex === 1
+        ? 215 + (h % 120)
+        : 135 + (h % 95);
+    const killDrift = (pointHash % 180);
+    const totalKills = totalMatches * avgKillsPerMatch + killDrift;
+    const maxKillsInMatch = Math.round(avgKillsPerMatch * (1.28 + ((h % 38) / 100)) + (pointHash % 95));
+    const totalSiegeKilled = Math.max(1, Math.round(totalMatches * (tierIndex === 2 ? 1.85 : 1.05) + (h % 5)));
+
+    // Hạng mục Thần Tốc Công Thành (thay đổi nhẹ khi AI vừa thắng trận tốc chiến)
+    const speedBoost = lastStepDelta > 0 ? 0.08 : 0;
+    const citiesPerMin = Number((0.48 + tierIndex * 0.25 + ((h % 46) / 100) + speedBoost).toFixed(2));
+    const bestDurationSec = Math.max(165, 230 + (2 - tierIndex) * 52 + (h % 125) - (lastStepDelta > 0 ? 12 : 0));
+    const maxCities = 3 + tierIndex * 2 + (h % 4);
+
+    // Hạng mục Chiến Thuật Gia Tài Ba (S / SS thực tế đầu Mùa 1, đủ phong phú cho bảng)
     const sssCount = 0;
-    const ssCount = tierSlot === 0 && (h % 3 === 0) ? 1 : 0;
-    const sCount = tierSlot === 0
-      ? 1 + (h % 3)
-      : tierSlot === 1
-        ? (h % 2)
-        : 0;
+    const ssCount = tierIndex === 2 && ((h + (cycle % 3)) % 3 === 0) ? 1 : 0;
+    const sCount = tierIndex === 2
+      ? 2 + ((h + Math.max(0, lastStepDelta)) % 3)
+      : tierIndex === 1
+        ? 1 + (h % 2)
+        : (h % 3 === 0 ? 1 : 0);
     const highGradeCount = sssCount + ssCount + sCount;
-    const avgScore = Math.min(86, 58 + (2 - tierSlot) * 9 + (h % 9));
+    const avgScore = Math.min(89, 60 + tierIndex * 9 + ((h + (pointHash % 5)) % 9));
 
     const pres = getBotPresence(p.id);
     return {
       user_id: p.id,
       username: p.id.replace(/^u_/, ''),
       display_name: p.name,
-      avatar_url: null,
+      avatar_url: getBotAvatarUrl(p.id, nowMs),
       is_bot: 0, // Ẩn tag BOT để đồng bộ như người chơi thật trên server
       is_online: pres.isOnline ? 1 : 0,
       last_seen: pres.lastSeen,
@@ -3301,7 +3352,8 @@ export function getGlobalChatLeaderboardEntries() {
       rank_tier_index: tier.index,
       rank_stars: stars,
       rank_points: points,
-      peak_rank: tier.code,
+      peak_rank: peakTier.code,
+      rank_trend: lastStepDelta, // +1 vừa lên sao, -1 vừa tụt sao, 0 giữ nguyên
       total_kills: totalKills,
       max_kills_in_match: maxKillsInMatch,
       total_siege_killed: totalSiegeKilled,

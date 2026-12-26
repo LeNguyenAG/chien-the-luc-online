@@ -444,7 +444,11 @@ onMounted(() => {
               :key="row.userId"
               :class="{ me: row.userId === auth.user?.id }"
             >
-              <td><span class="medal-rank" :data-pos="row.position">#{{ row.position }}</span></td>
+              <td>
+                <span class="medal-rank" :data-pos="row.position">#{{ row.position }}</span>
+                <span v-if="row.rankTrend > 0" class="trend-up" title="Vừa tăng sao">▲</span>
+                <span v-else-if="row.rankTrend < 0" class="trend-down" title="Vừa tụt sao">▼</span>
+              </td>
               <td>
                 <div class="player-cell">
                   <i class="on-dot" :class="{ on: row.isOnline || row.isBot }" />
@@ -485,7 +489,11 @@ onMounted(() => {
               :key="row.userId"
               :class="{ me: row.userId === auth.user?.id }"
             >
-              <td><span class="medal-rank" :data-pos="row.position">#{{ row.position }}</span></td>
+              <td>
+                <span class="medal-rank" :data-pos="row.position">#{{ row.position }}</span>
+                <span v-if="row.rankTrend > 0" class="trend-up" title="Vừa tăng sao">▲</span>
+                <span v-else-if="row.rankTrend < 0" class="trend-down" title="Vừa tụt sao">▼</span>
+              </td>
               <td>
                 <div class="player-cell">
                   <UserAvatar :src="row.avatarUrl" :name="row.displayName" :size="30" :is-bot="row.isBot" />
@@ -518,7 +526,11 @@ onMounted(() => {
               :key="row.userId"
               :class="{ me: row.userId === auth.user?.id }"
             >
-              <td><span class="medal-rank" :data-pos="row.position">#{{ row.position }}</span></td>
+              <td>
+                <span class="medal-rank" :data-pos="row.position">#{{ row.position }}</span>
+                <span v-if="row.rankTrend > 0" class="trend-up" title="Vừa tăng sao">▲</span>
+                <span v-else-if="row.rankTrend < 0" class="trend-down" title="Vừa tụt sao">▼</span>
+              </td>
               <td>
                 <div class="player-cell">
                   <UserAvatar :src="row.avatarUrl" :name="row.displayName" :size="30" :is-bot="row.isBot" />
@@ -551,7 +563,11 @@ onMounted(() => {
               :key="row.userId"
               :class="{ me: row.userId === auth.user?.id }"
             >
-              <td><span class="medal-rank" :data-pos="row.position">#{{ row.position }}</span></td>
+              <td>
+                <span class="medal-rank" :data-pos="row.position">#{{ row.position }}</span>
+                <span v-if="row.rankTrend > 0" class="trend-up" title="Vừa tăng sao">▲</span>
+                <span v-else-if="row.rankTrend < 0" class="trend-down" title="Vừa tụt sao">▼</span>
+              </td>
               <td>
                 <div class="player-cell">
                   <UserAvatar :src="row.avatarUrl" :name="row.displayName" :size="30" :is-bot="row.isBot" />
@@ -1085,6 +1101,22 @@ onMounted(() => {
 .medal-rank[data-pos='3'] {
   color: #fff7ed;
   background: linear-gradient(135deg, #fdba74, #b45309);
+}
+
+.trend-up,
+.trend-down {
+  margin-left: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  vertical-align: middle;
+}
+
+.trend-up {
+  color: #4ade80;
+}
+
+.trend-down {
+  color: #f87171;
 }
 
 .player-cell {

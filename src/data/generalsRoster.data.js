@@ -1724,3 +1724,33 @@ export function buildFreshBotGeneralsFromRoster(roles = [], seedStr = 'bot', lev
     };
   });
 }
+
+/**
+ * DANH MỤC ẢNH ĐẠI DIỆN VÕ TƯỚNG DÙNG CHUNG (NGƯỜI CHƠI + 34 TÀI KHOẢN AI).
+ * Tự động sinh từ APPRENTICE_HEROES + GENERAL_HERO_ROSTER:
+ * -> Từ nay trở đi, mỗi khi thêm tướng mới vào roster, ảnh chân dung của tướng đó
+ *    sẽ TỰ ĐỘNG xuất hiện trong kho Avatar Hồ Sơ (mở khóa khi sở hữu tướng)
+ *    và trong kho ảnh đại diện của 34 tài khoản AI trên server!
+ */
+export const HERO_AVATAR_CATALOG = Object.freeze(
+  [...APPRENTICE_HEROES, ...GENERAL_HERO_ROSTER]
+    .filter((h) => Boolean(h?.portrait))
+    .map((h) => Object.freeze({
+      heroId: h.id,
+      name: h.name,
+      title: h.title || '',
+      rarity: h.rarity || 'R',
+      archetype: h.archetype || 'XUNG_KICH',
+      portrait: h.portrait,
+      isApprentice: Boolean(h.isApprentice),
+    })),
+);
+
+export const HERO_AVATAR_BY_URL = Object.freeze(
+  Object.fromEntries(HERO_AVATAR_CATALOG.map((item) => [item.portrait, item])),
+);
+
+export function getHeroAvatarByUrl(url) {
+  if (!url || typeof url !== 'string') return null;
+  return HERO_AVATAR_BY_URL[url.trim()] || null;
+}

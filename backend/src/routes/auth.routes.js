@@ -6,6 +6,8 @@ import { findUserById, invalidateAuthUserCache, requireAuth, serializeUser, sign
 import { createRateLimiter } from '../middleware/rateLimit.middleware.js';
 import { sendPasswordResetEmail } from '../services/mail.service.js';
 import { broadcastRoom, broadcastRooms } from '../services/room.service.js';
+import { getHeroAvatarByUrl } from '../../../src/data/generalsRoster.data.js';
+import { invalidateLeaderboardCache } from './rank.routes.js';
 
 const router = Router();
 const SALT_ROUNDS = 10;
@@ -54,10 +56,11 @@ function validateAvatarInput(raw) {
   }
   const isDataUrl = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(val);
   const isHttpUrl = /^https?:\/\/[^\s"'<>]{4,2000}$/i.test(val);
-  if (!isDataUrl && !isHttpUrl) {
-    return { ok: false, code: 'AVATAR_INVALID', message: 'Ảnh đại diện phải là ảnh PNG/JPG/WebP/GIF hợp lệ hoặc URL https.' };
+  const heroAvatar = getHeroAvatarByUrl(val);
+  if (!isDataUrl && !isHttpUrl && !heroAvatar) {
+    return { ok: false, code: 'AVATAR_INVALID', message: 'Ảnh đại diện phải là ảnh PNG/JPG/WebP/GIF hợp lệ, URL https hoặc ảnh Võ Tướng trong game.' };
   }
-  return { ok: true, value: val };
+  return { ok: true, value: val, heroAvatar };
 }
 
 router.post('/register', registerLimiter, async (req, res) => {
@@ -180,6 +183,18 @@ async function handleUpdateProfile(req, res) {
     if (body.avatarUrl !== undefined || body.avatar_url !== undefined) {
       const check = validateAvatarInput(body.avatarUrl ?? body.avatar_url);
       if (!check.ok) return res.status(400).json({ code: check.code || 'AVATAR_INVALID', message: check.message });
+      if (check.heroAvatar && !check.heroAvatar.isApprentice) {
+        const [ownedRows] = await pool.query(
+          'SELECT 1 FROM player_heroes WHERE user_id = ? AND hero_id = ? LIMIT 1',
+          [uid, check.heroAvatar.heroId],
+        );
+        if (!ownedRows.length) {
+          return res.status(403).json({
+            code: 'HERO_AVATAR_LOCKED',
+            message: `Bạn cần sở hữu tướng ${check.heroAvatar.name} mới có thể dùng ảnh đại diện này.`,
+          });
+        }
+      }
       updates.push('avatar_url = ?');
       params.push(check.value);
     }
@@ -215,6 +230,7 @@ async function handleUpdateProfile(req, res) {
     if (updates.length) {
       await pool.query(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`, [...params, uid]);
       invalidateAuthUserCache(uid);
+      invalidateLeaderboardCache();
     }
 
     const updated = await findUserById(uid);
