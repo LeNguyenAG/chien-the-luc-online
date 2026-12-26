@@ -20,6 +20,7 @@ import {
   Trophy,
   Unlock,
   UserCheck,
+  UserPlus,
   UserX,
   Users,
   X,
@@ -80,6 +81,14 @@ const loadingUsers = ref(false);
 
 // Modal quản lý 1 user cụ thể
 const selectedUser = ref(null);
+const showCreateAccountModal = ref(false);
+const createAccountDraft = reactive({
+  username: '',
+  displayName: '',
+  email: '',
+  password: '',
+  systemRole: 'ADMIN',
+});
 const editUserDraft = reactive({
   displayName: '',
   systemRole: 'PLAYER',
@@ -205,6 +214,35 @@ async function fetchUsers(page = 1) {
     flashError(err, 'Không thể tải danh sách tài khoản.');
   } finally {
     loadingUsers.value = false;
+  }
+}
+
+function openCreateAccountModal() {
+  createAccountDraft.username = '';
+  createAccountDraft.displayName = '';
+  createAccountDraft.email = '';
+  createAccountDraft.password = '';
+  createAccountDraft.systemRole = 'ADMIN';
+  showCreateAccountModal.value = true;
+}
+
+async function submitCreateAccount() {
+  saving.value = true;
+  try {
+    const { data } = await api.post('/admin/users', {
+      username: createAccountDraft.username.trim().toLowerCase(),
+      displayName: createAccountDraft.displayName.trim(),
+      email: createAccountDraft.email.trim() || null,
+      password: createAccountDraft.password,
+      systemRole: createAccountDraft.systemRole,
+    });
+    showCreateAccountModal.value = false;
+    flashNotice(data?.message || 'Đã tạo tài khoản mới thành công.');
+    await Promise.all([fetchUsers(1), fetchOverview()]);
+  } catch (err) {
+    flashError(err, 'Không thể tạo tài khoản mới.');
+  } finally {
+    saving.value = false;
   }
 }
 
@@ -679,6 +717,9 @@ onMounted(() => {
               <option value="BANNED">Đang bị khóa</option>
             </select>
             <button type="submit" class="button button-secondary sm">Tìm</button>
+            <button type="button" class="button button-primary sm" @click="openCreateAccountModal">
+              <UserPlus :size="14" /> Tạo Tài Khoản / Admin
+            </button>
           </form>
         </div>
 
@@ -888,6 +929,59 @@ onMounted(() => {
             </article>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- ================================================================ -->
+    <!-- MODAL TẠO TÀI KHOẢN / ADMIN MỚI (CHỈ ADMIN ĐƯỢC PHÉP TẠO)        -->
+    <!-- ================================================================ -->
+    <div v-if="showCreateAccountModal" class="modal-backdrop" @click.self="showCreateAccountModal = false">
+      <div class="modal-box panel user-edit-modal" style="max-width: 520px">
+        <header class="uem-head">
+          <div>
+            <span class="eyebrow">CẤP TÀI KHOẢN NỘI BỘ</span>
+            <h3><UserPlus :size="18" class="gold-ico" /> Tạo Tài Khoản / Admin Mới</h3>
+          </div>
+          <button type="button" class="icon-button" @click="showCreateAccountModal = false"><X :size="18" /></button>
+        </header>
+
+        <form class="form-stack" @submit.prevent="submitCreateAccount">
+          <p class="muted" style="margin:0; font-size:12.5px">
+            Tài khoản tạo tại đây sẽ đăng nhập qua cùng cổng đăng nhập bình thường; hệ thống tự động nhận diện quyền (ADMIN / KING / PLAYER).
+          </p>
+          <div class="uem-grid-2">
+            <label class="field">
+              <span>Tên đăng nhập *</span>
+              <input v-model="createAccountDraft.username" type="text" required minlength="3" maxlength="32" placeholder="vd: admin_mod01" />
+            </label>
+            <label class="field">
+              <span>Vai trò hệ thống *</span>
+              <select v-model="createAccountDraft.systemRole">
+                <option value="ADMIN">ADMIN (Quản Trị Viên)</option>
+                <option value="KING">KING (Hoàng Đế / VIP)</option>
+                <option value="PLAYER">PLAYER (Người chơi)</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span>Tên hiển thị *</span>
+            <input v-model="createAccountDraft.displayName" type="text" required maxlength="80" placeholder="vd: Quản Trị Viên 02" />
+          </label>
+          <label class="field">
+            <span>Mật khẩu * (tối thiểu 6 ký tự)</span>
+            <input v-model="createAccountDraft.password" type="password" required minlength="6" maxlength="100" placeholder="Nhập mật khẩu mạnh..." />
+          </label>
+          <label class="field">
+            <span>Email (tùy chọn)</span>
+            <input v-model="createAccountDraft.email" type="email" placeholder="admin@example.com" />
+          </label>
+          <div class="row-actions" style="justify-content:flex-end; margin-top:4px">
+            <button type="button" class="button button-ghost sm" @click="showCreateAccountModal = false">Hủy</button>
+            <button type="submit" class="button button-primary sm" :disabled="saving">
+              <Check :size="14" /> {{ saving ? 'Đang tạo...' : 'Xác Nhận Tạo Tài Khoản' }}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
 

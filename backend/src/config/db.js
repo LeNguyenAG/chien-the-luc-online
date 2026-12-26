@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'node:url';
@@ -572,6 +573,37 @@ export async function initDatabase() {
       // Dọn dứt điểm 24 acc bot seed cũ từng bị seedBotAccounts() nạp lại khi restart
       await conn.query("DELETE FROM users WHERE is_bot = 1 AND id LIKE 'bot-%'").catch(() => {});
       await conn.query("INSERT IGNORE INTO app_migrations (id) VALUES ('rank_s1_purge_legacy_bots_v2')").catch(() => {});
+    }
+    const [migFounderAdmin] = await conn.query("SELECT 1 FROM app_migrations WHERE id = 'admin_bootstrap_tranlenguyen041104_v1' LIMIT 1");
+    if (!migFounderAdmin.length) {
+      // Khởi tạo tài khoản ADMIN gốc (chỉ lưu mã băm bcrypt, không lưu mật khẩu thô)
+      const adminUser = 'tranlenguyen041104';
+      const adminHash = '$2b$10$7KnIkDmtKwkxoi6.VdznwuTtRqWF7MQ.07IJMSrq.AdkxPg4uxFSa';
+      const [existingAdm] = await conn.query('SELECT id FROM users WHERE username = ? LIMIT 1', [adminUser]);
+      let adminId = existingAdm[0]?.id || null;
+      if (adminId) {
+        await conn.query(
+          "UPDATE users SET password_hash = ?, system_role = 'ADMIN', is_active = 1, is_bot = 0 WHERE id = ?",
+          [adminHash, adminId],
+        );
+      } else {
+        adminId = crypto.randomUUID();
+        const [dupName] = await conn.query(
+          "SELECT id FROM users WHERE LOWER(TRIM(display_name)) = 'quản trị viên' LIMIT 1",
+        );
+        const displayName = dupName.length ? 'Admin Nguyên' : 'Quản Trị Viên';
+        await conn.query(
+          `INSERT INTO users (id, username, email, display_name, password_hash, system_role, is_active, is_bot)
+           VALUES (?, ?, NULL, ?, ?, 'ADMIN', 1, 0)`,
+          [adminId, adminUser, displayName, adminHash],
+        );
+      }
+      await conn.query(
+        `INSERT IGNORE INTO user_ranks (user_id, rank_tier, rank_tier_index, rank_stars, rank_points, peak_rank)
+         VALUES (?, 'SAT', 0, 0, 0, 'SAT')`,
+        [adminId],
+      ).catch(() => {});
+      await conn.query("INSERT IGNORE INTO app_migrations (id) VALUES ('admin_bootstrap_tranlenguyen041104_v1')").catch(() => {});
     }
   } finally {
     conn.release();

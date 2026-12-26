@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import pool from '../config/db.js';
 import { invalidateAuthUserCache, requireAdmin, requireAuth } from '../middleware/auth.middleware.js';
@@ -265,6 +267,71 @@ router.get('/users', async (req, res) => {
   } catch (err) {
     console.error('[ADMIN USERS LIST]', err);
     return res.status(500).json({ message: 'Không thể tải danh sách tài khoản.' });
+  }
+});
+
+// POST /api/admin/users — Chỉ ADMIN mới có quyền tạo tài khoản ADMIN / KING / PLAYER mới
+router.post('/users', async (req, res) => {
+  try {
+    const rawUsername = String(req.body?.username || '').trim().toLowerCase();
+    const rawDisplayName = String(req.body?.displayName || '').trim();
+    const rawEmail = String(req.body?.email || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+    const requestedRole = String(req.body?.systemRole || 'ADMIN').toUpperCase();
+    const systemRole = ['ADMIN', 'KING', 'PLAYER'].includes(requestedRole) ? requestedRole : 'PLAYER';
+
+    if (!/^[a-z0-9_.-]{3,32}$/.test(rawUsername)) {
+      return res.status(400).json({
+        message: 'Tên đăng nhập phải từ 3–32 ký tự (chữ thường, số, _, ., -).',
+      });
+    }
+    if (password.length < 6 || password.length > 100) {
+      return res.status(400).json({ message: 'Mật khẩu phải từ 6–100 ký tự.' });
+    }
+    const displayName = (rawDisplayName || rawUsername).slice(0, 80);
+    const email = rawEmail || null;
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ message: 'Địa chỉ email không hợp lệ.' });
+    }
+
+    const [dupUser] = await pool.query(
+      email
+        ? 'SELECT id, username, email FROM users WHERE username = ? OR email = ? LIMIT 1'
+        : 'SELECT id, username, email FROM users WHERE username = ? LIMIT 1',
+      email ? [rawUsername, email] : [rawUsername],
+    );
+    if (dupUser.length) {
+      const isUser = dupUser[0].username === rawUsername;
+      return res.status(409).json({
+        message: isUser ? 'Tên đăng nhập này đã tồn tại.' : 'Email này đã được sử dụng.',
+      });
+    }
+    if (await isDisplayNameTakenByAnother(displayName, '__new__')) {
+      return res.status(409).json({ message: 'Tên hiển thị này đã có Thái Thú khác sử dụng.' });
+    }
+
+    const id = crypto.randomUUID();
+    const passwordHash = await bcrypt.hash(password, 10);
+    await pool.query(
+      `INSERT INTO users (id, username, email, display_name, password_hash, system_role, is_active, is_bot)
+       VALUES (?, ?, ?, ?, ?, ?, 1, 0)`,
+      [id, rawUsername, email, displayName, passwordHash, systemRole],
+    );
+    await pool.query(
+      `INSERT IGNORE INTO user_ranks (user_id, rank_tier, rank_tier_index, rank_stars, rank_points, peak_rank)
+       VALUES (?, 'SAT', 0, 0, 0, 'SAT')`,
+      [id],
+    );
+    invalidateLeaderboardCache();
+
+    return res.status(201).json({
+      ok: true,
+      user: { id, username: rawUsername, displayName, email, systemRole },
+      message: `Đã tạo tài khoản ${systemRole} @${rawUsername} thành công!`,
+    });
+  } catch (err) {
+    console.error('[ADMIN CREATE USER]', err);
+    return res.status(500).json({ message: 'Không thể tạo tài khoản mới.' });
   }
 });
 

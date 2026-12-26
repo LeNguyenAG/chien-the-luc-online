@@ -130,10 +130,9 @@ router.post('/register', registerLimiter, async (req, res) => {
       });
     }
 
-    // Tài khoản đầu tiên trong hệ thống được cấp quyền ADMIN để quản lý mùa giải
-    const [countRows] = await pool.query('SELECT COUNT(*) AS total FROM users');
-    const isFirstUser = Number(countRows[0]?.total || 0) === 0;
-    const systemRole = isFirstUser ? 'ADMIN' : 'PLAYER';
+    // Cổng đăng ký công khai CHỈ tạo tài khoản người chơi thường (PLAYER).
+    // Tài khoản ADMIN chỉ được tạo hoặc cấp quyền bởi ADMIN hiện có trong Trung Tâm Quản Trị.
+    const systemRole = 'PLAYER';
 
     const id = crypto.randomUUID();
     const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
