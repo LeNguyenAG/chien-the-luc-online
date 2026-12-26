@@ -1,107 +1,101 @@
 # PROJECT CONTEXT — Thao Lược Đài (Chiến Thế Lực Online)
 
-> Snapshot bàn giao phiên mới (gọn, tiết kiệm token). **Cấm tuyệt đối:** Không sửa dự án gốc `D:\ThaiThu\Websitemain`.
+> Snapshot bàn giao phiên mới (cô đọng, đọc 1 file là hiểu toàn bộ dự án, không cần quét lại repo).
+> **Cấm tuyệt đối:** Không sửa dự án gốc `D:\ThaiThu\Websitemain`.
 
 ---
 
-## 1. Tổng quan & Tech Stack
+## 1. Tổng quan, Hạ tầng & Lệnh chạy
 
-- **Thương hiệu:** **Thao Lược Đài** — game chiến thuật thời gian thực Tam Quốc (Cốt truyện 24 ải, Thế giới 22 vùng: Tranh Bá / Bạn Bè / Đấu Luyện, Thủy Chiến riêng, Đấu Rank & Phòng PK realtime).
+- **Thương hiệu:** **Thao Lược Đài** — game chiến thuật thời gian thực Tam Quốc (Chiến Dịch 24 ải / 5 chương, Thế Giới 22 vùng: Tranh Bá / Bạn Bè / Đấu Luyện 4 mức Bot, Đấu Rank 1v1/2v2/3v3, Phòng PK realtime, Thủy Chiến đang khóa chờ hoàn thiện).
 - **FE:** Vue 3 + Vite 7 (`manualChunks`) + Pinia + Axios + `socket.io-client` + Canvas 2D + Web Audio API + PWA.
-- **BE:** Node.js (ESM) + Express + `socket.io` + `mysql2/promise` + `bcryptjs` + `jsonwebtoken` + `nodemailer`.
-- **DB:** MySQL / TiDB Cloud (`database/schema.sql`, auto-migrate bảng/cột khi khởi động server).
-- **Deploy:** Repo `github.com/LeNguyenAG/chien-the-luc-online` (`main`). FE trên **Vercel** (`npm run build`, env: `VITE_API_URL`, `VITE_SOCKET_URL`); BE trên **Render** (`render.yaml` trỏ `backend/`, env: `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `JWT_SECRET`, `CLIENT_URL`, `SMTP_*` — không commit `.env`).
-- **Lệnh local (Windows PowerShell 5.1 — dùng `npm.cmd` vì chặn `.ps1`):**
+- **BE:** Node.js (ESM) + Express + `socket.io` + `mysql2/promise` + `bcryptjs` + `jsonwebtoken` + `nodemailer` + `compression`.
+- **DB:** MySQL / TiDB Cloud (`database/schema.sql` + auto-migrate đầy đủ bảng/cột khi khởi động trong `backend/src/config/db.js`).
+- **Deploy & Tài nguyên:**
+  - Repo: `github.com/LeNguyenAG/chien-the-luc-online` (nhánh `main`).
+  - **FE (Vercel):** `npm run build` (`VITE_API_URL`, `VITE_SOCKET_URL`).
+  - **BE (Render Starter \$7/tháng — 512MB RAM, 0.5 vCPU):** `render.yaml` trỏ `backend/` (`DB_*`, `JWT_SECRET`, `CLIENT_URL`, `SMTP_*`, `GEMINI_API_KEY` hỗ trợ cả AI Studio `AIza...` & Vertex Express `AQ....`, hoặc `GROQ_API_KEY` — không commit `.env`).
+- **Lệnh local (Windows PowerShell 5.1 — dùng `;` thay `&&`, dùng `npm.cmd`):**
   - FE: `npm.cmd run dev` | `npm.cmd run build`
   - BE: `cd backend; npm.cmd run dev` | `node --check <file.js>`
 
 ---
 
-## 2. Sơ đồ file cốt lõi
-
-### Root & Cấu hình
-- `vite.config.js` — Cấu hình Vite 7 + tách chunk (`vendor-*`, `battle-engine`, `battle-renderer`; `index-*.js` ~350 kB).
-- `render.yaml` — Blueprint deploy Backend Node.js lên Render (`backend/`).
-- `.gitignore` — Bỏ qua `node_modules/`, `dist/`, `.env*`, file tạm.
-- `audio-preview/` — Script & audio nháp cục bộ lúc sáng tác nhạc nền (không import vào web).
+## 2. Sơ đồ file cốt lõi (đã dọn mã thừa)
 
 ### Frontend (`src/`)
-- `src/views/ConquestView.vue` — Sảnh 22 vùng (Tranh Bá / Bạn Bè / Đấu Luyện 4 mức Bot), chọn mục tiêu giáp biên giới, Liên Minh Thảo Phạt Bá Chủ, Studio Đổi Cờ, xem trận live & Kỷ lục cá nhân.
-- `src/components/SeasonTerritoryMap.vue` — Bản đồ SVG 22 vùng zoom/pan, memoize `renderedRegions`, tô màu tươi 22 vùng, chia màu đúng hướng địa lý khi hòa, cắm 22 cờ hiệu, lịch sử tiếng Việt.
-- `src/components/ConquestBattleCanvas.vue` — Core battle loop Canvas 2D (DPR cap `1.25/1.5`, vòng menu bám tâm thành, phím tắt PC, Tháp cung thủ, Ngày/Đêm 4 mùa + Đêm Không Trăng chiếu đuốc, đồng hồ DOM trực tiếp, Thủy Chiến, Khán giả song song).
-- `src/data/conquestEngine.js` — Đồ thị thành trì (`ensureStateRoadConnectivity` liên thông 100%, giãn 250px), chiến đấu, vận lương hậu phương → tiền tuyến (≤4 chặng), AI, thời tiết & Thủy Chiến.
-- `src/data/conquestRenderer.js` — Vẽ 4 tile HD 2048×2048, thành/quân/tướng nét, tháp cung thủ, ánh sáng `multiply` mượt, sóng/gió/thủy triều.
-- `src/data/flagPresets.js` — 24 mẫu cờ ánh xạ 1-1 cho 22 vùng (0 trùng) + nén ảnh cờ tải lên 96×96 (dùng chung FE/BE).
-- `src/data/battleAssetManager.js` — Preload lười (`requestIdleCallback`) 22 sprite thành/quân `.webp`.
-- `src/offline/season.rules.js`, `arena.rules.js` — Luật lãnh thổ 22 vùng, `neighbors` đối xứng 100% khớp SVG, luật hòa chỉ chia vùng đang tranh chấp.
-- `src/data/rank.data.js`, `warfare.data.js`, `campaign.data.js`, `threeKingdomsMap.js` — Rank 10 bậc, binh chủng/vật phẩm thực tế, 24 ải Cốt truyện, đa giác 22 vùng.
-- `src/stores/multiplayer.store.js`, `auth.store.js`, `campaign.store.js`, `army.store.js` — Pinia stores (Socket.IO, World/Season, JWT, Cloud Sync).
-- `src/views/AuthView.vue`, `LobbyView.vue`, `RankedLobbyView.vue`, `FriendsView.vue`, `HistoryView.vue`, `ArmyUpgradeView.vue` — Auth/OTP, Sảnh chính, Rank, Bạn bè, BXH, Quân doanh.
-- `src/components/DeployModal.vue`, `SupplyModal.vue`, `UpgradeModal.vue`, `ProfileModal.vue`, `MobileLandscapeGuard.vue` — Popup xuất quân, vận lương, nâng cấp, hồ sơ, khóa ngang mobile.
-- `src/i18n/vi.json`, `en.json`, `geo.js`, `index.js` — Đa ngôn ngữ & tên địa danh 22 vùng.
+- `src/App.vue` — Shell chính, reconnect banner, chiến thư PvP 25s toàn cục, toast mời chơi, lazy-load `WorldChatDrawer` (tự ẩn khi `mp.inBattle` để giữ 60fps).
+- `src/styles/main.css` — CSS toàn cục đã dọn gọn (~11 KB source; `index.css` built ~48 KB), không `backdrop-filter: blur()`, không `clip-path` trên `.button`.
+- `src/views/LobbyView.vue` — Sảnh chính (Chiến Dịch, Đấu Rank, Quân Doanh, Lịch Sử, Bạn Bè, Phòng PK; tab Thủy Chiến khóa `🔒 Sẽ sớm mở`).
+- `src/views/ArmyUpgradeView.vue` — Quân Doanh (Tướng Chức Vụ, **Điểm Tướng Đài — Chiêu Mộ / Rương / Sự Kiện / Tủ 13 Võ Tướng**, Binh Chủng, Thành Trì, Binh Pháp Trận Đồ, Nâng Cấp Chiến Dịch). Popup Bổ Nhiệm / Bồi Dưỡng / Chiêu Mộ / Mở Rương dùng `<Teleport to="body">` GPU 60fps + preload `img.decode()` 13 ảnh tướng + lọc phẩm chất `UR/SSR/SR/R`.
+- `src/views/ConquestView.vue` — Sảnh 22 vùng đã gom nhóm gọn: chọn phạm vi mặt trận liền kề (`TOTAL_WAR` / `BORDER_1V1` / `CUSTOM` kiểm BFS), ẩn/khôi phục map, Vinh Danh Thống Nhất, Studio Đổi Cờ, xem trận live & thống kê chi tiết.
+- `src/views/RankedLobbyView.vue`, `HistoryView.vue`, `FriendsView.vue`, `AuthView.vue` — Rank, Lịch sử & BXH, Bạn bè, Đăng nhập/OTP.
+- `src/components/ConquestBattleCanvas.vue` — Core Canvas 2D 60fps (DPR cap `1.25/1.5`, đồng hồ DOM trực tiếp, Ngày/Đêm theo lịch âm thực tế + Đêm Không Trăng chiếu đuốc + giảm tầm bắn cung/pháo ban đêm, Chat trong trận có `isEditableElement` guard & giới hạn 50 tin, thanh công cụ mobile `touch-action: pan-x`).
+- `src/components/SeasonTerritoryMap.vue` — Bản đồ SVG 22 vùng zoom/pan, memoize `renderedRegions`, cắm 22 cờ 0 trùng.
+- `src/components/CampaignMap.vue` — Bản đồ Chiến Dịch 24 ải (`han-imperial-atlas-wide-v1.25.0.webp` PC / `han-imperial-atlas-v1.5.1.jpg` 237 KB mobile).
+- `src/components/WorldChatDrawer.vue` — Trung tâm Giao Lưu Thiên Hạ (Thế Giới, Nhắn Riêng DM, Nhóm có đổi tên/icon/ảnh/xóa, Bạn Bè, Dịch inline, Trả lời trích dẫn, Reaction, Thu hồi 2 phút, Thẻ Chiêu Mộ kiểu Liên Quân).
+- `src/data/generalsRoster.data.js` — **Nguồn chuẩn duy nhất (dùng chung FE/BE)** cho 13 võ tướng (`3 R · 4 SR · 3 SSR · 3 UR`), tỷ lệ gacha, bảo hiểm, sao 1★–5★, 3 ô trang bị Lv.1–10 & helper tính buff chiến trận.
+- `src/data/conquestEngine.js`, `conquestRenderer.js`, `seasonMatchLogic.js` — Engine chiến đấu, renderer 4 tile 2048×2048 + nhãn vùng `Tên Vùng (Chủ)` vẽ nổi trên núi/thành tại tâm vùng (`resolveControllingEmpireClient`).
+- `src/data/campaign.data.js`, `warfare.data.js`, `rank.data.js`, `flagPresets.js`, `battleAssetManager.js`, `threeKingdomsMap.js`, `battlefieldBiomes.js`, `warAudioEngine.js` — Dữ liệu cốt lõi. *(Đã xóa 2 file rác `src/offline/offlineBootstrap.json` & `season.rules.js`; chỉ giữ `src/offline/arena.rules.js` vì `campaign.data.js` dùng).*
+- `src/stores/army.store.js`, `strategy.store.js`, `multiplayer.store.js`, `auth.store.js`, `campaign.store.js` — Pinia stores (có optimistic update khi bổ nhiệm tướng, Quan Tước, Binh Pháp Trận Đồ, Điểm Danh).
 
-### Backend (`backend/`), Database & Public
-- `backend/src/socket/index.js` — Socket.IO (`skipMiddlewares: false`), phòng PK/Rank, `world:*` (chiến thư 60s, live battles, spectate snapshot), `mp:packet` host-authoritative.
-- `backend/src/services/seasonWorld.service.js` — Đa Map `#NN` (tối đa 3 phòng/người), Bot cải trang người thật, khóa phe, ép biên giới, lưu cờ 0 trùng (`POST /api/worlds/:worldId/flag`), chiến tích Thống Nhất.
-- `backend/src/services/worldSimulator.service.js` — Mô phỏng thế giới sống mỗi 10s: AI tự đánh song song, bàn giao trận khi thoát (`handoverPlayerBattleToAi`), khiên offline 6 phút, ưu tiên đánh người offline (55%, Bot thủ yếu), buff **Liên Minh Chư Hầu** (+12 momentum) đánh Bá Chủ ≥5 vùng.
-- `backend/src/services/matchmaking.service.js`, `room.service.js`, `mail.service.js`, `backend/src/routes/*.routes.js` — Ghép Rank/PK, phòng, OTP email & REST API.
-- `database/schema.sql` — Schema gốc (+ auto-migrate `season_worlds`, `season_world_seats`).
-- `public/assets/` — 4 tile địa hình 2048×2048, `han-imperial-atlas-v1.5.1.jpg` (237 KB cho SVG sảnh), `Thaoluocdai.png` (155 KB), nhạc nền, SFX, sprite.
+### Backend (`backend/src/`)
+- `config/db.js` — Pool 25 kết nối MySQL/TiDB + auto-migrate toàn bộ bảng.
+- `routes/player.routes.js` — Hồ sơ người chơi, nâng cấp tướng/lính/thành trì, **hệ thống Điểm Tướng Đài** (`/heroes/claim-daily-event`, `/heroes/open-chest`, `/heroes/recruit`, `/heroes/:heroId/star-up`, `/heroes/:heroId/upgrade-gear`, `/generals/:role/appoint`).
+- `routes/room.routes.js`, `match.routes.js`, `world.routes.js`, `auth.routes.js`, `friend.routes.js` — REST API phòng, lịch sử, thế giới, auth, bạn bè; `/api/health` có chẩn đoán LLM an toàn.
+- `services/worldChat.service.js` — 34 AI personas đa ngôn ngữ (giọng nói/lối chơi/trình độ riêng), học từ chat & trận đấu (`bot_memories`), LLM Gemini (`gemini-3.5-flash`, `thinkingBudget: 0`, `maxOutputTokens: 512`, tự định tuyến AI Studio & Vertex Express `AQ.`), lưu bền vững DM & Nhóm 14 ngày trong DB (`chat_groups`, `chat_messages`), quét RAM nhàn rỗi 30m.
+- `services/seasonWorld.service.js`, `worldSimulator.service.js` — Thế giới 22 vùng đa Map `#NN`, per-world mutex, phá bế tắc 3 vùng, ẩn nhãn BOT ngoài Đấu Luyện, chống loại nhầm khi đứt kết nối, bàn giao AI khi thoát.
+- `services/matchmaking.service.js`, `room.service.js` — Ghép Rank chống win-trading (chặn restart phòng `RK*`/đã kết thúc, ép party ≥2 chung phe 2v2/3v3, chặn 1v1 bạn bè/lặp cặp), cache BXH 45s chống stampede.
+- `socket/index.js` — Socket.IO realtime cho phòng, thế giới, chat thế giới/DM/nhóm/trong trận, `mp:packet` host-authoritative.
+
+### Bảng Database chính (auto-migrate trong `db.js`)
+- Cốt lõi: `users`, `user_ranks`, `friendships`, `matches`, `player_campaign`, `player_generals` (có cột `hero_id`), `player_units`, `rooms`, `room_players`.
+- Thế giới 22 vùng: `season_worlds`, `season_world_seats`, `season_world_history`.
+- Hệ thống Võ Tướng & Gacha: `player_hero_wallet` (lệnh chiêu mộ, rương, mảnh vạn năng, đá rèn, `pity_sr`, `pity_ur`, `last_event_claim_date`, `claimed_stage_rewards`), `player_heroes` (`hero_id`, `stars`, `shards`, `weapon_lv`, `armor_lv`, `relic_lv`).
+- Chat bền vững & AI Memory: `chat_groups`, `chat_messages` (tự dọn sau 14 ngày), `bot_memories`.
 
 ---
 
-## 3. Quy ước & Ràng buộc bất biến
+## 3. Các hệ thống mới nổi bật (đã push tới `c95f125`)
 
-- **Phân tách chế độ:** Chỉ **Đấu Rank** đổi sao/`user_ranks`. **Đấu Luyện** là 100% Bot tự do. **Tranh Bá / Bạn Bè** khóa cứng phe gốc, chỉ đánh vùng giáp biên giới. **Thủy Chiến** tách riêng.
-- **Biên giới & Chia đất:** `neighbors` phải đối xứng 100% khớp SVG. Khi hòa chỉ tách tỷ lệ vùng tranh chấp đúng hướng địa lý giáp bên thắng, không chia hậu phương.
-- **Hậu cần & Đẻ lính:** Thành cách chiến tuyến >3 thành ngừng đẻ lính dư nhưng tự hồi về mức tối thiểu theo cấp thành nếu bị điều cạn; tự vận lương chảy từ hậu phương sâu ra tiền tuyến (≤4 chặng); mọi bản đồ phải qua `ensureStateRoadConnectivity`.
-- **Ngày/Đêm:** 1 ngày = 60s khớp Lịch 12 ngày/4 mùa (Hạ Chí 15h sáng, Đông Chí 15h tối); ánh sáng `multiply` mượt (tối không mờ); Đêm Không Trăng ẩn thành/quân địch ngoài bán kính đuốc ta.
+1. **Dàn 13 Võ Tướng cân bằng 4 phẩm chất (`3 UR · 3 SSR · 4 SR · 3 R`):**
+   - 13 chân dung cổ phong riêng trong `public/assets/generals/*.jpg` (đều đã nén `256×256`, `13–19 KB`/ảnh, tổng ~208 KB).
+   - **9/13 tướng mở MIỄN PHÍ qua Chiến Dịch** (khớp chuẩn mã ải `C1_S2 → C5_S6`, tự cấp bù tài khoản cũ): `Lý Thanh Vân` (SR, khởi đầu), `Vương Hoài Nam` (R, `C1_S2`), `Diệp Linh Nhi` (R, `C1_S3`), `Trương Thiết Thuẫn` (R, `C2_S2`), `Tô Vân Khanh` (SR, `C2_S5`), `Lâm Như Nguyệt` (SR, `C3_S2`), `Quan Thiết Sơn` (SSR, `C4_S3`), `Hàn Liệt Hỏa` (SSR, `C4_S6`), `Lục Trường Sinh` (UR, `C5_S6` chung kết).
+   - **Chiêu Mộ công bằng:** Tỷ lệ `UR 4% · SSR 14% · SR 34% · R 48%`; Bảo hiểm `10` lượt SR+/SSR & `35` lượt chắc chắn UR; **70% ưu tiên tướng mới chưa sở hữu** khi ra SSR/UR; tướng R dễ lên 5★ (`×2.35` Thiên Phú, `+34%` chỉ số) đủ sức đấu sòng phẳng với SSR/UR ít sao.
+   - Bổ nhiệm võ tướng lên chức vụ giúp kế thừa cấp độ + kỹ năng chức vụ, cộng thêm Thiên Phú, Sao và 3 món Trang Bị vào toàn bộ chế độ (Chiến Dịch, Tự Do, Rank, PK).
+2. **Chiến Lược & Kinh Tế Hậu Trận:** Binh Pháp, Quân Công, Quan Tước, Trận Pháp có ràng buộc chiến thuật, Điểm Danh hàng ngày, chia thưởng hậu trận chống farm gian lận kéo dài trận.
+3. **Chat Xã Hội & 34 AI Personas Thông Minh:** Chat Thế Giới (cap 100 tin), DM & Nhóm lưu DB 14 ngày, quản lý nhóm đầy đủ (đổi tên, icon/ảnh nén, xóa nhóm có hydrate DB), thẻ Chiêu Mộ (Rank / Map mới / PK), dịch inline, trích dẫn trả lời, thả cảm xúc, thu hồi 2 phút, AI nói chuyện tự nhiên theo tính cách & học từ trận đấu.
+4. **Thế Giới 22 Vùng & Trận Đấu:** Phạm vi mặt trận liền kề BFS, nhãn `Tên Vùng (Chủ)` sắc nét trên đỉnh núi/thành, Đêm Không Trăng theo lịch âm thật, giảm tầm cung/pháo ban đêm, khóa Thủy Chiến (`Sẽ sớm mở`), chống win-trading ở Đấu Rank.
+5. **Tối Ưu Hiệu Năng & Bảo Mật:** Đạt 0 `backdrop-filter: blur()` toàn app, xóa 155 KB CSS thừa & 2 file offline rác (`-5.534` dòng), `contain: layout style paint` trên mọi grid thẻ, popup Teleport 60fps với vòng ấn triệu hồi 0ms, hardening backend 3 đợt cho Render Starter 512MB RAM.
+
+---
+
+## 4. Quy ước & Ràng buộc bất biến (BẮT BUỘC GIỮ)
+
+- **Phân tách chế độ:** Chỉ **Đấu Rank** đổi sao/`user_ranks` (cấm tự tạo phòng đấu nhau lên rank). **Đấu Luyện** là 100% Bot (chỉ hiện tag BOT ở chế độ này). **Tranh Bá / Bạn Bè** khóa phe gốc & chỉ đánh vùng giáp biên giới. **Thủy Chiến** đang khóa chờ hoàn thiện.
 - **Chống hồi quy hiệu năng (cực quan trọng):**
-  - **KHÔNG** đưa đồng hồ/biến >10Hz vào `ref()` Vue trên `ConquestBattleCanvas.vue` (cập nhật thẳng `textContent` DOM để tránh 24Hz VDOM diff).
-  - **KHÔNG** dùng CSS `animation` vô hạn trên `background-position`/`box-shadow` hoặc `backdrop-filter: blur()` nặng ở sảnh/mobile.
-  - **KHÔNG** bỏ `mp.fetchSeason()` ở `ConquestView.vue` `onMounted` (thiếu sẽ mất `<SeasonTerritoryMap v-if="mp.season">`).
+  - **KHÔNG** đưa đồng hồ/biến >10Hz vào `ref()` Vue trên `ConquestBattleCanvas.vue` (cập nhật thẳng DOM `textContent`).
+  - **KHÔNG** dùng `backdrop-filter: blur()`, `clip-path` trên nút lặp hàng loạt, `filter: grayscale/contrast` trong grid cuộn, hoặc `animation` vô hạn trên `box-shadow` / `stroke-dashoffset`.
+  - **KHÔNG** bỏ `mp.fetchSeason()` ở `ConquestView.vue` `onMounted`.
   - Giữ DPR Canvas tối đa `1.5` (PC) / `1.25` (mobile), không dùng `ctx.roundRect` (crash iOS Safari) và không dùng `ctx.shadowBlur` trong vòng vẽ 60fps.
-  - Giữ kiểm tra `usedPresetIds` trong `seasonWorld.service.js` để 22 vùng không bao giờ trùng cờ.
-- **Socket.IO chính:** `world:updated`, `world:live_battles`, `world:live_snapshot`, `world:spectate:*`, `world:challenge:*`, `world:unified`, `world:eliminated`, `mp:packet`.
+  - Mọi ảnh chân dung võ tướng mới thêm vào `public/assets/generals/` phải nén `256×256` (~15–20 KB JPEG) để không gây khựng mở bảng.
+- **Quy tắc an toàn UI:** Không đổi tên sự kiện (`@click`, `emit`, `v-model`) hoặc phá layout `<canvas>` khi chỉnh style.
 
 ---
 
-## 4. Trạng thái hiện tại (sau 19/12/2026)
+## 5. Trạng thái hiện tại & Bước tiếp theo có thể làm
 
-- **Commit mới nhất (`origin/main`):** `ec9f644` — `npm.cmd run build` xanh (4.5s, 0 lỗi), Backend syntax sạch, đã push (auto-deploy Vercel + Render).
-- **Tính năng đã xong:**
-  - 4 tile HD 2048×2048 + sprite nét; vòng menu bám đúng tâm thành; xóa chuột phải chọn tướng cũ; phím tắt PC tùy chỉnh, vật phẩm thực tế, Tháp cung thủ.
-  - Thủy Chiến riêng (gió, thủy triều, thuyền hỏa công, loại công trình đất liền phi logic).
-  - Nhạc nền chiến tranh gốc + SFX chiến trận cân bằng âm lượng, không mất nhạc khi mở bảng điều quân.
-  - Thế giới 22 vùng đa Map `#NN` (Tranh Bá / Bạn Bè / Đấu Luyện 4 độ khó Bot), giới hạn 3 phòng, khóa phe, ép biên giới, Thế giới sống, Chiến thư 60s, Xem trận song song realtime, tách Lịch sử map & Kỷ lục cá nhân.
-  - Ngày/Đêm 4 mùa mượt + Đêm Không Trăng soi đuốc + đồng hồ lướt mượt; vá liên thông đường bộ 100%.
-  - 24 mẫu cờ ánh xạ 1-1 cho 22 vùng (0 trùng) + upload cờ riêng + cắm cờ trên SVG; màu 22 vùng tươi đều; thay nhãn `1 cân 2/3` bằng **Liên Minh Thảo Phạt Bá Chủ**; bỏ 3 ô `Chế độ đấu` dư thừa.
-  - **Tối ưu hiệu năng (`720c277`, `ec9f644`):** Diệt re-render Vue 24Hz trong trận, hạ DPR + bỏ `shadowBlur`, nén nền sảnh 3.15 MB PNG → 237 KB JPG, memoize `renderedRegions`, gỡ CSS animation 60fps & `backdrop-filter`, trì hoãn `preloadBattleAssets`, khôi phục `mp.fetchSeason()` hiện map ngay.
+- **Commit mới nhất (`origin/main`):** `c95f125` (26/12/2026) — `npm.cmd run build` xanh, `node --check` backend sạch, đã push & deploy Vercel + Render.
+- **Ý tưởng mở rộng tiếp (khi user yêu cầu):**
+  1. Vẽ thêm **3 tướng mới** (sau khi quota tạo ảnh hồi) để nâng dàn tướng lên **16 tướng tròn `4×4`** (`4 R · 4 SR · 4 SSR · 4 UR`).
+  2. Hoàn thiện và mở khóa chế độ **Thủy Chiến**.
+  3. Test tải thực tế PvP & Chat đa người trên Render Starter + Vercel.
 
 ---
 
-## 5. Vấn đề tồn đọng & Bước tiếp theo
+## 6. Danh sách bỏ qua (Skip list — không quét khi mở phiên mới)
 
-- **Cần test thực tế sau bản vá hiệu năng (`ec9f644`):**
-  1. Xác nhận độ mượt thực tế của Sảnh Đấu Tự Do & Trong Trận trên PC và mobile (iOS Safari / Android).
-  2. Nếu Sảnh vẫn khựng khi nhiều trận `world:live_battles` chạy song song, kiểm tra throttle cập nhật trong `src/stores/multiplayer.store.js` và `ConquestView.vue`.
-  3. Test end-to-end PvP 2 người thật trên Render + Vercel (Chiến thư 60s, Bot thủ thành khi từ chối/offline, đồng bộ cờ & đất).
-  4. Rà soát cân bằng chế độ Thủy Chiến nếu người chơi yêu cầu mở rộng.
-
----
-
-## 6. Danh sách bỏ qua (Skip list)
-
-Không đọc/quét khi mở phiên mới (trừ khi tác vụ yêu cầu trực tiếp):
 - `node_modules/`, `backend/node_modules/`, `dist/`, `package-lock.json`, `backend/package-lock.json`
-- `audio-preview/` (script & audio thử nghiệm cục bộ)
-- `public/assets/` (ảnh PNG/JPG/WebP, 4 tile 2048×2048, file âm thanh)
+- `audio-preview/`, `public/assets/` (ảnh, tile 2048×2048, âm thanh)
 - `src/i18n/zh.json`, `ja.json`, `ko.json`, `es.json`, `fr.json`, `th.json`
 - Toàn bộ thư mục ngoài workspace (`D:\ThaiThu\Websitemain`)
-
-
-## Quy tắc an toàn khi chỉnh UI / dùng design-system
-- Chỉ chỉnh CSS/style và biến màu; không sửa logic trong `<script>`, không đổi tên sự kiện (`@click`, `emit`, `v-model`) hay cấu trúc DOM đang gắn với JS.
-- Không thêm CSS reset toàn cục làm ảnh hưởng các màn hình khác.
-- Không đụng vào kích thước, tỉ lệ hay `z-index` của `<canvas>` và khung chứa Canvas.
-- Chỉ đồng bộ cuốn chiếu từng màn hình/popup theo chỉ định, không sửa hàng loạt toàn dự án.
