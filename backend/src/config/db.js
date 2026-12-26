@@ -509,7 +509,6 @@ export async function initDatabase() {
     }
     const [migDedupeNamesRows] = await conn.query("SELECT 1 FROM app_migrations WHERE id = 'users_dedupe_display_names_v1' LIMIT 1");
     if (!migDedupeNamesRows.length) {
-      // Đảm bảo không còn 2 tài khoản nào trùng tên hiển thị (vd: @bomo3 và @bomo33 cùng tên 'Ngưu Đại Đế')
       const [allUsers] = await conn.query(
         'SELECT id, username, display_name FROM users WHERE is_bot = 0 ORDER BY created_at ASC, id ASC',
       );
@@ -521,16 +520,41 @@ export async function initDatabase() {
           usedNames.add(key);
           continue;
         }
-        let candidate = `${base} (${u.username})`.slice(0, 80);
-        let n = 2;
+        let n = 1;
+        let candidate = `${base} #${n}`.slice(0, 80);
         while (usedNames.has(candidate.toLowerCase())) {
-          candidate = `${base} #${n}`.slice(0, 80);
           n += 1;
+          candidate = `${base} #${n}`.slice(0, 80);
         }
         usedNames.add(candidate.toLowerCase());
         await conn.query('UPDATE users SET display_name = ? WHERE id = ?', [candidate, u.id]).catch(() => {});
       }
       await conn.query("INSERT IGNORE INTO app_migrations (id) VALUES ('users_dedupe_display_names_v1')").catch(() => {});
+    }
+    const [migDedupeHashV2] = await conn.query("SELECT 1 FROM app_migrations WHERE id = 'users_dedupe_display_names_hash_v2' LIMIT 1");
+    if (!migDedupeHashV2.length) {
+      // Đổi các tên cũ từng bị gắn hậu tố ' (username)' sang định dạng gọn ' #1', ' #2'...
+      const [allUsers] = await conn.query(
+        'SELECT id, username, display_name FROM users WHERE is_bot = 0 ORDER BY created_at ASC, id ASC',
+      );
+      const usedNames = new Set(allUsers.map((u) => String(u.display_name || '').trim().toLowerCase()));
+      for (const u of allUsers || []) {
+        const cur = String(u.display_name || '').trim();
+        const suffix = ` (${u.username})`;
+        if (!cur.endsWith(suffix)) continue;
+        const base = cur.slice(0, -suffix.length).trim();
+        if (!base) continue;
+        usedNames.delete(cur.toLowerCase());
+        let n = 1;
+        let candidate = `${base} #${n}`.slice(0, 80);
+        while (usedNames.has(candidate.toLowerCase())) {
+          n += 1;
+          candidate = `${base} #${n}`.slice(0, 80);
+        }
+        usedNames.add(candidate.toLowerCase());
+        await conn.query('UPDATE users SET display_name = ? WHERE id = ?', [candidate, u.id]).catch(() => {});
+      }
+      await conn.query("INSERT IGNORE INTO app_migrations (id) VALUES ('users_dedupe_display_names_hash_v2')").catch(() => {});
     }
   } finally {
     conn.release();
