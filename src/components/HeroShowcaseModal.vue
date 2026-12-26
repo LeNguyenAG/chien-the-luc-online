@@ -119,6 +119,27 @@ function goNext() {
   emit('select-hero', nextHero.value.id);
 }
 
+let touchStartX = 0;
+let touchStartY = 0;
+
+function onTouchStart(e) {
+  const t = e.touches?.[0];
+  if (!t) return;
+  touchStartX = t.clientX;
+  touchStartY = t.clientY;
+}
+
+function onTouchEnd(e) {
+  const t = e.changedTouches?.[0];
+  if (!t || props.heroes.length <= 1) return;
+  const dx = t.clientX - touchStartX;
+  const dy = t.clientY - touchStartY;
+  if (Math.abs(dx) > 54 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+    if (dx < 0) goNext();
+    else goPrev();
+  }
+}
+
 function handleKeydown(e) {
   if (!hero.value) return;
   if (e.key === 'Escape') {
@@ -170,7 +191,12 @@ onBeforeUnmount(() => {
           </button>
 
           <!-- Khung Trang Xem Võ Tướng Riêng (cố định kích thước, mượt 60fps) -->
-          <div class="hs-modal" :style="{ '--rc': hero.rMeta.color, '--rb': hero.rMeta.border }">
+          <div
+            class="hs-modal"
+            :style="{ '--rc': hero.rMeta.color, '--rb': hero.rMeta.border }"
+            @touchstart.passive="onTouchStart"
+            @touchend.passive="onTouchEnd"
+          >
             <header class="hs-topbar">
               <div class="hs-top-left">
                 <span class="hs-eyebrow">📜 DANH TƯỚNG LỤC · CHÍNH SỬ TAM QUỐC</span>
@@ -194,22 +220,42 @@ onBeforeUnmount(() => {
                 <aside class="hs-left-col">
                   <div class="hs-portrait-card">
                     <div class="hs-portrait-aura" :style="{ background: `radial-gradient(circle at 50% 42%, ${hero.rMeta.glow}, transparent 70%)` }" />
-                    <div class="hs-portrait-frame" :class="{ locked: !hero.isOwned, fallen: hero.isFallen }">
-                      <img
-                        :src="hero.portrait"
-                        :alt="hero.name"
-                        class="hs-portrait-img"
-                        decoding="async"
-                      />
-                      <span class="hs-rar-ribbon" :style="{ background: hero.rMeta.color }">{{ hero.rarity }} · {{ hero.rMeta.label }}</span>
-                      <span
-                        class="hs-arch-ribbon"
-                        :style="{ color: hero.bonuses.archetype.color, borderColor: hero.bonuses.archetype.border, background: 'rgba(10,14,24,0.88)' }"
+                    <div class="hs-portrait-row">
+                      <button
+                        v-if="heroes.length > 1"
+                        type="button"
+                        class="hs-mob-arrow left"
+                        aria-label="Tướng trước"
+                        @click="goPrev"
                       >
-                        {{ hero.bonuses.archetype.icon }} {{ hero.bonuses.archetype.label }}
-                      </span>
-                      <span v-if="!hero.isOwned" class="hs-lock-stamp"><Lock :size="13" /> Chưa Sở Hữu</span>
-                      <span v-else-if="hero.isFallen" class="hs-fallen-stamp">🕯️ TỬ TRẬN</span>
+                        <ChevronLeft :size="18" />
+                      </button>
+                      <div class="hs-portrait-frame" :class="{ locked: !hero.isOwned, fallen: hero.isFallen }">
+                        <img
+                          :src="hero.portrait"
+                          :alt="hero.name"
+                          class="hs-portrait-img"
+                          decoding="async"
+                        />
+                        <span class="hs-rar-ribbon" :style="{ background: hero.rMeta.color }">{{ hero.rarity }} · {{ hero.rMeta.label }}</span>
+                        <span
+                          class="hs-arch-ribbon"
+                          :style="{ color: hero.bonuses.archetype.color, borderColor: hero.bonuses.archetype.border, background: 'rgba(10,14,24,0.88)' }"
+                        >
+                          {{ hero.bonuses.archetype.icon }} {{ hero.bonuses.archetype.label }}
+                        </span>
+                        <span v-if="!hero.isOwned" class="hs-lock-stamp"><Lock :size="13" /> Chưa Sở Hữu</span>
+                        <span v-else-if="hero.isFallen" class="hs-fallen-stamp">🕯️ TỬ TRẬN</span>
+                      </div>
+                      <button
+                        v-if="heroes.length > 1"
+                        type="button"
+                        class="hs-mob-arrow right"
+                        aria-label="Tướng kế tiếp"
+                        @click="goNext"
+                      >
+                        <ChevronRight :size="18" />
+                      </button>
                     </div>
 
                     <div class="hs-nameplate">
@@ -474,8 +520,8 @@ onBeforeUnmount(() => {
 .hs-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1200;
-  background: rgba(5, 8, 16, 0.86);
+  z-index: 9700;
+  background: rgba(5, 8, 16, 0.88);
   display: grid;
   place-items: center;
   padding: 14px;
@@ -621,6 +667,7 @@ onBeforeUnmount(() => {
 
 .hs-portrait-card {
   position: relative;
+  flex-shrink: 0;
   display: grid;
   justify-items: center;
   gap: 10px;
@@ -629,6 +676,35 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(230, 184, 92, 0.28);
   background: linear-gradient(170deg, rgba(24, 30, 48, 0.9), rgba(11, 15, 26, 0.96));
   overflow: hidden;
+}
+
+.hs-portrait-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.hs-mob-arrow {
+  display: none;
+  width: 34px;
+  height: 54px;
+  border-radius: 10px;
+  border: 1px solid rgba(230, 184, 92, 0.36);
+  background: rgba(15, 22, 38, 0.92);
+  color: #f6e2b4;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.hs-mob-arrow:active {
+  transform: scale(0.94);
+  border-color: #facc15;
 }
 
 .hs-portrait-aura {
@@ -640,6 +716,7 @@ onBeforeUnmount(() => {
 
 .hs-portrait-frame {
   position: relative;
+  flex-shrink: 0;
   width: 224px;
   height: 224px;
   border-radius: 16px;
@@ -760,6 +837,7 @@ onBeforeUnmount(() => {
 
 /* TỨ DIỆN RADAR CARD */
 .hs-radar-card {
+  flex-shrink: 0;
   display: grid;
   gap: 8px;
   padding: 11px 12px;
@@ -883,6 +961,7 @@ onBeforeUnmount(() => {
 
 .hs-bio-box {
   position: relative;
+  flex-shrink: 0;
   padding: 10px 14px 10px 30px;
   border-radius: 11px;
   border: 1px solid rgba(230, 184, 92, 0.24);
@@ -941,6 +1020,7 @@ onBeforeUnmount(() => {
 }
 
 .hs-panel {
+  flex-shrink: 0;
   display: grid;
   gap: 8px;
   padding: 11px 13px;
@@ -1236,31 +1316,161 @@ onBeforeUnmount(() => {
   transform: translate3d(12px, 0, 0);
 }
 
+/* MOBILE DỌC & TABLET NHỎ (< 960px): Chuyển hẳn sang flex-column cuộn mượt, CẤM ép co hay đè khung ảnh! */
 @media (max-width: 960px) {
+  .hs-backdrop {
+    padding: 8px;
+  }
+  .hs-stage-outer {
+    width: 100%;
+  }
   .hs-side-arrow {
     display: none;
   }
+  .hs-mob-arrow {
+    display: inline-flex;
+  }
   .hs-modal {
-    width: 96vw;
-    height: min(92dvh, 760px);
+    width: 100%;
+    max-width: 680px;
+    height: min(92dvh, 800px);
+  }
+  .hs-topbar {
+    padding: 10px 12px;
+  }
+  .hs-eyebrow {
+    font-size: 10px;
   }
   .hs-body {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
     overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
   }
   .hs-left-col,
   .hs-right-col {
-    overflow-y: visible;
+    flex: 0 0 auto;
+    min-height: auto;
+    overflow: visible;
+    padding-right: 0;
+    scrollbar-gutter: auto;
   }
   .hs-portrait-frame {
-    width: 196px;
-    height: 196px;
+    width: 184px;
+    height: 184px;
+  }
+  .hs-nameplate h2 {
+    font-size: 19px;
+  }
+  .hs-radar-content {
+    grid-template-columns: 132px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .hs-radar-svg {
+    width: 132px;
+    height: 132px;
   }
   .hs-gear-grid {
     grid-template-columns: 1fr;
   }
+  .hs-bottom-nav {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .hs-nav-btn {
+    max-width: 48%;
+    padding: 6px 9px;
+  }
+  .hs-nav-btn span {
+    min-width: 0;
+    overflow: hidden;
+  }
+  .hs-nav-btn b {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .hs-nav-hint {
     display: none;
+  }
+}
+
+/* ĐIỆN THOẠI MÀN HÌNH RẤT HẸP (< 390px) */
+@media (max-width: 390px) {
+  .hs-portrait-frame {
+    width: 156px;
+    height: 156px;
+  }
+  .hs-radar-content {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  .hs-attr-bars {
+    width: 100%;
+  }
+}
+
+/* ĐIỆN THOẠI XOAY NGANG (LANDSCAPE MOBILE — cao <= 540px, rộng >= 560px): 2 cột độc lập gọn gàng, nhìn thấy cả ảnh lẫn thông số! */
+@media (max-height: 540px) and (min-width: 560px) {
+  .hs-backdrop {
+    padding: 6px;
+  }
+  .hs-modal {
+    width: 97vw;
+    max-width: 960px;
+    height: 94dvh;
+  }
+  .hs-topbar {
+    padding: 7px 12px;
+  }
+  .hs-body {
+    display: grid;
+    grid-template-columns: 268px minmax(0, 1fr);
+    gap: 12px;
+    padding: 10px 12px;
+    overflow: hidden;
+  }
+  .hs-left-col,
+  .hs-right-col {
+    flex: initial;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding-right: 3px;
+  }
+  .hs-portrait-card {
+    padding: 10px 8px;
+    gap: 6px;
+  }
+  .hs-portrait-frame {
+    width: 140px;
+    height: 140px;
+  }
+  .hs-mob-arrow {
+    width: 28px;
+    height: 44px;
+  }
+  .hs-nameplate h2 {
+    font-size: 16px;
+  }
+  .hs-radar-content {
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 6px;
+  }
+  .hs-radar-svg {
+    width: 112px;
+    height: 112px;
+  }
+  .hs-gear-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .hs-bottom-nav {
+    padding: 6px 10px;
   }
 }
 </style>
