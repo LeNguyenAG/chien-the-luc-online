@@ -109,6 +109,7 @@ const state = reactive({
       state.reconnecting = false;
       state.reconnectAttempt = 0;
       socket.emit('rooms:list');
+      state.fetchSystemConfig();
       if (state.currentRoom?.id) {
         socket.emit('room:subscribe', { roomId: state.currentRoom.id });
       }
@@ -939,7 +940,7 @@ const state = reactive({
 
   async fetchSystemConfig() {
     try {
-      const { data } = await api.get('/system/config');
+      const { data } = await api.get('/system/config', { params: { _t: Date.now() } });
       if (data?.config) state.systemConfig = data.config;
       return state.systemConfig;
     } catch {

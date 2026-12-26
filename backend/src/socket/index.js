@@ -28,7 +28,7 @@ import {
   saveActiveMatchSnapshot,
 } from '../services/matchmaking.service.js';
 import { getRankTier } from '../../../src/data/rank.data.js';
-import { checkModeAccess, getSystemConfig } from '../services/systemConfig.service.js';
+import { checkModeAccess, ensureSystemConfigLoaded } from '../services/systemConfig.service.js';
 import { getWorldDetail, joinSpecificWorld, resolveRegionDefender } from '../services/seasonWorld.service.js';
 import { areRegionsOrEmpiresBordering, isRegionFullyOwnedBy, resolveControllingEmpire } from '../../../src/offline/season.rules.js';
 import {
@@ -268,7 +268,9 @@ export function setupSocket(io) {
     pool.query('UPDATE users SET is_online = 1, last_seen = NOW(3) WHERE id = ?', [uid]).catch(() => {});
     notifyFriendsPresence(io, uid, true);
     socket.emit('auth:ready', { user: socket.user });
-    socket.emit('system:config:updated', getSystemConfig());
+    ensureSystemConfigLoaded({ forceFresh: true })
+      .then((cfg) => socket.emit('system:config:updated', cfg))
+      .catch(() => {});
 
     socket.on('disconnect', () => {
       const discUid = socket.user?.id || uid;

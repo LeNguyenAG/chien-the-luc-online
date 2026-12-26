@@ -165,18 +165,57 @@ async function saveSystemConfig(customMsg = null) {
       mp.systemConfig = data.config;
     }
     flashNotice(customMsg || data?.message || 'Đã lưu & đồng bộ cấu hình hệ thống.');
+    return true;
   } catch (err) {
     flashError(err, 'Không thể lưu cấu hình hệ thống.');
+    return false;
   } finally {
     saving.value = false;
   }
 }
 
-function toggleModeDraft(key) {
+async function toggleModeDraft(key) {
+  if (saving.value) return;
   if (!configDraft.value.modes[key]) {
     configDraft.value.modes[key] = { enabled: true, note: '' };
   }
-  configDraft.value.modes[key].enabled = !configDraft.value.modes[key].enabled;
+  const prev = Boolean(configDraft.value.modes[key].enabled);
+  const next = !prev;
+  configDraft.value.modes[key].enabled = next;
+  const modeMeta = modeCatalog.value.find((m) => m.key === key);
+  const label = modeMeta?.name || key;
+  const ok = await saveSystemConfig(
+    next
+      ? `✅ Đã MỞ "${label}" — đồng bộ tức thì tới toàn bộ người chơi!`
+      : `🔒 Đã KHÓA "${label}" — người chơi không thể vào ngay lập tức!`,
+  );
+  if (!ok) {
+    configDraft.value.modes[key].enabled = prev;
+  }
+}
+
+async function handleToggleBypass() {
+  await saveSystemConfig(
+    configDraft.value.allowAdminBypass
+      ? '👑 Đã BẬT quyền Admin vào test chế độ đang khóa.'
+      : 'Đã TẮT Admin Bypass (Admin sẽ thấy đúng trạng thái như người chơi thường).',
+  );
+}
+
+async function handleToggleAnnouncement() {
+  await saveSystemConfig(
+    configDraft.value.announcement.enabled
+      ? '📢 Đã BẬT Banner thông báo ở Sảnh Chính!'
+      : 'Đã TẮT Banner thông báo ở Sảnh Chính.',
+  );
+}
+
+async function handleToggleMaintenance() {
+  await saveSystemConfig(
+    configDraft.value.maintenanceMode.enabled
+      ? '🛠️ Đã BẬT Chế Độ Bảo Trì toàn server!'
+      : '✅ Đã TẮT Chế Độ Bảo Trì — mở lại server cho người chơi!',
+  );
 }
 
 async function sendWorldBroadcast() {
@@ -584,7 +623,7 @@ onMounted(() => {
             <p class="muted">Quyết định tức thì chế độ nào được mở hoặc khóa (vd: mở Thủy Chiến, khóa chế độ giải trí, khóa Đấu Rank...). Thay đổi đồng bộ realtime tới mọi người chơi.</p>
           </div>
           <label class="bypass-toggle">
-            <input v-model="configDraft.allowAdminBypass" type="checkbox" />
+            <input v-model="configDraft.allowAdminBypass" type="checkbox" :disabled="saving" @change="handleToggleBypass" />
             <span>👑 Cho phép ADMIN vào test chế độ đang khóa</span>
           </label>
         </header>
@@ -605,6 +644,7 @@ onMounted(() => {
                 type="button"
                 class="toggle-pill"
                 :class="configDraft.modes?.[m.key]?.enabled ? 'on' : 'off'"
+                :disabled="saving"
                 @click="toggleModeDraft(m.key)"
               >
                 <Unlock v-if="configDraft.modes?.[m.key]?.enabled" :size="13" />
@@ -639,7 +679,7 @@ onMounted(() => {
               <p class="muted">Ghim 1 dải thông báo nổi bật ở đầu Sảnh Chính cho tất cả người chơi.</p>
             </div>
             <label class="bypass-toggle">
-              <input v-model="configDraft.announcement.enabled" type="checkbox" />
+              <input v-model="configDraft.announcement.enabled" type="checkbox" :disabled="saving" @change="handleToggleAnnouncement" />
               <span>Hiển thị Banner</span>
             </label>
           </header>
@@ -879,7 +919,7 @@ onMounted(() => {
               <p class="muted">Khi bật, toàn bộ người chơi thường sẽ bị khóa mọi chế độ chơi và thấy thông báo bảo trì. Tài khoản ADMIN vẫn vào được bình thường.</p>
             </div>
             <label class="bypass-toggle">
-              <input v-model="configDraft.maintenanceMode.enabled" type="checkbox" />
+              <input v-model="configDraft.maintenanceMode.enabled" type="checkbox" :disabled="saving" @change="handleToggleMaintenance" />
               <span>{{ configDraft.maintenanceMode.enabled ? 'ĐANG BẢO TRÌ' : 'Tắt bảo trì' }}</span>
             </label>
           </header>

@@ -80,6 +80,8 @@ export function createDefaultSystemConfig() {
 
 let cachedConfig = createDefaultSystemConfig();
 let configLoaded = false;
+let lastLoadedAt = 0;
+const CONFIG_REFRESH_TTL_MS = 3000;
 
 export function normalizeSystemConfig(raw) {
   const base = createDefaultSystemConfig();
@@ -140,9 +142,10 @@ export async function initSystemConfig() {
       );
     }
     configLoaded = true;
+    lastLoadedAt = Date.now();
   } catch (err) {
     console.warn('[SYSTEM CONFIG] Fallback mặc định:', err?.message || err);
-    cachedConfig = createDefaultSystemConfig();
+    if (!configLoaded) cachedConfig = createDefaultSystemConfig();
   }
   return cachedConfig;
 }
@@ -151,8 +154,11 @@ export function getSystemConfig() {
   return cachedConfig;
 }
 
-export async function ensureSystemConfigLoaded() {
-  if (!configLoaded) return initSystemConfig();
+export async function ensureSystemConfigLoaded({ forceFresh = false } = {}) {
+  const stale = Date.now() - lastLoadedAt > CONFIG_REFRESH_TTL_MS;
+  if (!configLoaded || (forceFresh && stale)) {
+    return initSystemConfig();
+  }
   return cachedConfig;
 }
 
@@ -192,6 +198,7 @@ export async function updateSystemConfig(patch = {}, updatedBy = null) {
   );
   cachedConfig = next;
   configLoaded = true;
+  lastLoadedAt = Date.now();
   return next;
 }
 

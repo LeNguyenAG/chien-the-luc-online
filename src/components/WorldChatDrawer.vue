@@ -1580,8 +1580,15 @@ onMounted(() => {
           </button>
         </div>
 
+        <div
+          v-if="activeTab === 'WORLD' && mp.systemConfig?.modes?.WORLD_CHAT?.enabled === false && !(auth.isAdmin && mp.systemConfig?.allowAdminBypass)"
+          class="wchat-locked-bar"
+        >
+          🔒 {{ mp.systemConfig?.modes?.WORLD_CHAT?.note || 'Kênh Chat Thế Giới đang tạm khóa bởi Quản Trị Viên.' }}
+        </div>
+
         <form
-          v-if="activeTab === 'WORLD' || (activeTab === 'DM' && activeDmPeer) || (activeTab === 'GROUP' && activeGroup && !showCreateGroup)"
+          v-else-if="activeTab === 'WORLD' || (activeTab === 'DM' && activeDmPeer) || (activeTab === 'GROUP' && activeGroup && !showCreateGroup)"
           class="wchat-form"
           @submit.prevent="handleSend()"
         >
@@ -1611,6 +1618,16 @@ onMounted(() => {
   right: 16px;
   bottom: 16px;
   z-index: 260;
+}
+
+.wchat-locked-bar {
+  padding: 10px 12px;
+  border-top: 1px solid rgba(245, 158, 11, 0.38);
+  background: rgba(68, 34, 12, 0.72);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
 }
 
 .wchat-fab {

@@ -376,9 +376,21 @@ function formatTime(iso) {
   }
 }
 
+let lastConfigSyncAt = 0;
+function syncConfigOnFocus() {
+  if (document.visibilityState && document.visibilityState !== 'visible') return;
+  const now = Date.now();
+  if (now - lastConfigSyncAt < 8000) return;
+  lastConfigSyncAt = now;
+  mp.fetchSystemConfig();
+}
+
 onMounted(() => {
   mp.connect();
   mp.fetchSystemConfig();
+  lastConfigSyncAt = Date.now();
+  window.addEventListener('focus', syncConfigOnFocus);
+  document.addEventListener('visibilitychange', syncConfigOnFocus);
   refreshRooms();
   refreshPendingFriends();
   unsubStart = mp.onRoomStarted((room) => {
@@ -390,6 +402,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('focus', syncConfigOnFocus);
+  document.removeEventListener('visibilitychange', syncConfigOnFocus);
   if (unsubStart) unsubStart();
   if (unsubFriend) unsubFriend();
 });

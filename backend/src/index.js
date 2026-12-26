@@ -83,7 +83,8 @@ app.get('/api/health', (_req, res) => {
 
 app.get('/api/system/config', async (_req, res) => {
   try {
-    const config = await ensureSystemConfigLoaded();
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const config = await ensureSystemConfigLoaded({ forceFresh: true });
     return res.json({ config });
   } catch {
     return res.status(500).json({ message: 'Không thể tải cấu hình trò chơi.' });
