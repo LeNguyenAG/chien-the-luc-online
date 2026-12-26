@@ -218,21 +218,62 @@ const ARCHETYPE_FILTER_TABS = Object.freeze([
   })),
 ]);
 
-const rarityCountMap = computed(() => {
-  const counts = { ALL: heroVaultCards.value.length, UR: 0, SSR: 0, SR: 0, R: 0 };
+function buildRarityCounts(archFilter) {
+  const counts = { ALL: 0, UR: 0, SSR: 0, SR: 0, R: 0 };
   for (const h of heroVaultCards.value) {
+    if (archFilter !== 'ALL' && h.archetype !== archFilter) continue;
+    counts.ALL += 1;
     if (counts[h.rarity] !== undefined) counts[h.rarity] += 1;
   }
   return counts;
-});
+}
 
-const archCountMap = computed(() => {
-  const counts = { ALL: heroVaultCards.value.length, XUNG_KICH: 0, MUU_LUOC: 0, KIEN_THU: 0, HAU_CAN: 0 };
+function buildArchCounts(rarityFilter) {
+  const counts = { ALL: 0, XUNG_KICH: 0, MUU_LUOC: 0, KIEN_THU: 0, HAU_CAN: 0 };
   for (const h of heroVaultCards.value) {
+    if (rarityFilter !== 'ALL' && h.rarity !== rarityFilter) continue;
+    counts.ALL += 1;
     if (counts[h.archetype] !== undefined) counts[h.archetype] += 1;
   }
   return counts;
-});
+}
+
+const vaultRarityCounts = computed(() => buildRarityCounts(vaultArchFilter.value));
+const vaultArchCounts = computed(() => buildArchCounts(vaultRarityFilter.value));
+const appointRarityCounts = computed(() => buildRarityCounts(appointArchFilter.value));
+const appointArchCounts = computed(() => buildArchCounts(appointRarityFilter.value));
+
+function selectVaultRarity(id) {
+  vaultRarityFilter.value = id;
+  if (id !== 'ALL' && vaultArchFilter.value !== 'ALL') {
+    const matchCount = heroVaultCards.value.filter((c) => c.rarity === id && c.archetype === vaultArchFilter.value).length;
+    if (matchCount === 0) vaultArchFilter.value = 'ALL';
+  }
+}
+
+function selectVaultArch(id) {
+  vaultArchFilter.value = id;
+  if (id !== 'ALL' && vaultRarityFilter.value !== 'ALL') {
+    const matchCount = heroVaultCards.value.filter((c) => c.archetype === id && c.rarity === vaultRarityFilter.value).length;
+    if (matchCount === 0) vaultRarityFilter.value = 'ALL';
+  }
+}
+
+function selectAppointRarity(id) {
+  appointRarityFilter.value = id;
+  if (id !== 'ALL' && appointArchFilter.value !== 'ALL') {
+    const matchCount = heroVaultCards.value.filter((c) => c.rarity === id && c.archetype === appointArchFilter.value).length;
+    if (matchCount === 0) appointArchFilter.value = 'ALL';
+  }
+}
+
+function selectAppointArch(id) {
+  appointArchFilter.value = id;
+  if (id !== 'ALL' && appointRarityFilter.value !== 'ALL') {
+    const matchCount = heroVaultCards.value.filter((c) => c.archetype === id && c.rarity === appointRarityFilter.value).length;
+    if (matchCount === 0) appointRarityFilter.value = 'ALL';
+  }
+}
 
 const filteredVaultCards = computed(() =>
   heroVaultCards.value.filter((c) =>
@@ -1119,30 +1160,35 @@ onBeforeUnmount(() => {
           <h4>📚 Tủ Võ Tướng ({{ army.ownedHeroes.length }}/{{ GENERAL_HERO_ROSTER.length }} Đã Sở Hữu)</h4>
           <small>Bấm vào võ tướng đã sở hữu để <b>Đột Phá Sao (1★–5★)</b> &amp; <b>Rèn 3 Món Trang Bị</b></small>
         </div>
-        <div class="rar-filter-bar">
-          <button
-            v-for="rf in RARITY_FILTER_TABS"
-            :key="rf.id"
-            type="button"
-            class="rar-filter-pill"
-            :class="{ active: vaultRarityFilter === rf.id }"
-            :style="{ '--rfc': rf.color }"
-            @click="vaultRarityFilter = rf.id"
-          >
-            {{ rf.label }} <span>{{ rarityCountMap[rf.id] }}</span>
-          </button>
-          <span class="filter-divider" aria-hidden="true" />
-          <button
-            v-for="af in ARCHETYPE_FILTER_TABS"
-            :key="`va-${af.id}`"
-            type="button"
-            class="rar-filter-pill"
-            :class="{ active: vaultArchFilter === af.id }"
-            :style="{ '--rfc': af.color }"
-            @click="vaultArchFilter = af.id"
-          >
-            {{ af.icon }} {{ af.label }} <span>{{ archCountMap[af.id] }}</span>
-          </button>
+        <div class="filter-rows-wrap">
+          <div class="rar-filter-bar">
+            <span class="filter-row-label">Phẩm chất:</span>
+            <button
+              v-for="rf in RARITY_FILTER_TABS"
+              :key="rf.id"
+              type="button"
+              class="rar-filter-pill"
+              :class="{ active: vaultRarityFilter === rf.id, 'is-zero': vaultRarityCounts[rf.id] === 0 }"
+              :style="{ '--rfc': rf.color }"
+              @click="selectVaultRarity(rf.id)"
+            >
+              {{ rf.label }} <span>{{ vaultRarityCounts[rf.id] }}</span>
+            </button>
+          </div>
+          <div class="rar-filter-bar">
+            <span class="filter-row-label">Hệ tướng:</span>
+            <button
+              v-for="af in ARCHETYPE_FILTER_TABS"
+              :key="`va-${af.id}`"
+              type="button"
+              class="rar-filter-pill"
+              :class="{ active: vaultArchFilter === af.id, 'is-zero': vaultArchCounts[af.id] === 0 }"
+              :style="{ '--rfc': af.color }"
+              @click="selectVaultArch(af.id)"
+            >
+              {{ af.icon }} {{ af.label }} <span>{{ vaultArchCounts[af.id] }}</span>
+            </button>
+          </div>
         </div>
         <div class="rh-vault-grid">
           <button
@@ -1523,30 +1569,35 @@ onBeforeUnmount(() => {
         <p class="appoint-sub">
           Võ tướng được bổ nhiệm sẽ kế thừa toàn bộ cấp độ, chỉ số &amp; kỹ năng của chức vụ này khi ra trận. Nếu chọn tướng đang giữ chức khác, hệ thống sẽ tự hoán đổi vị trí.
         </p>
-        <div class="rar-filter-bar compact">
-          <button
-            v-for="rf in RARITY_FILTER_TABS"
-            :key="rf.id"
-            type="button"
-            class="rar-filter-pill"
-            :class="{ active: appointRarityFilter === rf.id }"
-            :style="{ '--rfc': rf.color }"
-            @click="appointRarityFilter = rf.id"
-          >
-            {{ rf.label }} <span>{{ rarityCountMap[rf.id] }}</span>
-          </button>
-          <span class="filter-divider" aria-hidden="true" />
-          <button
-            v-for="af in ARCHETYPE_FILTER_TABS"
-            :key="`aa-${af.id}`"
-            type="button"
-            class="rar-filter-pill"
-            :class="{ active: appointArchFilter === af.id }"
-            :style="{ '--rfc': af.color }"
-            @click="appointArchFilter = af.id"
-          >
-            {{ af.icon }} {{ af.label }} <span>{{ archCountMap[af.id] }}</span>
-          </button>
+        <div class="filter-rows-wrap compact">
+          <div class="rar-filter-bar compact">
+            <span class="filter-row-label">Phẩm chất:</span>
+            <button
+              v-for="rf in RARITY_FILTER_TABS"
+              :key="rf.id"
+              type="button"
+              class="rar-filter-pill"
+              :class="{ active: appointRarityFilter === rf.id, 'is-zero': appointRarityCounts[rf.id] === 0 }"
+              :style="{ '--rfc': rf.color }"
+              @click="selectAppointRarity(rf.id)"
+            >
+              {{ rf.label }} <span>{{ appointRarityCounts[rf.id] }}</span>
+            </button>
+          </div>
+          <div class="rar-filter-bar compact">
+            <span class="filter-row-label">Hệ tướng:</span>
+            <button
+              v-for="af in ARCHETYPE_FILTER_TABS"
+              :key="`aa-${af.id}`"
+              type="button"
+              class="rar-filter-pill"
+              :class="{ active: appointArchFilter === af.id, 'is-zero': appointArchCounts[af.id] === 0 }"
+              :style="{ '--rfc': af.color }"
+              @click="selectAppointArch(af.id)"
+            >
+              {{ af.icon }} {{ af.label }} <span>{{ appointArchCounts[af.id] }}</span>
+            </button>
+          </div>
         </div>
         <div class="hero-roster-grid">
           <button
@@ -4548,11 +4599,21 @@ onBeforeUnmount(() => {
   color: #cbd5e1;
 }
 
-.filter-divider {
-  width: 1px;
-  height: 20px;
-  background: rgba(216, 174, 98, 0.25);
-  margin: 0 2px;
+.filter-rows-wrap {
+  display: grid;
+  gap: 7px;
+}
+
+.filter-row-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+  min-width: 66px;
+  align-self: center;
+}
+
+.rar-filter-pill.is-zero:not(.active) {
+  opacity: 0.48;
 }
 
 .vhc-arch-row {
