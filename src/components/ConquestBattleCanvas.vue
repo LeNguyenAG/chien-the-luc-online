@@ -127,6 +127,7 @@ import {
   evaluateConvoyHeroModifiers,
   evaluateStationedHeroAura,
   getHeroArchetype,
+  isApprenticeHero,
 } from '../data/generalsRoster.data.js';
 import {
   getBattleAssetVersion,
@@ -1371,11 +1372,11 @@ function killGeneralInBattle(faction, general, nearX = 0, nearY = 0, reason = t(
   pushFeed(t('cb.f.genDead', { n: realGen.name, f: faction.baseName, r: reason }));
   refreshStationedIcons();
 
-  // Ghi nhận Tử Trận bền vững ra ngoài Quân Doanh nếu là võ tướng của người chơi hiện tại!
+  // Ghi nhận Tử Trận bền vững ra ngoài Quân Doanh nếu là võ tướng chính thức của người chơi hiện tại (Tướng Tập Sự không chết vĩnh viễn!)
   const isMyHumanFaction = !faction.isAi
     && !isObserver.value
     && (!isOnline.value || faction.id === props.onlineCtx?.myFactionId);
-  if (isMyHumanFaction && realGen.heroId) {
+  if (isMyHumanFaction && realGen.heroId && !realGen.isApprentice && !isApprenticeHero(realGen.heroId)) {
     emit('hero-fallen', {
       heroId: realGen.heroId,
       role: realGen.role,
@@ -2385,7 +2386,7 @@ function dispatchMarch(factionId, fromCode, toCode, ratio = 0.5, customOrder = n
   const compSpeedMult = computeConvoySpeedMult(sentUnits, unitSkillsMap);
   const speed = CONQUEST_CONSTANTS.BASE_MARCH_SPEED * Math.max(0.5, (1 + mods.marchSpeedPct + genSpd + heroConvoyMods.speedBonus + skillEff.marchSpeedPct + Number(trait?.marchSpeedPct || 0) + biomeSpeed) * compSpeedMult);
 
-  const neededGrain = Math.max(20, Math.round(actualSent * 1.45));
+  const neededGrain = Math.max(20, Math.round(actualSent * 1.45 * Number(heroConvoyMods.carryGrainMult || 1)));
   const curCityGrain = Math.max(0, Number(fromNode.localGrain ?? neededGrain));
   const carriedGrain = Math.min(curCityGrain, neededGrain);
   fromNode.localGrain = Math.max(0, curCityGrain - carriedGrain);
@@ -2412,6 +2413,8 @@ function dispatchMarch(factionId, fromCode, toCode, ratio = 0.5, customOrder = n
       role: leadingGen.role,
       heroId: leadingGen.heroId || null,
       archetype: leadingGen.archetype || null,
+      portrait: leadingGen.portrait || null,
+      isApprentice: Boolean(leadingGen.isApprentice || isApprenticeHero(leadingGen.heroId)),
       rarity: leadingGen.rarity || null,
       stars: Number(leadingGen.stars || 1),
       weaponLv: Number(leadingGen.weaponLv || 1),
@@ -4307,7 +4310,7 @@ function buildOnlineSnapshotPayload(includeFullNodeMeta = false) {
       shipType: c.shipType || null,
       isFireShip: Boolean(c.isFireShip),
       troops: c.troops, speed: Math.round(c.speed), attackBonus: Number((c.attackBonus || 0).toFixed(2)), phase: Number((c.phase || 0).toFixed(2)),
-      general: c.general ? { role: c.general.role, heroId: c.general.heroId || null, archetype: c.general.archetype || null, stars: c.general.stars || 1, rarity: c.general.rarity || null, name: c.general.name, hp: Math.round(c.general.hp), maxHp: Math.round(c.general.maxHp) } : null,
+      general: c.general ? { role: c.general.role, heroId: c.general.heroId || null, archetype: c.general.archetype || null, portrait: c.general.portrait || null, isApprentice: Boolean(c.general.isApprentice), stars: c.general.stars || 1, rarity: c.general.rarity || null, name: c.general.name, hp: Math.round(c.general.hp), maxHp: Math.round(c.general.maxHp) } : null,
     })),
     projectiles: state.projectiles.slice(-26).map((p) => ({
       sx: Math.round(p.sx), sy: Math.round(p.sy), tx: Math.round(p.tx), ty: Math.round(p.ty),
@@ -5143,8 +5146,10 @@ function updateSimulation(dt) {
     const regen = (node.cachedRegen || 0) * (isBandit ? 1 : biomeRegenMult);
     if (!isBandit && ownerFaction) {
       const gCap = Number(node.localGrainMax || (node.tier === 'KHO_LUONG' ? 2400 : 1400));
-      const gRate = node.cachedGrainPerSec !== undefined ? node.cachedGrainPerSec : computeNodeGrainPerSec(node, cal.season);
-      node.localGrain = Math.min(gCap, Number(node.localGrain ?? 200) + gRate * dt);
+      const baseGRate = node.cachedGrainPerSec !== undefined ? node.cachedGrainPerSec : computeNodeGrainPerSec(node, cal.season);
+      const nodeGrainGens = (ownerFaction.generals || []).filter((g) => g.stationedCode === node.code && g.status === 'SAN_SANG' && !g.marchingConvoyId);
+      const heroGrainMult = nodeGrainGens.length ? (1 + (evaluateStationedHeroAura(nodeGrainGens).localGrainYieldBonusPct || 0)) : 1;
+      node.localGrain = Math.min(gCap, Number(node.localGrain ?? 200) + baseGRate * heroGrainMult * dt);
 
       // Tăng dân tự nhiên + Di dân ẩn từ các thành hậu phương đông dân kề cận
       const popCap = Math.max(100, Number(node.populationCap || getCityPopulationCap(node)));
@@ -5686,6 +5691,9 @@ function updateSimulation(dt) {
         if (c.grain > 0) target.localGrain = Math.min(target.localGrainMax || 1400, Number(target.localGrain || 0) + Math.round(c.grain));
         if (res.fireTriggered) {
           spawnFloat(target.x, target.y - targetR - 58, t('cb.fl.fireTag'), '#ff9642');
+        }
+        if (res.captureReinforceAdded > 0) {
+          spawnFloat(target.x, target.y - targetR - 72, `🗡️ Tập Hậu +${res.captureReinforceAdded} quân!`, '#fb923c');
         }
         // Hao hụt dân cư do chiến tranh khi thành thất thủ + đặt lại Auto Hậu Phương cho chủ mới
         const tPopCap = Math.max(100, Number(target.populationCap || getCityPopulationCap(target)));

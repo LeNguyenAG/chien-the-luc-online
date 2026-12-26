@@ -2,7 +2,7 @@ import { reactive } from 'vue';
 import api, { apiError } from '../api/axios.js';
 import { t } from '../i18n/index.js';
 import { createDefaultCitadelUpgrades } from '../data/campaign.data.js';
-import { GENERAL_HERO_BY_ID, REVIVE_ELIXIR_META } from '../data/generalsRoster.data.js';
+import { ALL_PLAYABLE_HERO_BY_ID, GENERAL_HERO_BY_ID, REVIVE_ELIXIR_META, isApprenticeHero } from '../data/generalsRoster.data.js';
 import { useCampaignStore } from './campaign.store.js';
 
 const campaign = useCampaignStore();
@@ -176,12 +176,14 @@ const state = reactive({
     // Optimistic update: đổi chân dung & tên tướng tức thì (0ms) để người chơi không thấy khựng chờ mạng
     const prevSnapshot = state.generals.map((g) => ({ ...g }));
     const targetGen = state.generals.find((g) => g.role === role);
-    const nextHero = GENERAL_HERO_BY_ID[heroId];
+    const nextHero = ALL_PLAYABLE_HERO_BY_ID[heroId];
     if (targetGen && nextHero) {
       const oldHeroId = targetGen.heroId;
-      const otherGen = state.generals.find((g) => g.role !== role && g.heroId === heroId);
+      const otherGen = !isApprenticeHero(heroId)
+        ? state.generals.find((g) => g.role !== role && (g.isUnlocked || g.isProvisional) && g.heroId === heroId)
+        : null;
       if (otherGen && oldHeroId) {
-        const oldHero = GENERAL_HERO_BY_ID[oldHeroId];
+        const oldHero = ALL_PLAYABLE_HERO_BY_ID[oldHeroId];
         otherGen.heroId = oldHeroId;
         if (oldHero) otherGen.customName = oldHero.name;
       }

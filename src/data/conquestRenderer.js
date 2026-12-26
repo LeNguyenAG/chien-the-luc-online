@@ -1,5 +1,6 @@
 import { tr } from '../i18n/runtime.js';
 import { CITY_TIER_RULES, CONQUEST_CONSTANTS, GENERAL_GARRISON_BUFFS } from './conquestEngine.js';
+import { ALL_PLAYABLE_HERO_BY_ID, HERO_ARCHETYPES, HERO_RARITY_META } from './generalsRoster.data.js';
 import {
   drawCanvasGeneralBanner,
   drawCanvasSupplyWagon,
@@ -23,6 +24,57 @@ const IS_MOBILE_RENDER =
   (window.innerWidth <= 960 || 'ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0);
 const UNIT_SPRITE_DPR = IS_MOBILE_RENDER ? 1.25 : 2;
 const generalSpriteCache = new Map();
+const heroPortraitImgCache = new Map();
+const heroMedallionCache = new Map();
+
+function getHeroPortraitMedallion(heroId, portraitUrl, borderColor, isApprentice = false) {
+  if (typeof document === 'undefined' || !portraitUrl) return null;
+  const cacheKey = `${heroId || portraitUrl}|${borderColor}|${isApprentice ? 1 : 0}`;
+  const existing = heroMedallionCache.get(cacheKey);
+  if (existing) return existing;
+
+  let img = heroPortraitImgCache.get(portraitUrl);
+  if (!img) {
+    img = new Image();
+    img.decoding = 'async';
+    img.src = portraitUrl;
+    heroPortraitImgCache.set(portraitUrl, img);
+  }
+  if (!img.complete || !img.naturalWidth) return null;
+
+  // Vẽ sẵn huy hiệu chân dung tròn 48x48 ĐÚNG 1 LẦN (0ms clip mỗi frame 60fps, không dùng roundRect/shadowBlur!)
+  const size = 48;
+  const half = size / 2;
+  const r = 20;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const c = canvas.getContext('2d');
+  if (!c) return null;
+
+  c.save();
+  c.beginPath();
+  c.arc(half, half, r + 2.5, 0, Math.PI * 2);
+  c.fillStyle = 'rgba(7, 10, 18, 0.94)';
+  c.fill();
+
+  c.beginPath();
+  c.arc(half, half, r, 0, Math.PI * 2);
+  c.clip();
+  c.drawImage(img, half - r, half - r, r * 2, r * 2);
+  c.restore();
+
+  // Viền phẩm chất / tập sự sắc nét
+  c.beginPath();
+  c.arc(half, half, r + 0.8, 0, Math.PI * 2);
+  c.strokeStyle = borderColor || (isApprentice ? '#d6a45a' : '#facc15');
+  c.lineWidth = isApprentice ? 2.2 : 2.8;
+  c.stroke();
+
+  if (heroMedallionCache.size > 64) heroMedallionCache.clear();
+  heroMedallionCache.set(cacheKey, canvas);
+  return canvas;
+}
 const infantrySpriteCache = new Map();
 const cavalrySpriteCache = new Map();
 const unitSpriteCache = new Map();
@@ -66,6 +118,7 @@ function getOrBuildSprite(cache, key, w, h, maxEntries, drawFn) {
 export function clearConquestRendererCaches() {
   for (const cache of [
     generalSpriteCache,
+    heroMedallionCache,
     infantrySpriteCache,
     cavalrySpriteCache,
     unitSpriteCache,
@@ -393,15 +446,33 @@ function renderGeneralFrame(ctx, role, color, facing, isMarching, frameIdx) {
 export function drawGeneralUnit(ctx, general, x, y, ux, uy, color, elapsed, scale = 1, isMarching = false) {
   if (!general) return;
   const role = general.role || 'DAI_TUONG';
+  const heroObj = general.heroId ? ALL_PLAYABLE_HERO_BY_ID[general.heroId] : null;
+  const archCode = general.archetype || heroObj?.archetype || null;
+  const archMeta = archCode ? HERO_ARCHETYPES[archCode] : null;
+  const isApprentice = Boolean(general.isApprentice || heroObj?.isApprentice);
+  const rarMeta = HERO_RARITY_META[general.rarity || heroObj?.rarity] || HERO_RARITY_META.SR;
+  const portraitUrl = general.portrait || heroObj?.portrait || null;
   const hp = Math.max(0, Number(general.hp ?? general.maxHp ?? 100));
   const maxHp = Math.max(1, Number(general.maxHp ?? 120));
   const hpRatio = Math.max(0, Math.min(1, hp / maxHp));
   const facing = ux < -0.05 ? -1 : 1;
   const phase = (general.name?.charCodeAt(0) || 7) * 0.65;
-  const spriteKey = resolveGeneralSpriteKey(role);
+  // Chọn ngoại hình chiến mã di chuyển theo Hệ/Tập Sự của từng tướng (không chỉ cứng theo chức vụ!)
+  const archSpriteRole = isApprentice
+    ? 'PHO_TUONG_1'
+    : archCode === 'XUNG_KICH'
+      ? 'TIEN_PHONG'
+      : archCode === 'MUU_LUOC'
+        ? 'CHU_CONG'
+        : archCode === 'KIEN_THU'
+          ? 'DAI_TUONG'
+          : archCode === 'HAU_CAN'
+            ? 'HAU_UNG'
+            : role;
+  const spriteKey = resolveGeneralSpriteKey(archSpriteRole);
   const frame6 = isMarching ? computeWalkFrameIndex(elapsed, phase, 9.2, 6) : 0;
 
-  // Bóng đổ mềm & vòng ấn tướng màu phe dưới chân chiến mã
+  // Bóng đổ mềm & vòng ấn tướng màu phe + hào quang hệ khắc chế dưới chân chiến mã
   const footY = y + 14 * scale;
   ctx.save();
   ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
@@ -415,10 +486,10 @@ export function drawGeneralUnit(ctx, general, x, y, ux, uy, color, elapsed, scal
   ctx.ellipse(x, footY, 24 * scale, 9 * scale, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(255, 226, 132, 0.78)';
-  ctx.lineWidth = Math.max(1.3, 1.6 * scale);
+  ctx.strokeStyle = isApprentice ? 'rgba(214, 164, 90, 0.72)' : (archMeta?.color || 'rgba(255, 226, 132, 0.78)');
+  ctx.lineWidth = Math.max(1.4, 1.8 * scale);
   ctx.beginPath();
-  ctx.ellipse(x, footY, 27 * scale, 10.5 * scale, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, footY, 28 * scale, 10.8 * scale, 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 
@@ -429,7 +500,7 @@ export function drawGeneralUnit(ctx, general, x, y, ux, uy, color, elapsed, scal
     x,
     y: footY,
     facing,
-    scale,
+    scale: isApprentice ? scale * 0.92 : scale,
   });
 
   if (!drawnRes.drawn) {
@@ -438,17 +509,17 @@ export function drawGeneralUnit(ctx, general, x, y, ux, uy, color, elapsed, scal
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(scale, scale);
-    const key = `${role}|${color}|${facing}|${isMarching ? 1 : 0}|${frame4}`;
+    const key = `${archSpriteRole}|${color}|${facing}|${isMarching ? 1 : 0}|${frame4}`;
     const sprite = getOrBuildSprite(generalSpriteCache, key, 80, 72, 96, (sctx, ox, oy) => {
       sctx.save();
       sctx.translate(ox, oy + 6);
-      renderGeneralFrame(sctx, role, color, facing, isMarching, frame4);
+      renderGeneralFrame(sctx, archSpriteRole, color, facing, isMarching, frame4);
       sctx.restore();
     });
     if (sprite) {
       ctx.drawImage(sprite.canvas, -sprite.w / 2, -sprite.h / 2 - 6, sprite.w, sprite.h);
     } else {
-      renderGeneralFrame(ctx, role, color, facing, isMarching, frame4);
+      renderGeneralFrame(ctx, archSpriteRole, color, facing, isMarching, frame4);
     }
     ctx.restore();
   } else if (isMarching) {
@@ -460,8 +531,8 @@ export function drawGeneralUnit(ctx, general, x, y, ux, uy, color, elapsed, scal
     ctx.fill();
   }
 
-  // Thanh máu HP gọn sắc nét ngay phía trên đầu tướng
-  const barW = Math.round(38 * scale);
+  // Thanh máu HP + Huy hiệu Chân Dung Tướng di chuyển mượt 60fps (pre-cached offscreen)
+  const barW = Math.round(40 * scale);
   const barH = Math.max(4, Math.round(4.5 * scale));
   const topH = drawnRes.drawn ? drawnRes.drawH : 52 * scale;
   const barY = Math.round(footY - topH - 7 * scale);
@@ -469,6 +540,33 @@ export function drawGeneralUnit(ctx, general, x, y, ux, uy, color, elapsed, scal
   ctx.fillRect(x - barW / 2 - 1, barY - 1, barW + 2, barH + 2);
   ctx.fillStyle = general.recovering ? '#c978ff' : hpRatio > 0.55 ? '#5ef296' : hpRatio > 0.28 ? '#ffd24d' : '#ff5a47';
   ctx.fillRect(x - barW / 2, barY, Math.round(barW * hpRatio), barH);
+
+  // Vẽ huy hiệu chân dung tròn & bảng tên nhỏ ngay trên thanh HP để nhận ra ngay tướng nào đang di chuyển!
+  const medallion = getHeroPortraitMedallion(general.heroId || heroObj?.id, portraitUrl, rarMeta.color, isApprentice);
+  if (medallion) {
+    const medSize = Math.round(28 * scale);
+    const medY = Math.round(barY - medSize - 3 * scale);
+    ctx.drawImage(medallion, Math.round(x - medSize / 2), medY, medSize, medSize);
+    // Bảng tên rút gọn ngay trên chân dung khi đang hành quân
+    if (isMarching && general.name) {
+      const label = `${isApprentice ? '🔰' : (archMeta?.icon || '')}${general.name}`;
+      ctx.font = `700 ${Math.max(10, Math.round(11 * scale))}px system-ui, sans-serif`;
+      const tw = ctx.measureText(label).width;
+      const padX = 5;
+      const boxW = Math.round(tw + padX * 2);
+      const boxH = Math.max(14, Math.round(15 * scale));
+      const boxY = medY - boxH - 2;
+      ctx.fillStyle = 'rgba(7, 11, 20, 0.84)';
+      ctx.fillRect(Math.round(x - boxW / 2), boxY, boxW, boxH);
+      ctx.strokeStyle = isApprentice ? '#d6a45a' : (rarMeta.color || '#facc15');
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(x - boxW / 2) + 0.5, boxY + 0.5, boxW - 1, boxH - 1);
+      ctx.fillStyle = isApprentice ? '#fde68a' : '#fff8e1';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, x, boxY + boxH / 2 + 0.5);
+    }
+  }
 }
 
 /**

@@ -70,6 +70,19 @@ export const ARCHETYPE_COUNTER_RULES = Object.freeze({
 });
 
 export const HERO_RARITY_META = Object.freeze({
+  N: {
+    code: 'N',
+    label: 'Tập Sự',
+    short: 'Tập Sự',
+    color: '#94a3b8',
+    bg: 'rgba(148, 163, 184, 0.16)',
+    border: 'rgba(148, 163, 184, 0.52)',
+    glow: 'rgba(148, 163, 184, 0.28)',
+    rate: 0,
+    dupShards: 0,
+    dupUniversal: 0,
+    commandCost: 1,
+  },
   R: {
     code: 'R',
     label: 'Tinh Nhuệ',
@@ -378,6 +391,39 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
       },
     },
   },
+  {
+    id: 'hero_lang_thong',
+    name: 'Lăng Thống',
+    courtesyName: 'Công Tích',
+    faction: 'Ngô',
+    title: 'Khoái Đao Tiên Phong · Ngô',
+    rarity: 'R',
+    archetype: 'XUNG_KICH',
+    portrait: '/assets/generals/hero_lang_thong.jpg',
+    accent: '#fb923c',
+    bio: 'Thiếu tướng quả cảm đất Giang Đông, thân thủ lanh lẹ, nổi tiếng đánh úp chớp nhoáng kết liễu thành vỡ và thu nạp tàn binh tức thì.',
+    attributes: { might: 81, intellect: 62, command: 76, charm: 74 },
+    unlockSource: 'STAGE',
+    unlockStageId: 'C1_S5',
+    unlockHint: 'Vượt Ải 1-5 (Vĩnh Xương) hoặc Chiêu Mộ',
+    playstyleTag: 'Đột Kích · Kết Liễu Thành Vỡ',
+    talent: {
+      name: 'Khoái Đao Trảm Tướng',
+      icon: '⚔️',
+      summary: 'Tăng tốc đột kích và sức kết liễu thành địch suy yếu nhanh gọn.',
+      mods: { attackPct: 0.06, defensePct: 0.02, regenPct: 0.04, marchSpeedPct: 0.09, grainBonus: 50 },
+    },
+    combatTrait: {
+      key: 'SWIFT_FLANK',
+      name: 'Khoái Đao Tập Hậu',
+      icon: '🗡️',
+      counterTag: 'Khắc Thành Vỡ & Truy Kích',
+      base: {
+        brokenWallBonusPct: 0.22, // +22% -> +35% sát thương kết liễu khi đánh thành tường đã vỡ hoặc quân địch ít hơn
+        captureReinforcePct: 0.14, // Chiếm thành hồi ngay +14% -> +22% quân tiếp viện tại chỗ!
+      },
+    },
+  },
 
   // ==================== BẬC SR · DANH TƯỚNG (4 TƯỚNG CHÍNH SỬ — COST 3, XƯƠNG SỐNG KHẮC CHẾ) ====================
   {
@@ -613,6 +659,40 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
       },
     },
   },
+  {
+    id: 'hero_lo_tuc',
+    name: 'Lỗ Túc',
+    courtesyName: 'Tử Kính',
+    faction: 'Ngô',
+    title: 'Hào Hiệp Đô Đốc · Ngô',
+    rarity: 'SSR',
+    archetype: 'HAU_CAN',
+    portrait: '/assets/generals/hero_lo_tuc.jpg',
+    accent: '#34d399',
+    bio: 'Đại Đô Đốc khoan hậu đại cục của Đông Ngô, lừng danh điển tích "chỉ kho lương tặng bạn", hậu cần sung túc bậc nhất thiên hạ.',
+    attributes: { might: 54, intellect: 91, command: 85, charm: 94 },
+    unlockSource: 'GACHA',
+    unlockStageId: null,
+    unlockHint: 'Chiêu Mộ tại Điểm Tướng Đài',
+    playstyleTag: 'Hậu Cần · Đại Kho Lương',
+    talent: {
+      name: 'Chỉ Thương Tặng Bạn',
+      icon: '🏺',
+      summary: 'Mở màn dư dả lương thảo, tăng mạnh hồi binh & giữ vững thế trận dài hơi.',
+      mods: { attackPct: 0.04, defensePct: 0.07, regenPct: 0.1, marchSpeedPct: 0.05, grainBonus: 340 },
+    },
+    combatTrait: {
+      key: 'GRAND_GRANARY',
+      name: 'Chỉ Thương Tặng Lương',
+      icon: '🏺',
+      counterTag: 'Khắc Đánh Trường Kỳ',
+      base: {
+        localGrainYieldBonusPct: 0.35, // +35% -> +56% sản lượng lương tại thành đang trấn giữ!
+        carryGrainMult: 1.4, // Đoàn quân mang theo gấp 1.4x lượng lương đường dài
+        richGrainAtkBonus: 0.1, // +10% -> +16% công kích toàn đoàn khi kho lương phe ≥ 60%
+      },
+    },
+  },
 
   // ==================== BẬC UR · KỲ TÀI MÙA KHỞI ĐẦU (3 TƯỚNG CHÍNH SỬ — CHỪA LỮ BỐ/TRIỆU VÂN/TÀO THÁO CHO SAU!) ====================
   {
@@ -714,11 +794,147 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
       },
     },
   },
+  {
+    id: 'hero_tao_nhan',
+    name: 'Tào Nhân',
+    courtesyName: 'Tử Hiếu',
+    faction: 'Ngụy',
+    title: 'Phàn Thành Thống Soái · Ngụy',
+    rarity: 'UR',
+    archetype: 'KIEN_THU',
+    portrait: '/assets/generals/hero_tao_nhan.jpg',
+    accent: '#38bdf8',
+    bio: 'Đệ nhất danh tướng thủ thành nhà Tào Ngụy, từng trấn giữ Nam Quận trước Chu Du và tử thủ Phàn Thành giữa biển nước không hề nao núng.',
+    attributes: { might: 88, intellect: 75, command: 96, charm: 83 },
+    unlockSource: 'GACHA',
+    unlockStageId: null,
+    unlockHint: 'Chiêu Mộ Tuyệt Thế (Bảo hiểm 35 lượt)',
+    playstyleTag: 'UR · Đệ Nhất Thủ Thành',
+    talent: {
+      name: 'Bát Môn Kim Tỏa',
+      icon: '🏰',
+      summary: 'Thiên phú Tuyệt Thế: phòng thủ thành trì kiên cố tuyệt đối & phản chấn uy mãnh.',
+      mods: { attackPct: 0.07, defensePct: 0.13, regenPct: 0.08, marchSpeedPct: 0.02, grainBonus: 160 },
+    },
+    combatTrait: {
+      key: 'BASTION_COUNTER',
+      name: 'Phàn Thành Bát Môn',
+      icon: '🏰',
+      counterTag: 'Đệ Nhất Thủ Thành (Ngại Mưu Lược)',
+      base: {
+        wallRegenBonusPct: 0.3, // +30% -> +48% tốc độ tự sửa tường thành khi trấn giữ!
+        intactWallCounterBonus: 0.24, // +24% -> +38% phòng thủ phản chấn khi tường thành còn HP
+        generalDmgReducePct: 0.22, // Giảm 22% -> 35% sát thương máu HP tướng thủ nhận vào!
+      },
+    },
+  },
 ]);
+
+/**
+ * 2 TƯỚNG TẬP SỰ MIỄN PHÍ CHO NGƯỜI MỚI (KHÔNG VÀO GACHA, KHÔNG TỬ TRẬN VĨNH VIỄN):
+ * - Mở sẵn ở 2 ô Tạm Quyền (TIEN_PHONG & HAU_UNG) ngay cả khi chưa vượt ải Chiến Dịch!
+ * - Người chơi có thể dùng luôn Tướng Tập Sự hoặc Bổ Nhiệm Tạm Quyền bất kỳ Danh Tướng nào vừa chiêu mộ được!
+ */
+export const PROVISIONAL_ROLES = Object.freeze(['TIEN_PHONG', 'HAU_UNG']);
+
+export const APPRENTICE_HEROES = Object.freeze([
+  {
+    id: 'apprentice_hieu_uy',
+    name: 'Hiệu Úy Tập Sự',
+    courtesyName: 'Tân Binh Tiền Phong',
+    faction: 'Hán',
+    title: 'Tướng Tập Sự · Xung Kích',
+    rarity: 'N',
+    isApprentice: true,
+    archetype: 'XUNG_KICH',
+    portrait: '/assets/generals/apprentice_hieu_uy.jpg',
+    accent: '#fb923c',
+    bio: 'Tướng trẻ xuất thân từ quân doanh tập sự, xung phong mở đường; không tử trận vĩnh viễn và có thể thay bằng danh tướng chiêu mộ bất cứ lúc nào.',
+    attributes: { might: 62, intellect: 50, command: 58, charm: 52 },
+    unlockSource: 'STARTER',
+    unlockStageId: null,
+    unlockHint: 'Tự động đi theo ở ô Tập Sự Tiền Phong',
+    playstyleTag: 'Tập Sự · Miễn Phí Ra Trận',
+    talent: {
+      name: 'Tiên Phong Nhập Môn',
+      icon: '🔰',
+      summary: 'Tăng nhẹ tốc độ hành quân & đánh chặn giữa đường cho đội hình khởi đầu.',
+      mods: { attackPct: 0.02, defensePct: 0.01, regenPct: 0.02, marchSpeedPct: 0.04, grainBonus: 40 },
+    },
+    combatTrait: {
+      key: 'APPRENTICE_CHARGE',
+      name: 'Tập Kích Sơ Khởi',
+      icon: '🔰',
+      counterTag: 'Tập Sự · Không Chết Vĩnh Viễn',
+      base: {
+        midRoadBonusPct: 0.08,
+        nightSpeedBonus: 0,
+        apprenticeSpeedBonus: 0.08,
+      },
+    },
+  },
+  {
+    id: 'apprentice_do_ba',
+    name: 'Đô Bá Tập Sự',
+    courtesyName: 'Tân Binh Trấn Ải',
+    faction: 'Hán',
+    title: 'Tướng Tập Sự · Kiên Thủ',
+    rarity: 'N',
+    isApprentice: true,
+    archetype: 'KIEN_THU',
+    portrait: '/assets/generals/apprentice_do_ba.jpg',
+    accent: '#38bdf8',
+    bio: 'Đội trưởng bộ binh trấn giữ hậu phương, chắc chắn kỷ luật; không tử trận vĩnh viễn và sẵn sàng nhường chức khi bạn chiêu mộ được danh tướng mới.',
+    attributes: { might: 58, intellect: 54, command: 62, charm: 55 },
+    unlockSource: 'STARTER',
+    unlockStageId: null,
+    unlockHint: 'Tự động đi theo ở ô Tập Sự Hậu Ứng',
+    playstyleTag: 'Tập Sự · Miễn Phí Thủ Thành',
+    talent: {
+      name: 'Trấn Ải Nhập Môn',
+      icon: '🔰',
+      summary: 'Gia cố nhẹ phòng thủ thành trì & tường thành cho quân đội tân thủ.',
+      mods: { attackPct: 0.01, defensePct: 0.03, regenPct: 0.03, marchSpeedPct: 0, grainBonus: 60 },
+    },
+    combatTrait: {
+      key: 'APPRENTICE_SHIELD',
+      name: 'Trấn Giữ Sơ Khởi',
+      icon: '🔰',
+      counterTag: 'Tập Sự · Không Chết Vĩnh Viễn',
+      base: {
+        garrisonDefBonus: 0.08,
+        wallDamageReducePct: 0.1,
+      },
+    },
+  },
+]);
+
+export const DEFAULT_APPRENTICE_BY_ROLE = Object.freeze({
+  TIEN_PHONG: 'apprentice_hieu_uy',
+  HAU_UNG: 'apprentice_do_ba',
+});
 
 export const GENERAL_HERO_BY_ID = Object.freeze(
   Object.fromEntries(GENERAL_HERO_ROSTER.map((h) => [h.id, h])),
 );
+
+export const APPRENTICE_HERO_BY_ID = Object.freeze(
+  Object.fromEntries(APPRENTICE_HEROES.map((h) => [h.id, h])),
+);
+
+export const ALL_PLAYABLE_HERO_BY_ID = Object.freeze({
+  ...GENERAL_HERO_BY_ID,
+  ...APPRENTICE_HERO_BY_ID,
+});
+
+export function isApprenticeHero(heroOrId) {
+  const id = typeof heroOrId === 'string' ? heroOrId : heroOrId?.id || heroOrId?.heroId;
+  return Boolean(id && APPRENTICE_HERO_BY_ID[id]);
+}
+
+export function isRoleProvisional(role) {
+  return PROVISIONAL_ROLES.includes(String(role || ''));
+}
 
 export const DEFAULT_HERO_BY_ROLE = Object.freeze({
   CHU_CONG: 'hero_ly_thanh_van',
@@ -731,20 +947,23 @@ export const DEFAULT_HERO_BY_ROLE = Object.freeze({
   DAI_TUONG: 'hero_duong_pha_quan',
 });
 
-export function getHeroById(heroId, fallbackRole = 'CHU_CONG') {
-  if (heroId && GENERAL_HERO_BY_ID[heroId]) return GENERAL_HERO_BY_ID[heroId];
+export function getHeroById(heroId, fallbackRole = 'CHU_CONG', allowApprenticeFallback = false) {
+  if (heroId && ALL_PLAYABLE_HERO_BY_ID[heroId]) return ALL_PLAYABLE_HERO_BY_ID[heroId];
+  if (allowApprenticeFallback && DEFAULT_APPRENTICE_BY_ROLE[fallbackRole]) {
+    return APPRENTICE_HERO_BY_ID[DEFAULT_APPRENTICE_BY_ROLE[fallbackRole]];
+  }
   const defId = DEFAULT_HERO_BY_ROLE[fallbackRole] || GENERAL_HERO_ROSTER[0].id;
-  return GENERAL_HERO_BY_ID[defId] || GENERAL_HERO_ROSTER[0];
+  return ALL_PLAYABLE_HERO_BY_ID[defId] || GENERAL_HERO_ROSTER[0];
 }
 
 export function getHeroArchetype(heroOrId) {
-  const hero = typeof heroOrId === 'string' ? GENERAL_HERO_BY_ID[heroOrId] : heroOrId;
+  const hero = typeof heroOrId === 'string' ? ALL_PLAYABLE_HERO_BY_ID[heroOrId] : heroOrId;
   const code = hero?.archetype || 'KIEN_THU';
   return HERO_ARCHETYPES[code] || HERO_ARCHETYPES.KIEN_THU;
 }
 
 export function getHeroCommandCost(heroOrId) {
-  const hero = typeof heroOrId === 'string' ? GENERAL_HERO_BY_ID[heroOrId] : heroOrId;
+  const hero = typeof heroOrId === 'string' ? ALL_PLAYABLE_HERO_BY_ID[heroOrId] : heroOrId;
   return HERO_RARITY_META[hero?.rarity]?.commandCost || 3;
 }
 
@@ -753,9 +972,9 @@ export function getHeroCommandCost(heroOrId) {
  * cùng dòng mô tả khớp 100% số liệu chạy trong conquestEngine.
  */
 export function getHeroCombatTraitValues(heroId, stars = 1) {
-  const hero = GENERAL_HERO_BY_ID[heroId] || GENERAL_HERO_ROSTER[0];
+  const hero = ALL_PLAYABLE_HERO_BY_ID[heroId] || GENERAL_HERO_ROSTER[0];
   const st = Math.max(1, Math.min(5, Number(stars || 1)));
-  const scale = STAR_UPGRADE_RULES.costs[st]?.traitScale || 1.0;
+  const scale = hero.isApprentice ? 1.0 : (STAR_UPGRADE_RULES.costs[st]?.traitScale || 1.0);
   const tr = hero.combatTrait || { key: 'NONE', name: '', icon: '⚔️', counterTag: '', base: {} };
   const b = tr.base || {};
   const pct = (v, cap = 0.72) => Math.min(cap, Number(((v || 0) * scale).toFixed(3)));
@@ -783,6 +1002,15 @@ export function getHeroCombatTraitValues(heroId, stars = 1) {
     fireWallBonusPct: pct(b.fireWallBonusPct, 0.32),
     siegeWallBonusPct: pct(b.siegeWallBonusPct, 0.45),
     chargeClashBonusPct: pct(b.chargeClashBonusPct, 0.32),
+    brokenWallBonusPct: pct(b.brokenWallBonusPct, 0.4),
+    captureReinforcePct: pct(b.captureReinforcePct, 0.25),
+    localGrainYieldBonusPct: pct(b.localGrainYieldBonusPct, 0.6),
+    carryGrainMult: b.carryGrainMult ? Number(b.carryGrainMult) : 1,
+    richGrainAtkBonus: pct(b.richGrainAtkBonus, 0.18),
+    wallRegenBonusPct: pct(b.wallRegenBonusPct, 0.55),
+    intactWallCounterBonus: pct(b.intactWallCounterBonus, 0.42),
+    generalDmgReducePct: pct(b.generalDmgReducePct, 0.38),
+    apprenticeSpeedBonus: Number(b.apprenticeSpeedBonus || 0),
   };
 
   let description = '';
@@ -796,6 +1024,9 @@ export function getHeroCombatTraitValues(heroId, stars = 1) {
       break;
     case 'ANTI_CHARGE':
       description = `Gây thêm +${p(vals.vsChargeBonus)} sát thương trước tướng Xung Kích hoặc Kỵ Binh & giảm ${p(vals.wallDamageReducePct)} sát thương phá tường.`;
+      break;
+    case 'SWIFT_FLANK':
+      description = `Gây thêm +${p(vals.brokenWallBonusPct)} sát thương kết liễu khi đánh thành tường đã vỡ (hoặc địch ít lính hơn) & chiếm thành hồi ngay +${p(vals.captureReinforcePct)} quân tiếp viện!`;
       break;
     case 'RALLY_GUARD':
       description = `Giảm ${p(vals.damageTakenReducePct)} sát thương nhận vào; khi quân số ít hơn địch nhận thêm +${p(vals.outnumberedAtkBonus)} công kích.`;
@@ -818,6 +1049,9 @@ export function getHeroCombatTraitValues(heroId, stars = 1) {
     case 'INFERNO_BURST':
       description = `Kích hoạt Hỏa Công gây thêm +${p(vals.fireBurstAtkPct)} sát thương & +${p(vals.fireWallBonusPct)} đốt tường (bị giảm mạnh trước Mã Lương).`;
       break;
+    case 'GRAND_GRANARY':
+      description = `Tăng +${p(vals.localGrainYieldBonusPct)} sản lượng lương tại thành trấn giữ, mang gấp ${vals.carryGrainMult.toFixed(1)}× lương đường dài & +${p(vals.richGrainAtkBonus)} công khi kho lương phe ≥ 60%.`;
+      break;
     case 'SIEGE_BREAKER':
       description = `Tăng +${p(vals.siegeWallBonusPct)} sát thương phá tường thành & xuyên ${p(vals.wallPenetrationPct)} giáp phòng thủ thành trì.`;
       break;
@@ -826,6 +1060,15 @@ export function getHeroCombatTraitValues(heroId, stars = 1) {
       break;
     case 'EIGHT_TRIGRAMS':
       description = `Giảm ${p(vals.enemyWeakenPct)} công địch đối đầu & cứu thêm +${p(vals.woundedSaveBonus)} thương binh sau giao tranh.`;
+      break;
+    case 'BASTION_COUNTER':
+      description = `Tăng +${p(vals.wallRegenBonusPct)} tốc độ sửa tường thành, +${p(vals.intactWallCounterBonus)} phòng thủ phản chấn khi tường còn nguyên & giảm ${p(vals.generalDmgReducePct)} sát thương máu tướng.`;
+      break;
+    case 'APPRENTICE_CHARGE':
+      description = `Tướng Tập Sự miễn phí: +${p(vals.apprenticeSpeedBonus)} tốc hành quân, +${p(vals.midRoadBonusPct)} công đánh chặn & không bao giờ tử trận vĩnh viễn ngoài Quân Doanh.`;
+      break;
+    case 'APPRENTICE_SHIELD':
+      description = `Tướng Tập Sự miễn phí: +${p(vals.garrisonDefBonus)} thủ thành, giảm ${p(vals.wallDamageReducePct)} sát thương tường & không bao giờ tử trận vĩnh viễn ngoài Quân Doanh.`;
       break;
     default:
       description = hero.talent?.summary || '';
@@ -855,12 +1098,12 @@ export function resolveHeroDisplayName(customName, hero) {
  * đồng bộ từ chỉ số nền Chính Sử + cộng thêm nhẹ từ Sao (1★-5★) & 3 Món Trang Bị (1-10).
  */
 export function computeHeroFourAttributes(heroId, ownedData = null) {
-  const hero = GENERAL_HERO_BY_ID[heroId] || GENERAL_HERO_ROSTER[0];
+  const hero = ALL_PLAYABLE_HERO_BY_ID[heroId] || GENERAL_HERO_ROSTER[0];
   const base = hero.attributes || { might: 70, intellect: 70, command: 70, charm: 70 };
-  const stars = ownedData ? Math.max(1, Math.min(5, Number(ownedData.stars || 1))) : 1;
-  const weaponLv = ownedData ? Math.max(1, Math.min(10, Number(ownedData.weaponLv || 1))) : 1;
-  const armorLv = ownedData ? Math.max(1, Math.min(10, Number(ownedData.armorLv || 1))) : 1;
-  const relicLv = ownedData ? Math.max(1, Math.min(10, Number(ownedData.relicLv || 1))) : 1;
+  const stars = ownedData && !hero.isApprentice ? Math.max(1, Math.min(5, Number(ownedData.stars || 1))) : 1;
+  const weaponLv = ownedData && !hero.isApprentice ? Math.max(1, Math.min(10, Number(ownedData.weaponLv || 1))) : 1;
+  const armorLv = ownedData && !hero.isApprentice ? Math.max(1, Math.min(10, Number(ownedData.armorLv || 1))) : 1;
+  const relicLv = ownedData && !hero.isApprentice ? Math.max(1, Math.min(10, Number(ownedData.relicLv || 1))) : 1;
 
   const starAdd = (stars - 1) * 1;
   const bonus = {
@@ -914,11 +1157,11 @@ export function computeHeroFourAttributes(heroId, ownedData = null) {
  * Tính tổng chỉ số cộng thêm & buff thiên phú của 1 võ tướng dựa trên Sao (1-5★) và 3 Trang Bị (1-10).
  */
 export function computeHeroPowerBonuses(heroId, ownedData = null) {
-  const hero = GENERAL_HERO_BY_ID[heroId] || GENERAL_HERO_ROSTER[0];
-  const stars = Math.max(1, Math.min(5, Number(ownedData?.stars || 1)));
-  const weaponLv = Math.max(1, Math.min(10, Number(ownedData?.weaponLv || 1)));
-  const armorLv = Math.max(1, Math.min(10, Number(ownedData?.armorLv || 1)));
-  const relicLv = Math.max(1, Math.min(10, Number(ownedData?.relicLv || 1)));
+  const hero = ALL_PLAYABLE_HERO_BY_ID[heroId] || GENERAL_HERO_ROSTER[0];
+  const stars = hero.isApprentice ? 1 : Math.max(1, Math.min(5, Number(ownedData?.stars || 1)));
+  const weaponLv = hero.isApprentice ? 1 : Math.max(1, Math.min(10, Number(ownedData?.weaponLv || 1)));
+  const armorLv = hero.isApprentice ? 1 : Math.max(1, Math.min(10, Number(ownedData?.armorLv || 1)));
+  const relicLv = hero.isApprentice ? 1 : Math.max(1, Math.min(10, Number(ownedData?.relicLv || 1)));
 
   const starRule = STAR_UPGRADE_RULES.costs[stars] || STAR_UPGRADE_RULES.costs[1];
   const tMult = starRule.talentMult || 1;
@@ -969,7 +1212,7 @@ export function computeGeneralBattleStats(general) {
   const spd = Number(general.speed || 65);
   const lead = Number(general.leadership || 70);
   // Đồng bộ toàn bộ Tứ Diện (gồm cả điểm Phá Cực > 100 từ Sao & 3 Trang Bị) vào sức chiến đấu thật!
-  const hero = general.heroId ? GENERAL_HERO_BY_ID[general.heroId] : null;
+  const hero = general.heroId ? ALL_PLAYABLE_HERO_BY_ID[general.heroId] : null;
   const four = hero ? computeHeroFourAttributes(hero.id, general) : null;
   const attr = four?.total || null;
   const over = four?.over || { might: 0, intellect: 0, command: 0, charm: 0 };
@@ -1009,12 +1252,16 @@ export function evaluateConvoyHeroModifiers(convoyGeneral, { isNight = false } =
   let rangedMitMult = 1;
   let fireDamageTakenMult = 1;
   let grainUpkeepMult = 1;
+  let carryGrainMult = 1;
   let minStarveMorale = 0.72;
   let nightBoostActive = false;
 
-  if (convoyGeneral?.heroId && GENERAL_HERO_BY_ID[convoyGeneral.heroId]) {
+  if (convoyGeneral?.heroId && ALL_PLAYABLE_HERO_BY_ID[convoyGeneral.heroId]) {
     const tr = getHeroCombatTraitValues(convoyGeneral.heroId, convoyGeneral.stars || 1);
     const v = tr.values;
+    if (v.apprenticeSpeedBonus > 0) {
+      speedBonus += v.apprenticeSpeedBonus;
+    }
     if (isNight && v.nightSpeedBonus > 0) {
       speedBonus += v.nightSpeedBonus;
       attackBonus += v.nightAttackBonus;
@@ -1029,6 +1276,9 @@ export function evaluateConvoyHeroModifiers(convoyGeneral, { isNight = false } =
     if (v.grainUpkeepReducePct > 0) {
       grainUpkeepMult = Math.max(0.42, 1 - v.grainUpkeepReducePct);
     }
+    if (v.carryGrainMult > 1) {
+      carryGrainMult = v.carryGrainMult;
+    }
     if (v.minStarveMorale > minStarveMorale) {
       minStarveMorale = v.minStarveMorale;
     }
@@ -1040,28 +1290,33 @@ export function evaluateConvoyHeroModifiers(convoyGeneral, { isNight = false } =
     rangedMitMult,
     fireDamageTakenMult,
     grainUpkeepMult,
+    carryGrainMult,
     minStarveMorale,
     nightBoostActive,
   };
 }
 
 /**
- * Đánh giá aura thực chiến của các võ tướng đang trấn giữ trong 1 thành trì (tháp bắn ban đêm, tăng sát thương tháp, dập hỏa, tuyển quân).
+ * Đánh giá aura thực chiến của các võ tướng đang trấn giữ trong 1 thành trì (tháp bắn ban đêm, tăng sát thương tháp, dập hỏa, tuyển quân, sản lượng lương, sửa tường).
  */
 export function evaluateStationedHeroAura(stationedGenerals = [], { isNight = false } = {}) {
   let ignoresNightPenalty = false;
   let turretDamageMult = 1;
   let fireDamageTakenMult = 1;
   let localRegenBonusPct = 0;
+  let localGrainYieldBonusPct = 0;
+  let wallRegenBonusPct = 0;
 
   for (const g of stationedGenerals || []) {
-    if (!g?.heroId || !GENERAL_HERO_BY_ID[g.heroId]) continue;
+    if (!g?.heroId || !ALL_PLAYABLE_HERO_BY_ID[g.heroId]) continue;
     const tr = getHeroCombatTraitValues(g.heroId, g.stars || 1);
     const v = tr.values;
     if (v.ignoreNightRangePenalty) ignoresNightPenalty = true;
     if (v.turretDamageBonusPct > 0) turretDamageMult += v.turretDamageBonusPct;
     if (v.fireDamageReducePct > 0) fireDamageTakenMult = Math.min(fireDamageTakenMult, Math.max(0.28, 1 - v.fireDamageReducePct));
     if (v.localRegenPct > 0) localRegenBonusPct += v.localRegenPct;
+    if (v.localGrainYieldBonusPct > 0) localGrainYieldBonusPct += v.localGrainYieldBonusPct;
+    if (v.wallRegenBonusPct > 0) wallRegenBonusPct += v.wallRegenBonusPct;
   }
 
   return {
@@ -1070,6 +1325,8 @@ export function evaluateStationedHeroAura(stationedGenerals = [], { isNight = fa
     turretDamageMult: Math.min(1.75, turretDamageMult),
     fireDamageTakenMult,
     localRegenBonusPct: Math.min(0.45, localRegenBonusPct),
+    localGrainYieldBonusPct: Math.min(0.8, localGrainYieldBonusPct),
+    wallRegenBonusPct: Math.min(0.7, wallRegenBonusPct),
   };
 }
 
@@ -1086,12 +1343,14 @@ export function evaluateHeroMatchup({
   defUnits = null,
   attTroops = 0,
   defTroops = 0,
+  targetWallHp = 0,
+  attGrainRatio = 0.5,
   isNight = false,
   isMidRoad = false,
   isSiege = false,
 } = {}) {
-  const attHero = attGeneral?.heroId ? GENERAL_HERO_BY_ID[attGeneral.heroId] : null;
-  const defList = (Array.isArray(defGenerals) ? defGenerals : [defGenerals]).filter((g) => g && g.heroId && GENERAL_HERO_BY_ID[g.heroId]);
+  const attHero = attGeneral?.heroId ? ALL_PLAYABLE_HERO_BY_ID[attGeneral.heroId] : null;
+  const defList = (Array.isArray(defGenerals) ? defGenerals : [defGenerals]).filter((g) => g && g.heroId && ALL_PLAYABLE_HERO_BY_ID[g.heroId]);
 
   const attStats = computeGeneralBattleStats(attGeneral);
   let defDirectDefBonus = 0;
@@ -1106,7 +1365,7 @@ export function evaluateHeroMatchup({
   const attTrait = attHero ? getHeroCombatTraitValues(attHero.id, attGeneral.stars || 1) : null;
   const defTraits = defList.map((dg) => ({
     gen: dg,
-    hero: GENERAL_HERO_BY_ID[dg.heroId],
+    hero: ALL_PLAYABLE_HERO_BY_ID[dg.heroId],
     trait: getHeroCombatTraitValues(dg.heroId, dg.stars || 1),
   }));
 
@@ -1116,7 +1375,7 @@ export function evaluateHeroMatchup({
   let primaryCounteringHeroName = null;
   if (attHero && defList.length > 0) {
     for (const dg of defList) {
-      const dh = GENERAL_HERO_BY_ID[dg.heroId];
+      const dh = ALL_PLAYABLE_HERO_BY_ID[dg.heroId];
       const rel = getArchetypeRelation(attHero.archetype, dh.archetype);
       if (rel > 0) {
         archScore += 1;
@@ -1135,6 +1394,8 @@ export function evaluateHeroMatchup({
   let attPenetration = 0;
   let defWoundedBonus = defWoundedStatBonus;
   let attWoundedBonus = attStats.woundedSaveBonus;
+  let captureReinforcePct = 0;
+  let defGeneralDmgReducePct = 0;
   let fireTriggeredByHero = false;
   let antiFireTriggered = false;
   let status = 'NEUTRAL';
@@ -1219,6 +1480,17 @@ export function evaluateHeroMatchup({
     if (v.woundedSaveBonus > 0) {
       attWoundedBonus += v.woundedSaveBonus;
     }
+    if (v.brokenWallBonusPct > 0 && isSiege && (targetWallHp <= 0 || (defTroops > 0 && attTroops > defTroops * 1.1))) {
+      attMult *= (1 + v.brokenWallBonusPct);
+      tags.push(`🗡️ Tập Hậu +${Math.round(v.brokenWallBonusPct * 100)}%`);
+    }
+    if (v.captureReinforcePct > 0) {
+      captureReinforcePct = Math.max(captureReinforcePct, v.captureReinforcePct);
+    }
+    if (v.richGrainAtkBonus > 0 && attGrainRatio >= 0.6) {
+      attMult *= (1 + v.richGrainAtkBonus);
+      tags.push(`🏺 Đủ Lương +${Math.round(v.richGrainAtkBonus * 100)}%`);
+    }
   }
 
   // 3) Nội Tại Khắc Chế của Tướng Thủ (trấn thành hoặc đối đầu giữa đường)
@@ -1267,6 +1539,13 @@ export function evaluateHeroMatchup({
     if (v.woundedSaveBonus > 0) {
       defWoundedBonus += v.woundedSaveBonus;
     }
+    if (v.intactWallCounterBonus > 0 && isSiege && targetWallHp > 0) {
+      defMult *= (1 + v.intactWallCounterBonus);
+      tags.push(`🏰 Phàn Thành +${Math.round(v.intactWallCounterBonus * 100)}%`);
+    }
+    if (v.generalDmgReducePct > 0) {
+      defGeneralDmgReducePct = Math.min(0.45, defGeneralDmgReducePct + v.generalDmgReducePct);
+    }
   }
 
   return {
@@ -1277,6 +1556,8 @@ export function evaluateHeroMatchup({
     attPenetration: Math.min(0.32, Number(attPenetration.toFixed(4))),
     attWoundedBonus: Math.min(0.3, Number(attWoundedBonus.toFixed(4))),
     defWoundedBonus: Math.min(0.3, Number(defWoundedBonus.toFixed(4))),
+    captureReinforcePct,
+    defGeneralDmgReducePct,
     fireTriggeredByHero,
     antiFireTriggered,
     archScore,

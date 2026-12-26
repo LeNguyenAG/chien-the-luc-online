@@ -35,7 +35,7 @@ import { useAuthStore } from '../stores/auth.store.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
 import { useCampaignStore } from '../stores/campaign.store.js';
 import { useArmyStore } from '../stores/army.store.js';
-import { buildFreshBotGeneralsFromRoster, computeHeroPowerBonuses, evaluateLineupSynergy, getHeroById, resolveHeroDisplayName, REVIVE_ELIXIR_META } from '../data/generalsRoster.data.js';
+import { buildFreshBotGeneralsFromRoster, computeHeroPowerBonuses, evaluateLineupSynergy, getHeroById, isApprenticeHero, resolveHeroDisplayName, REVIVE_ELIXIR_META } from '../data/generalsRoster.data.js';
 import { useStrategyStore } from '../stores/strategy.store.js';
 import RankBadge from '../components/icons/RankBadge.vue';
 import {
@@ -1276,16 +1276,16 @@ const battleConfig = computed(() => {
     const botGenerals = buildFreshBotGeneralsFromRoster(allowedBotRoles, cs.id, bot.generalLevel || 1);
     const playerUnitSkills = Object.fromEntries((army.units || []).map((u) => [u.unitId, u.skills || []]));
     const ownedMap = Object.fromEntries((army.ownedHeroes || []).map((h) => [h.heroId, h]));
-    // CHỈ xuất trận đúng những chức vụ đã MỞ KHÓA, BỔ NHIỆM & CÒN SỐNG (loại bỏ tướng đang Tử Trận!)
-    const unlockedArmyGens = (army.generals || []).filter((g) => g.isUnlocked);
+    // Xuất trận toàn bộ chức vụ CHÍNH THỨC + TẠM QUYỀN/TẬP SỰ còn sống (Tướng Tập Sự không bao giờ chết vĩnh viễn!)
+    const unlockedArmyGens = (army.generals || []).filter((g) => g.isUnlocked || g.isProvisional);
     const livingArmyGens = unlockedArmyGens.filter((ag) => {
-      const h = getHeroById(ag.heroId, ag.role);
-      return !ownedMap[h.id]?.isFallen;
+      const h = getHeroById(ag.heroId, ag.role, Boolean(ag.isProvisional));
+      return h.isApprentice || !ownedMap[h.id]?.isFallen;
     });
     const heroTalentTotals = { attackPct: 0, defensePct: 0, regenPct: 0, marchSpeedPct: 0, grainBonus: 0 };
     const playerGenerals = unlockedArmyGens.length
       ? livingArmyGens.map((ag) => {
-          const hero = getHeroById(ag.heroId, ag.role);
+          const hero = getHeroById(ag.heroId, ag.role, Boolean(ag.isProvisional));
           const hb = computeHeroPowerBonuses(hero.id, ownedMap[hero.id] || null);
           heroTalentTotals.attackPct += hb.talentMods.attackPct;
           heroTalentTotals.defensePct += hb.talentMods.defensePct;
@@ -1293,11 +1293,16 @@ const battleConfig = computed(() => {
           heroTalentTotals.marchSpeedPct += hb.talentMods.marchSpeedPct;
           heroTalentTotals.grainBonus += hb.talentMods.grainBonus;
           const mult = 1 + hb.statPct;
+          const baseAtk = ag.isProvisional && hero.isApprentice ? 62 : Number(ag.stats?.attack || 65);
+          const baseDef = ag.isProvisional && hero.isApprentice ? 62 : Number(ag.stats?.defense || 65);
+          const baseSpd = ag.isProvisional && hero.isApprentice ? 64 : Number(ag.stats?.speed || 65);
+          const baseLead = ag.isProvisional && hero.isApprentice ? 66 : Number(ag.stats?.leadership || 70);
           return {
             role: ag.role,
             heroId: hero.id,
             archetype: hero.archetype,
-            name: resolveHeroDisplayName(ag.customName, hero),
+            isApprentice: Boolean(hero.isApprentice),
+            name: hero.isApprentice ? hero.name : resolveHeroDisplayName(ag.customName, hero),
             portrait: hero.portrait,
             rarity: hero.rarity,
             stars: hb.stars,
@@ -1307,12 +1312,12 @@ const battleConfig = computed(() => {
             status: 'SAN_SANG',
             lives: 2,
             dead: false,
-            level: Number(ag.level || campaign.upgrades?.generals?.[ag.role] || 1),
-            attack: Math.round(Number(ag.stats?.attack || 65) * mult) + hb.gearBonus.attack,
-            defense: Math.round(Number(ag.stats?.defense || 65) * mult) + hb.gearBonus.defense,
-            speed: Math.round(Number(ag.stats?.speed || 65) * mult) + hb.gearBonus.speed,
-            leadership: Math.round(Number(ag.stats?.leadership || 70) * mult) + hb.gearBonus.leadership,
-            skills: Array.isArray(ag.skills) ? [...ag.skills] : [],
+            level: ag.isProvisional ? 1 : Number(ag.level || campaign.upgrades?.generals?.[ag.role] || 1),
+            attack: Math.round(baseAtk * mult) + hb.gearBonus.attack,
+            defense: Math.round(baseDef * mult) + hb.gearBonus.defense,
+            speed: Math.round(baseSpd * mult) + hb.gearBonus.speed,
+            leadership: Math.round(baseLead * mult) + hb.gearBonus.leadership,
+            skills: ag.isProvisional ? [] : (Array.isArray(ag.skills) ? [...ag.skills] : []),
             stationedCode: null,
           };
         })
@@ -1455,16 +1460,16 @@ const battleConfig = computed(() => {
           : controlMode.value === 'PVE_1P' && !effectiveRoom
             ? (idx === 0 ? `${auth.user?.displayName || labelBase} (${effShort})` : `${labelBase} (${isOfflineGarrisonDefense ? 'AI Thủ Thành' : effectiveAiMeta.label})`)
             : `${labelBase} (${effectiveAiMeta.label})`;
-    const unlockedMyGens = (army.generals || []).filter((g) => g.isUnlocked);
+    const unlockedMyGens = (army.generals || []).filter((g) => g.isUnlocked || g.isProvisional);
     const ownedMap = Object.fromEntries((army.ownedHeroes || []).map((h) => [h.heroId, h]));
     const livingMyGens = unlockedMyGens.filter((ag) => {
-      const h = getHeroById(ag.heroId, ag.role);
-      return !ownedMap[h.id]?.isFallen;
+      const h = getHeroById(ag.heroId, ag.role, Boolean(ag.isProvisional));
+      return h.isApprentice || !ownedMap[h.id]?.isFallen;
     });
     const myTalentTotals = { attackPct: 0, defensePct: 0, regenPct: 0, marchSpeedPct: 0, grainBonus: 0 };
     const myAppointedGenerals = unlockedMyGens.length
       ? livingMyGens.map((ag) => {
-          const hero = getHeroById(ag.heroId, ag.role);
+          const hero = getHeroById(ag.heroId, ag.role, Boolean(ag.isProvisional));
           const hb = computeHeroPowerBonuses(hero.id, ownedMap[hero.id] || null);
           myTalentTotals.attackPct += hb.talentMods.attackPct;
           myTalentTotals.defensePct += hb.talentMods.defensePct;
@@ -1472,11 +1477,16 @@ const battleConfig = computed(() => {
           myTalentTotals.marchSpeedPct += hb.talentMods.marchSpeedPct;
           myTalentTotals.grainBonus += hb.talentMods.grainBonus;
           const mult = 1 + hb.statPct;
+          const baseAtk = ag.isProvisional && hero.isApprentice ? 62 : Number(ag.stats?.attack || 65);
+          const baseDef = ag.isProvisional && hero.isApprentice ? 62 : Number(ag.stats?.defense || 65);
+          const baseSpd = ag.isProvisional && hero.isApprentice ? 64 : Number(ag.stats?.speed || 65);
+          const baseLead = ag.isProvisional && hero.isApprentice ? 66 : Number(ag.stats?.leadership || 70);
           return {
             role: ag.role,
             heroId: hero.id,
             archetype: hero.archetype,
-            name: resolveHeroDisplayName(ag.customName, hero),
+            isApprentice: Boolean(hero.isApprentice),
+            name: hero.isApprentice ? hero.name : resolveHeroDisplayName(ag.customName, hero),
             portrait: hero.portrait,
             rarity: hero.rarity,
             stars: hb.stars,
@@ -1486,12 +1496,12 @@ const battleConfig = computed(() => {
             status: 'SAN_SANG',
             lives: 2,
             dead: false,
-            level: Number(ag.level || 1),
-            attack: Math.round(Number(ag.stats?.attack || 65) * mult) + hb.gearBonus.attack,
-            defense: Math.round(Number(ag.stats?.defense || 65) * mult) + hb.gearBonus.defense,
-            speed: Math.round(Number(ag.stats?.speed || 65) * mult) + hb.gearBonus.speed,
-            leadership: Math.round(Number(ag.stats?.leadership || 70) * mult) + hb.gearBonus.leadership,
-            skills: Array.isArray(ag.skills) ? [...ag.skills] : [],
+            level: ag.isProvisional ? 1 : Number(ag.level || 1),
+            attack: Math.round(baseAtk * mult) + hb.gearBonus.attack,
+            defense: Math.round(baseDef * mult) + hb.gearBonus.defense,
+            speed: Math.round(baseSpd * mult) + hb.gearBonus.speed,
+            leadership: Math.round(baseLead * mult) + hb.gearBonus.leadership,
+            skills: ag.isProvisional ? [] : (Array.isArray(ag.skills) ? [...ag.skills] : []),
             stationedCode: null,
           };
         })
@@ -2224,9 +2234,10 @@ function recordMatchHistoryOnce(result) {
 const fallenAppointedHeroes = computed(() => {
   const ownedMap = Object.fromEntries((army.ownedHeroes || []).map((h) => [h.heroId, h]));
   return (army.generals || [])
-    .filter((g) => g.isUnlocked)
+    .filter((g) => g.isUnlocked || g.isProvisional)
     .map((g) => {
-      const hero = getHeroById(g.heroId, g.role);
+      const hero = getHeroById(g.heroId, g.role, Boolean(g.isProvisional));
+      if (hero.isApprentice) return null;
       const owned = ownedMap[hero.id];
       return owned?.isFallen ? { ...hero, role: g.role, fallenReason: owned.fallenReason } : null;
     })
@@ -2234,7 +2245,7 @@ const fallenAppointedHeroes = computed(() => {
 });
 
 function handleHeroFallenInBattle(ev) {
-  if (!ev?.heroId) return;
+  if (!ev?.heroId || isApprenticeHero(ev.heroId)) return;
   army.markHeroesFallen([{ heroId: ev.heroId, reason: ev.reason || 'Tử trận nơi sa trường' }]);
 }
 
@@ -2248,7 +2259,7 @@ function onMatchEnd(result) {
   let savedLivingOnSurrender = 0;
   if (myResultFaction && !battleConfig.value?.observerMode) {
     for (const g of myResultFaction.generals || []) {
-      if ((g.dead || g.status === 'TU_TRAN') && g.heroId) {
+      if ((g.dead || g.status === 'TU_TRAN') && g.heroId && !g.isApprentice && !isApprenticeHero(g.heroId)) {
         matchFallenHeroes.push({
           heroId: g.heroId,
           name: g.name,

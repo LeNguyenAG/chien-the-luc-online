@@ -1141,7 +1141,8 @@ export function tickCityWallRegen(node, defenderFaction, dt) {
     );
     let bonusPct = 0;
     for (const g of stationed) bonusPct += Number(GENERAL_GARRISON_BUFFS[g.role]?.wallRegenBonusPct || 0);
-    rate *= (1 + bonusPct);
+    const heroWallAura = evaluateStationedHeroAura(stationed);
+    rate *= (1 + bonusPct + (heroWallAura.wallRegenBonusPct || 0));
   }
   node.wallHp = Math.min(node.wallMaxHp, node.wallHp + rate * dt);
 }
@@ -3161,6 +3162,8 @@ export function resolveConquestArrival({ targetNode, convoy, attackerFaction, de
     defUnits,
     attTroops: incoming,
     defTroops: Number(targetNode.troops || 0),
+    targetWallHp: Number(targetNode.wallHp || 0),
+    attGrainRatio: attackerFaction && attackerFaction.grain !== undefined ? Math.min(1, Number(attackerFaction.grain) / 2000) : 0.65,
     isNight: Boolean(isNight),
     isMidRoad: false,
     isSiege: true,
@@ -3198,7 +3201,8 @@ export function resolveConquestArrival({ targetNode, convoy, attackerFaction, de
       nextWallHp = Math.max(0, Math.round(curWallHp - wallPower));
       wallDamageDealt = Math.round(wallPower);
       const attGeneralDmg = attGenProf ? Math.max(14, Math.round(28 * (1 - (wallPower / Math.max(1, curWallHp)) * 0.35))) : 0;
-      const defGeneralDmg = defStationed.length ? Math.max(4, Math.round(wallDamageDealt * 0.12)) : 0;
+      const defGenMit = Math.max(0.5, 1 - (heroMatch.defGeneralDmgReducePct || 0));
+      const defGeneralDmg = defStationed.length ? Math.max(3, Math.round(wallDamageDealt * 0.12 * defGenMit)) : 0;
       return {
         action: 'WALL_HELD',
         captured: false,
@@ -3232,13 +3236,18 @@ export function resolveConquestArrival({ targetNode, convoy, attackerFaction, de
   const effDefense = Math.max(0, Number(targetNode.troops || 0)) * defenseMult;
 
   if (effAttackAfterWall > effDefense) {
-    const remainingAttack = Math.max(1, Math.round((effAttackAfterWall - effDefense) / attackMult));
+    const baseRemaining = Math.max(1, Math.round((effAttackAfterWall - effDefense) / attackMult));
+    const captureReinforceAdded = heroMatch.captureReinforcePct > 0
+      ? Math.max(2, Math.round(incoming * heroMatch.captureReinforcePct))
+      : 0;
+    const remainingAttack = baseRemaining + captureReinforceAdded;
     const defenderLosses = Math.round(targetNode.troops);
-    const attackerLosses = Math.max(0, incoming - remainingAttack);
+    const attackerLosses = Math.max(0, incoming - baseRemaining);
     // Thành chiếm được bắt đầu ở trạng thái tường vỡ 15% rồi từ từ hồi phục lên maxWallHp!
     const capturedWallHp = Math.max(5, Math.round(maxWallHp * 0.15));
     const attGeneralDmg = attGenProf ? Math.max(10, Math.round(16 + (defenderLosses / Math.max(1, incoming)) * 22)) : 0;
-    const defGeneralDmg = defStationed.length ? Math.max(38, Math.round(52 + Math.min(40, effAttackAfterWall * 0.35))) : 0;
+    const defGenMit = Math.max(0.5, 1 - (heroMatch.defGeneralDmgReducePct || 0));
+    const defGeneralDmg = defStationed.length ? Math.max(24, Math.round((52 + Math.min(40, effAttackAfterWall * 0.35)) * defGenMit)) : 0;
     return {
       action: 'CAPTURE',
       captured: true,
@@ -3247,6 +3256,7 @@ export function resolveConquestArrival({ targetNode, convoy, attackerFaction, de
       wallDamageDealt,
       nextOwnerId: convoy.ownerId,
       nextTroops: remainingAttack,
+      captureReinforceAdded,
       nextUnits: normalizeUnitMix(attUnits, remainingAttack),
       fireTriggered,
       ...heroResultMeta,
@@ -3264,7 +3274,8 @@ export function resolveConquestArrival({ targetNode, convoy, attackerFaction, de
   const remainingDef = Math.max(0, Math.round((effDefense - effAttackAfterWall) / defenseMult));
   const defenderLosses = Math.max(0, Math.round(targetNode.troops) - remainingDef);
   const attGeneralDmg = attGenProf ? Math.max(26, Math.round(40 + Math.min(35, effDefense * 0.28))) : 0;
-  const defGeneralDmg = defStationed.length ? Math.max(10, Math.round(14 + (defenderLosses / Math.max(1, targetNode.troops || 1)) * 30)) : 0;
+  const defGenMit = Math.max(0.5, 1 - (heroMatch.defGeneralDmgReducePct || 0));
+  const defGeneralDmg = defStationed.length ? Math.max(6, Math.round((14 + (defenderLosses / Math.max(1, targetNode.troops || 1)) * 30) * defGenMit)) : 0;
   return {
     action: 'REPELLED',
     captured: false,

@@ -347,8 +347,21 @@ onBeforeUnmount(() => {
                     </div>
                   </section>
 
-                  <!-- Đột Phá Sao & 3 Ô Trang Bị (khi đã sở hữu) hoặc Hướng Dẫn Mở Khóa -->
-                  <template v-if="hero.isOwned">
+                  <!-- Đột Phá Sao & 3 Ô Trang Bị (khi đã sở hữu & không phải Tướng Tập Sự) -->
+                  <section v-if="hero.isApprentice" class="hs-panel apprentice-info">
+                    <div class="hs-panel-head">
+                      <span>🔰 Tướng Tập Sự Quân Doanh (Miễn Phí Khởi Đầu)</span>
+                      <small>Điểm Chỉ Huy: <b>1đ</b></small>
+                    </div>
+                    <p class="hs-panel-desc">
+                      Tướng Tập Sự giúp bạn có sẵn <b>3 tướng xuất trận ngay từ trận đầu tiên</b> dù chưa vượt ải Chiến Dịch, và <b>không bao giờ tử trận vĩnh viễn</b>. Khi chiêu mộ được Danh Tướng chính sử tại Điểm Tướng Đài, bạn có thể bấm <b>Đổi Tướng</b> để thay vào vị trí này bất cứ lúc nào!
+                    </p>
+                    <button type="button" class="button button-primary sm" @click="emit('go-recruit')">
+                      <Sparkles :size="14" /> Sang Điểm Tướng Đài Chiêu Mộ Danh Tướng
+                    </button>
+                  </section>
+
+                  <template v-else-if="hero.isOwned">
                     <section class="hs-panel">
                       <div class="hs-panel-head">
                         <span>⭐ Đột Phá Sao ({{ hero.stars }}/5★)</span>
@@ -948,6 +961,12 @@ onBeforeUnmount(() => {
 .hs-panel.locked-unlock {
   border-color: rgba(192, 132, 252, 0.4);
   background: rgba(34, 20, 48, 0.48);
+  justify-items: start;
+}
+
+.hs-panel.apprentice-info {
+  border-color: rgba(52, 211, 153, 0.42);
+  background: rgba(10, 42, 34, 0.48);
   justify-items: start;
 }
 

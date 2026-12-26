@@ -47,7 +47,9 @@ import {
 } from '../data/warfare.data.js';
 import { GENERAL_ROLE_META } from '../stores/campaign.store.js';
 import {
+  APPRENTICE_HEROES,
   ARCHETYPE_COUNTER_RULES,
+  DEFAULT_APPRENTICE_BY_ROLE,
   GACHA_PITY_RULES,
   GEAR_SLOTS,
   GENERAL_HERO_BY_ID,
@@ -65,6 +67,7 @@ import {
   getHeroById,
   getHeroCommandCost,
   getHeroReviveCost,
+  isApprenticeHero,
   resolveHeroDisplayName,
 } from '../data/generalsRoster.data.js';
 import { useArmyStore } from '../stores/army.store.js';
@@ -127,9 +130,11 @@ const adClaiming = ref(false);
 let adTimerHandle = null;
 
 const showcaseSource = ref('ALL'); // 'ALL' | 'VAULT' — để mũi tên trái/phải duyệt đúng danh sách đang xem
-const showcaseHeroes = computed(() =>
-  showcaseSource.value === 'VAULT' && filteredVaultCards.value.length ? filteredVaultCards.value : heroVaultCards.value,
-);
+const showcaseHeroes = computed(() => {
+  if (showcaseSource.value === 'VAULT' && filteredVaultCards.value.length) return filteredVaultCards.value;
+  if (showcaseSource.value === 'APPRENTICE') return [...apprenticeCards.value, ...heroVaultCards.value];
+  return heroVaultCards.value;
+});
 
 function openHeroShowcase(heroId, source = 'ALL') {
   if (!heroId) return;
@@ -149,7 +154,7 @@ function preloadHeroPortraits() {
   if (heroPortraitsPreloaded || typeof window === 'undefined') return;
   heroPortraitsPreloaded = true;
   const run = () => {
-    for (const hero of GENERAL_HERO_ROSTER) {
+    for (const hero of [...GENERAL_HERO_ROSTER, ...APPRENTICE_HEROES]) {
       if (!hero?.portrait) continue;
       const img = new Image();
       img.decoding = 'async';
@@ -302,11 +307,41 @@ const filteredAppointCards = computed(() =>
   ),
 );
 
+const apprenticeCards = computed(() =>
+  APPRENTICE_HEROES.map((hero) => {
+    const rMeta = HERO_RARITY_META.N;
+    const bonuses = computeHeroPowerBonuses(hero.id, null);
+    return {
+      ...hero,
+      rMeta,
+      owned: null,
+      isOwned: true,
+      isApprentice: true,
+      isFallen: false,
+      fallenAt: null,
+      fallenReason: null,
+      reviveCost: getHeroReviveCost('R'),
+      stars: 1,
+      shards: 0,
+      bonuses,
+      nextNeedShards: null,
+      nextStarGold: null,
+      totalAvailShards: 0,
+      canStarUp: false,
+      holdingRole: roleHoldingHero(hero.id),
+    };
+  }),
+);
+
 const activeLineupSynergy = computed(() =>
   evaluateLineupSynergy(
-    (army.generals || []).filter((g) => g.isUnlocked && !isGeneralFallen(g)),
+    (army.generals || []).filter((g) => isGeneralActive(g) && !isGeneralFallen(g)),
   ),
 );
+
+function isGeneralActive(g) {
+  return Boolean(g?.isUnlocked || g?.isProvisional);
+}
 
 const fallenHeroCards = computed(() => heroVaultCards.value.filter((c) => c.isOwned && c.isFallen));
 const reviveTargetCard = computed(() =>
@@ -314,7 +349,9 @@ const reviveTargetCard = computed(() =>
 );
 
 function isGeneralFallen(g) {
-  if (!g?.isUnlocked) return false;
+  if (!isGeneralActive(g)) return false;
+  const hero = getHeroForGeneral(g);
+  if (hero?.isApprentice) return false;
   const owned = getOwnedForGeneral(g);
   return Boolean(owned?.isFallen);
 }
@@ -403,14 +440,19 @@ function getGeneralBonuses(g) {
 }
 
 function getEffectiveGeneralStats(g) {
-  if (!g?.isUnlocked) return g?.stats || { attack: 65, defense: 65, speed: 65, leadership: 70 };
+  if (!isGeneralActive(g)) return g?.stats || { attack: 65, defense: 65, speed: 65, leadership: 70 };
+  const hero = getHeroForGeneral(g);
   const hb = getGeneralBonuses(g);
   const mult = 1 + hb.statPct;
+  const baseAtk = g.isProvisional && hero.isApprentice ? 62 : Number(g.stats?.attack || 65);
+  const baseDef = g.isProvisional && hero.isApprentice ? 62 : Number(g.stats?.defense || 65);
+  const baseSpd = g.isProvisional && hero.isApprentice ? 64 : Number(g.stats?.speed || 65);
+  const baseLead = g.isProvisional && hero.isApprentice ? 66 : Number(g.stats?.leadership || 70);
   return {
-    attack: Math.round(Number(g.stats?.attack || 65) * mult) + hb.gearBonus.attack,
-    defense: Math.round(Number(g.stats?.defense || 65) * mult) + hb.gearBonus.defense,
-    speed: Math.round(Number(g.stats?.speed || 65) * mult) + hb.gearBonus.speed,
-    leadership: Math.round(Number(g.stats?.leadership || 70) * mult) + hb.gearBonus.leadership,
+    attack: Math.round(baseAtk * mult) + hb.gearBonus.attack,
+    defense: Math.round(baseDef * mult) + hb.gearBonus.defense,
+    speed: Math.round(baseSpd * mult) + hb.gearBonus.speed,
+    leadership: Math.round(baseLead * mult) + hb.gearBonus.leadership,
   };
 }
 
@@ -424,7 +466,7 @@ const appointCurrentHeroId = computed(() => {
 });
 
 function getHeroForGeneral(g) {
-  return getHeroById(g?.heroId, g?.role);
+  return getHeroById(g?.heroId, g?.role, Boolean(g?.isProvisional));
 }
 
 function getOwnedForGeneral(g) {
@@ -437,16 +479,24 @@ function getHeroRarityMeta(hero) {
 }
 
 function roleHoldingHero(heroId) {
-  const found = (army.generals || []).find((g) => g.isUnlocked && g.heroId === heroId);
+  const found = (army.generals || []).find((g) => (g.isUnlocked || g.isProvisional) && g.heroId === heroId);
   return found ? localizeGeneralRole(found.role, 'barracks', found.roleName) : '';
 }
 
 function openAppointPicker(g) {
-  if (!g?.isUnlocked) return;
+  if (!isGeneralActive(g)) return;
   appointRarityFilter.value = 'ALL';
   appointArchFilter.value = 'ALL';
   appointPickerRole.value = g.role;
 }
+
+const appointApprenticeOption = computed(() => {
+  const role = appointPickerRole.value;
+  if (!role) return null;
+  const appId = DEFAULT_APPRENTICE_BY_ROLE[role];
+  if (!appId) return null;
+  return apprenticeCards.value.find((a) => a.id === appId) || null;
+});
 
 function handleSelectHeroForRole(heroCard) {
   const role = appointPickerRole.value;
@@ -738,7 +788,7 @@ onBeforeUnmount(() => {
 
     <nav class="army-tabs">
       <button type="button" :class="{ active: activeTab === 'GENERALS' }" @click="activeTab = 'GENERALS'">
-        <Crown :size="16" /> {{ t('army.tabGenerals', { cur: army.generals.filter((g) => g.isUnlocked).length, total: army.generals.length }) }}
+        <Crown :size="16" /> {{ t('army.tabGenerals', { cur: army.generals.filter((g) => g.isUnlocked || g.isProvisional).length, total: army.generals.length }) }}
       </button>
       <button type="button" class="tab-recruit" :class="{ active: activeTab === 'RECRUIT' }" @click="activeTab = 'RECRUIT'">
         <Sparkles :size="16" /> Điểm Tướng Đài ({{ army.ownedHeroes.length }}/{{ GENERAL_HERO_ROSTER.length }})
@@ -859,27 +909,27 @@ onBeforeUnmount(() => {
         v-for="g in army.generals"
         :key="g.role"
         class="gen-card"
-        :class="{ locked: !g.isUnlocked, 'is-fallen': isGeneralFallen(g) }"
+        :class="{ locked: !isGeneralActive(g), provisional: g.isProvisional, 'is-fallen': isGeneralFallen(g) }"
         :style="{ '--gc': GENERAL_ROLE_META[g.role]?.color || '#d8ae62' }"
       >
         <header class="gen-stage">
           <button
             type="button"
             class="portrait-frame gen-portrait-frame clickable-portrait"
-            :title="g.isUnlocked ? `Xem chi tiết & tứ diện ${getHeroForGeneral(g).name}` : 'Chức vụ chưa mở khóa'"
-            @click="g.isUnlocked ? openHeroShowcase(getHeroForGeneral(g).id, 'ALL') : null"
+            :title="isGeneralActive(g) ? `Xem chi tiết & tứ diện ${getHeroForGeneral(g).name}` : 'Chức vụ chưa mở khóa'"
+            @click="isGeneralActive(g) ? openHeroShowcase(getHeroForGeneral(g).id, isApprenticeHero(getHeroForGeneral(g).id) ? 'APPRENTICE' : 'ALL') : null"
           >
             <img
               :src="getHeroForGeneral(g).portrait"
               :alt="getHeroForGeneral(g).name"
               class="hero-portrait-img"
-              :class="{ locked: !g.isUnlocked, fallen: isGeneralFallen(g) }"
+              :class="{ locked: !isGeneralActive(g), fallen: isGeneralFallen(g) }"
               loading="lazy"
             />
             <span class="portrait-crest">
               <GeneralBannerIcon :role="g.role" :size="20" />
             </span>
-            <span v-if="!g.isUnlocked" class="portrait-lock-seal" aria-hidden="true">
+            <span v-if="!isGeneralActive(g)" class="portrait-lock-seal" aria-hidden="true">
               <Lock :size="16" />
             </span>
             <span v-else-if="isGeneralFallen(g)" class="portrait-fallen-seal">
@@ -891,11 +941,12 @@ onBeforeUnmount(() => {
           <div class="gen-meta">
             <div class="gen-meta-top">
               <span class="role-tag">{{ localizeGeneralRole(g.role, 'barracks', g.roleName) }}</span>
-              <span class="lv-pill">Lv.{{ g.level }}/{{ maxLv }}</span>
+              <span v-if="g.isProvisional" class="prov-pill">🔰 Tạm Quyền</span>
+              <span v-else class="lv-pill">Lv.{{ g.level }}/{{ maxLv }}</span>
             </div>
             <div class="gen-name-line">
-              <h3>{{ g.isUnlocked ? resolveHeroDisplayName(g.customName, getHeroForGeneral(g)) : localizeGeneralRole(g.role, 'barracks', g.roleName) }}</h3>
-              <div v-if="g.isUnlocked" class="gen-head-btns">
+              <h3>{{ isGeneralActive(g) ? (getHeroForGeneral(g).isApprentice ? getHeroForGeneral(g).name : resolveHeroDisplayName(g.customName, getHeroForGeneral(g))) : localizeGeneralRole(g.role, 'barracks', g.roleName) }}</h3>
+              <div v-if="isGeneralActive(g)" class="gen-head-btns">
                 <button
                   v-if="isGeneralFallen(g)"
                   type="button"
@@ -910,17 +961,17 @@ onBeforeUnmount(() => {
                   type="button"
                   class="appoint-btn"
                   :disabled="army.busy"
-                  title="Bổ nhiệm võ tướng khác từ Dàn Võ Tướng lên chức vụ này"
+                  :title="g.isProvisional ? 'Bổ nhiệm Danh Tướng vừa chiêu mộ vào ô Tập Sự này để ra trận ngay!' : 'Bổ nhiệm võ tướng khác từ Dàn Võ Tướng lên chức vụ này'"
                   @click="openAppointPicker(g)"
                 >
-                  ⚔️ Bổ Nhiệm
+                  ⚔️ {{ g.isProvisional ? 'Đổi Tướng' : 'Bổ Nhiệm' }}
                 </button>
               </div>
             </div>
             <p class="gen-focus">
-              <template v-if="g.isUnlocked">
+              <template v-if="isGeneralActive(g)">
                 <span class="rarity-mini-pill" :style="{ color: getHeroRarityMeta(getHeroForGeneral(g)).color, borderColor: getHeroRarityMeta(getHeroForGeneral(g)).border, background: getHeroRarityMeta(getHeroForGeneral(g)).bg }">
-                  {{ getHeroForGeneral(g).rarity }} · {{ getHeroCommandCost(getHeroForGeneral(g)) }}đ
+                  {{ getHeroForGeneral(g).isApprentice ? 'Tập Sự' : getHeroForGeneral(g).rarity }} · {{ getHeroCommandCost(getHeroForGeneral(g)) }}đ
                 </span>
                 <span
                   class="arch-mini-pill"
@@ -928,7 +979,7 @@ onBeforeUnmount(() => {
                 >
                   {{ getHeroArchetype(getHeroForGeneral(g)).icon }} {{ getHeroArchetype(getHeroForGeneral(g)).short }}
                 </span>
-                <span class="stars-mini">{{ '★'.repeat(getOwnedForGeneral(g)?.stars || 1) }}</span>
+                <span v-if="!getHeroForGeneral(g).isApprentice" class="stars-mini">{{ '★'.repeat(getOwnedForGeneral(g)?.stars || 1) }}</span>
               </template>
               <template v-else>
                 {{ GENERAL_ROLE_META[g.role]?.focus }}
@@ -961,6 +1012,9 @@ onBeforeUnmount(() => {
             <Save :size="13" /> {{ t('army.saveShort') }}
           </button>
         </div>
+        <div v-else-if="g.isProvisional" class="rename-row prov-note-row">
+          <span>🔰 <b>Ra trận Tạm Quyền:</b> Mang theo được ngay (có thể đổi bằng tướng chiêu mộ!)</span>
+        </div>
         <div v-else class="rename-row rename-locked" aria-hidden="true">
           <Lock :size="13" />
           <span>Chưa chiêu mộ · Thông số cơ bản đang khóa</span>
@@ -972,7 +1026,7 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- Nội tại khắc chế thực chiến (đã nhân theo Sao hiện tại) -->
-        <div v-if="g.isUnlocked" class="gen-trait-box">
+        <div v-if="isGeneralActive(g)" class="gen-trait-box">
           <div class="gtb-head">
             <b>{{ getGeneralBonuses(g).trait.icon }} {{ getGeneralBonuses(g).trait.name }}</b>
             <span>{{ getGeneralBonuses(g).trait.counterTag }}</span>
@@ -981,7 +1035,7 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- 4 chỉ số thực tế (đã cộng Sao + 3 Món Trang Bị & áp thẳng vào giao tranh!) -->
-        <div class="stats-4 gen-stats" :class="{ 'locked-section': !g.isUnlocked }">
+        <div class="stats-4 gen-stats" :class="{ 'locked-section': !isGeneralActive(g) }">
           <div class="stat-item st-atk">
             <span><Swords :size="11" /> {{ t('army.statAtk') }}</span>
             <b>{{ getEffectiveGeneralStats(g).attack }}</b>
@@ -1035,7 +1089,10 @@ onBeforeUnmount(() => {
         </div>
 
         <footer class="card-foot">
-          <div v-if="!g.isUnlocked" class="lock-banner lock-banner-foot">
+          <div v-if="g.isProvisional" class="lock-banner lock-banner-foot prov-foot-banner">
+            <span>🔰 Đang xuất trận Tạm Quyền · Vượt Chương {{ generalUnlockChapter(g.role) }} để phong chức Chính Thức (mở Nâng Cấp &amp; Kỹ Năng)</span>
+          </div>
+          <div v-else-if="!g.isUnlocked" class="lock-banner lock-banner-foot">
             <Lock :size="15" />
             <span>{{ t('army.unlockGeneral', { ch: generalUnlockChapter(g.role) }) }}</span>
           </div>
@@ -1134,7 +1191,7 @@ onBeforeUnmount(() => {
           <span class="role-tag">🏯 ĐIỂM TƯỚNG ĐÀI TAM QUỐC</span>
           <h3>Chiêu Mộ Danh Tướng — Tụ Nghĩa Thiên Hạ</h3>
           <p>
-            Tỷ lệ công bằng (<b>3 UR · 3 SSR · 4 SR · 3 R</b>):
+            Tỷ lệ công bằng (<b>4 UR · 4 SSR · 4 SR · 4 R</b> — tròn 16 Danh Tướng):
             <b style="color:#fb7185">UR {{ HERO_RARITY_META.UR.rate }}%</b> ·
             <b style="color:#facc15">SSR {{ HERO_RARITY_META.SSR.rate }}%</b> ·
             <b style="color:#c084fc">SR {{ HERO_RARITY_META.SR.rate }}%</b> ·
@@ -1621,6 +1678,38 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="hero-roster-grid">
+          <!-- Tùy chọn nhanh dùng Tướng Tập Sự Miễn Phí (luôn có sẵn cho ô Tiền Phong & Hậu Ứng) -->
+          <button
+            v-if="appointApprenticeOption"
+            type="button"
+            class="hero-pick-card apprentice-pick"
+            :class="{ current: appointCurrentHeroId === appointApprenticeOption.id }"
+            :style="{ '--hc': '#d6a45a' }"
+            :disabled="army.busy"
+            @click="handleSelectHeroForRole(appointApprenticeOption)"
+          >
+            <div class="hpc-ava-box">
+              <img :src="appointApprenticeOption.portrait" :alt="appointApprenticeOption.name" class="hpc-img" decoding="async" />
+              <span class="hpc-rar-tag" style="background: #d6a45a">Tập Sự</span>
+            </div>
+            <div class="hpc-info">
+              <div class="hpc-head-line">
+                <b>🔰 {{ appointApprenticeOption.name }}</b>
+              </div>
+              <div class="vhc-arch-row">
+                <span
+                  class="arch-mini-pill"
+                  :style="{ color: appointApprenticeOption.bonuses.archetype.color, borderColor: appointApprenticeOption.bonuses.archetype.border, background: appointApprenticeOption.bonuses.archetype.bg }"
+                >
+                  {{ appointApprenticeOption.bonuses.archetype.icon }} {{ appointApprenticeOption.bonuses.archetype.short }}
+                </span>
+                <span class="vhc-cost-chip">1đ · Miễn Phí</span>
+              </div>
+              <span class="hpc-title">{{ appointApprenticeOption.bonuses.trait.icon }} {{ appointApprenticeOption.bonuses.trait.name }}</span>
+              <small>{{ appointApprenticeOption.bonuses.trait.description }}</small>
+            </div>
+          </button>
+
           <button
             v-for="hc in filteredAppointCards"
             :key="hc.id"
@@ -5123,5 +5212,40 @@ onBeforeUnmount(() => {
 
 .clickable-portrait:hover .portrait-view-hint {
   opacity: 1;
+}
+
+.gen-card.provisional {
+  border-color: rgba(52, 211, 153, 0.45) !important;
+}
+
+.prov-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.48);
+  color: #6ee7b7;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.prov-note-row {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  background: rgba(16, 185, 129, 0.08);
+  font-size: 11.5px;
+  color: #a7f3d0;
+}
+
+.prov-foot-banner {
+  border-color: rgba(52, 211, 153, 0.42) !important;
+  background: rgba(10, 44, 34, 0.48) !important;
+  color: #a7f3d0 !important;
+  font-size: 11.5px;
+}
+
+.hero-pick-card.apprentice-pick {
+  border-color: rgba(214, 164, 90, 0.55);
+  background: rgba(46, 34, 16, 0.42);
 }
 </style>

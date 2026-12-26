@@ -1,5 +1,8 @@
 import { Router } from 'express';
 import {
+  ALL_PLAYABLE_HERO_BY_ID,
+  APPRENTICE_HERO_BY_ID,
+  DEFAULT_APPRENTICE_BY_ROLE,
   DEFAULT_HERO_BY_ROLE,
   GACHA_PITY_RULES,
   GEAR_SLOTS,
@@ -10,6 +13,8 @@ import {
   STAR_UPGRADE_RULES,
   getGearUpgradeCost,
   getHeroReviveCost,
+  isApprenticeHero,
+  isRoleProvisional,
   resolveHeroDisplayName,
 } from '../../../src/data/generalsRoster.data.js';
 import pool from '../config/db.js';
@@ -159,6 +164,7 @@ async function loadFullProfile(userId, displayName = '') {
   );
 
   const { wallet: heroWallet, ownedHeroes } = await syncHeroWalletAndUnlocks(userId, clearedStages);
+  const ownedHeroIdSet = new Set(ownedHeroes.map((h) => h.heroId));
 
   return {
     campaign: {
@@ -171,15 +177,29 @@ async function loadFullProfile(userId, displayName = '') {
       updatedAt: camp.updated_at,
     },
     generals: genRows.map((g) => {
-      const resolvedHeroId = (g.hero_id && GENERAL_HERO_BY_ID[g.hero_id]) ? g.hero_id : (DEFAULT_HERO_BY_ROLE[g.role] || 'hero_ly_thanh_van');
-      const heroObj = GENERAL_HERO_BY_ID[resolvedHeroId] || GENERAL_HERO_ROSTER[0];
+      const isUnlocked = Boolean(g.is_unlocked);
+      const isProvisional = !isUnlocked && isRoleProvisional(g.role);
+      let resolvedHeroId;
+      if (isProvisional) {
+        if (g.hero_id && (ownedHeroIdSet.has(g.hero_id) || APPRENTICE_HERO_BY_ID[g.hero_id])) {
+          resolvedHeroId = g.hero_id;
+        } else {
+          resolvedHeroId = DEFAULT_APPRENTICE_BY_ROLE[g.role] || 'apprentice_hieu_uy';
+        }
+      } else {
+        resolvedHeroId = (g.hero_id && ALL_PLAYABLE_HERO_BY_ID[g.hero_id])
+          ? g.hero_id
+          : (DEFAULT_HERO_BY_ROLE[g.role] || 'hero_ly_thanh_van');
+      }
+      const heroObj = ALL_PLAYABLE_HERO_BY_ID[resolvedHeroId] || GENERAL_HERO_ROSTER[0];
       return {
         role: g.role,
         roleName: GENERAL_UNLOCK_CHAPTER[g.role]?.roleName || g.role,
         customizableName: Boolean(GENERAL_UNLOCK_CHAPTER[g.role]?.customizableName),
         heroId: resolvedHeroId,
-        customName: resolveHeroDisplayName(g.custom_name, heroObj),
-        isUnlocked: Boolean(g.is_unlocked),
+        customName: isProvisional && heroObj.isApprentice ? heroObj.name : resolveHeroDisplayName(g.custom_name, heroObj),
+        isUnlocked,
+        isProvisional,
         level: Number(g.level),
         stats: {
           attack: Number(g.attack),
@@ -512,32 +532,38 @@ router.post('/citadel/:branchKey/upgrade', requireAuth, async (req, res) => {
   }
 });
 
-// PATCH /api/player/generals/:role/appoint — Bổ nhiệm võ tướng từ Dàn 12 Võ Tướng lên chức vụ đã mở khóa
+// PATCH /api/player/generals/:role/appoint — Bổ nhiệm võ tướng (hoặc Tướng Tập Sự) lên chức vụ chính thức / tạm quyền
 router.patch('/generals/:role/appoint', requireAuth, async (req, res) => {
   try {
     const role = String(req.params.role || '');
     if (!GENERAL_UNLOCK_CHAPTER[role]) return res.status(404).json({ message: 'Không tìm thấy chức vụ tướng.' });
     const heroId = String(req.body?.heroId || '').trim();
-    const hero = GENERAL_HERO_BY_ID[heroId];
+    const hero = ALL_PLAYABLE_HERO_BY_ID[heroId];
     if (!hero) return res.status(400).json({ message: 'Võ tướng không tồn tại trong danh sách.' });
 
     const profileBefore = await loadFullProfile(req.user.id, req.user.displayName);
     const targetRole = profileBefore.generals.find((g) => g.role === role);
-    if (!targetRole?.isUnlocked) {
+    if (!targetRole?.isUnlocked && !targetRole?.isProvisional) {
       return res.status(403).json({ message: 'Chức vụ này chưa được mở khóa. Hãy hoàn thành ải Chiến Dịch để mở!' });
     }
-    const ownsHero = (profileBefore.ownedHeroes || []).some((h) => h.heroId === heroId);
+    const isApp = isApprenticeHero(heroId);
+    const ownsHero = isApp || (profileBefore.ownedHeroes || []).some((h) => h.heroId === heroId);
     if (!ownsHero) {
       return res.status(403).json({ message: `Bạn chưa sở hữu võ tướng ${hero.name}. Hãy vượt ải hoặc Chiêu Mộ tại Điểm Tướng Đài!` });
     }
 
     // Nếu võ tướng này đang giữ 1 chức vụ khác -> hoán đổi vị trí mượt mà để không trùng 1 người giữ 2 chức!
     const prevHeroId = targetRole.heroId || DEFAULT_HERO_BY_ROLE[role];
-    const conflict = profileBefore.generals.find((g) => g.role !== role && g.heroId === heroId);
+    const conflict = !isApp
+      ? profileBefore.generals.find((g) => g.role !== role && (g.isUnlocked || g.isProvisional) && g.heroId === heroId)
+      : null;
     if (conflict) {
+      const swapHeroId = (conflict.isProvisional && isApprenticeHero(prevHeroId))
+        ? prevHeroId
+        : (ALL_PLAYABLE_HERO_BY_ID[prevHeroId] ? prevHeroId : (DEFAULT_APPRENTICE_BY_ROLE[conflict.role] || DEFAULT_HERO_BY_ROLE[conflict.role]));
       await pool.query(
         'UPDATE player_generals SET hero_id = ?, custom_name = ? WHERE user_id = ? AND role = ?',
-        [prevHeroId, GENERAL_HERO_BY_ID[prevHeroId]?.name || null, req.user.id, conflict.role],
+        [swapHeroId, ALL_PLAYABLE_HERO_BY_ID[swapHeroId]?.name || null, req.user.id, conflict.role],
       );
     }
 
