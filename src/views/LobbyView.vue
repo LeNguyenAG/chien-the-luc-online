@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   CheckCircle2,
+  ChevronDown,
   Circle,
   Crown,
   Flame,
@@ -67,11 +68,43 @@ const auth = useAuthStore();
 const mp = useMultiplayerStore();
 
 const lobbyTab = ref('CAMPAIGN'); // 'CAMPAIGN' | 'RANKED' | 'NAVAL' | 'ARMY' | 'HISTORY' | 'FRIENDS' | 'ROOMS'
+const lastPvpTab = ref('RANKED');
+const lastSocialTab = ref('HISTORY');
+
+const activeLobbyGroup = computed(() => {
+  if (lobbyTab.value === 'RANKED' || lobbyTab.value === 'ROOMS') return 'PVP';
+  if (lobbyTab.value === 'ARMY') return 'ARMY';
+  if (lobbyTab.value === 'HISTORY' || lobbyTab.value === 'FRIENDS') return 'SOCIAL';
+  return 'BATTLE';
+});
+
+function selectLobbyTab(tab) {
+  lobbyTab.value = tab;
+  if (tab === 'RANKED' || tab === 'ROOMS') lastPvpTab.value = tab;
+  if (tab === 'HISTORY' || tab === 'FRIENDS') lastSocialTab.value = tab;
+}
+
+function selectLobbyGroup(group) {
+  if (group === 'BATTLE') {
+    lobbyTab.value = 'CAMPAIGN';
+  } else if (group === 'PVP') {
+    lobbyTab.value = lastPvpTab.value || 'RANKED';
+  } else if (group === 'ARMY') {
+    lobbyTab.value = 'ARMY';
+  } else if (group === 'SOCIAL') {
+    if (pendingFriendCount.value > 0 && activeLobbyGroup.value !== 'SOCIAL') {
+      selectLobbyTab('FRIENDS');
+    } else {
+      lobbyTab.value = lastSocialTab.value || 'HISTORY';
+    }
+  }
+}
+
 watch(
   () => mp.pendingLobbyTab,
   (nextTab) => {
     if (nextTab) {
-      lobbyTab.value = nextTab;
+      selectLobbyTab(nextTab);
       mp.pendingLobbyTab = '';
     }
   },
@@ -312,14 +345,6 @@ onBeforeUnmount(() => {
           </div>
         </button>
 
-        <button type="button" class="button ranked-cta-btn" @click="lobbyTab = 'RANKED'">
-          <Flame :size="16" /> {{ t('lobby.ctaRanked') }}
-        </button>
-
-        <button class="button button-secondary" @click="emit('enter-game')">
-          <Swords :size="16" /> {{ t('lobby.ctaSolo') }}
-        </button>
-
         <button class="button button-ghost" :title="t('common.logout')" @click="emit('logout')">
           <LogOut :size="16" /> {{ t('common.logout') }}
         </button>
@@ -454,32 +479,122 @@ onBeforeUnmount(() => {
       </aside>
     </section>
 
-    <!-- TAB CHUYỂN GIỮA BẢN ĐỒ CHIẾN DỊCH & PHÒNG ĐẤU ONLINE -->
+    <!-- THANH ĐIỀU HƯỚNG TỐI GIẢN: 4 NHÓM CHÍNH + THANH CON THEO NHÓM -->
     <template v-else>
-      <nav class="lobby-tabs panel">
-        <button type="button" class="tab-campaign" :class="{ active: lobbyTab === 'CAMPAIGN' }" @click="lobbyTab = 'CAMPAIGN'">
-          <MapIcon :size="16" /> {{ t('lobby.tabCampaign') }}
-        </button>
-        <button type="button" class="ranked-nav-btn" :class="{ active: lobbyTab === 'RANKED' }" @click="lobbyTab = 'RANKED'">
-          <Flame :size="16" /> {{ t('lobby.tabRanked') }}
-        </button>
-        <button type="button" class="tab-naval is-locked" disabled title="Chế độ Thủy Chiến đang hoàn thiện — Sẽ sớm mở">
-          ⚓ Thủy Chiến <span class="tab-soon-tag">🔒 Sẽ sớm mở</span>
-        </button>
-        <button type="button" class="tab-army" :class="{ active: lobbyTab === 'ARMY' }" @click="lobbyTab = 'ARMY'">
-          <Shield :size="16" /> {{ t('lobby.tabArmy') }}
-        </button>
-        <button type="button" class="tab-history" :class="{ active: lobbyTab === 'HISTORY' }" @click="lobbyTab = 'HISTORY'">
-          <Trophy :size="16" /> {{ t('lobby.tabHistory') }}
-        </button>
-        <button type="button" class="tab-friends" :class="{ active: lobbyTab === 'FRIENDS' }" @click="lobbyTab = 'FRIENDS'">
-          <Users :size="16" /> {{ t('lobby.tabFriends') }}
-          <span v-if="pendingFriendCount > 0" class="tab-badge">{{ pendingFriendCount }}</span>
-        </button>
-        <button type="button" class="tab-rooms" :class="{ active: lobbyTab === 'ROOMS' }" @click="lobbyTab = 'ROOMS'">
-          <Users :size="16" /> {{ t('lobby.tabRooms', { count: mp.rooms.length }) }}
-        </button>
-      </nav>
+      <div class="lobby-nav-shell">
+        <nav class="lobby-tabs panel" aria-label="Điều hướng sảnh chính">
+          <button
+            type="button"
+            class="nav-group-btn g-battle"
+            :class="{ active: activeLobbyGroup === 'BATTLE' }"
+            @click="selectLobbyGroup('BATTLE')"
+          >
+            <Swords :size="16" />
+            <span>Chiến Trường</span>
+            <ChevronDown :size="14" class="nav-caret" :class="{ open: activeLobbyGroup === 'BATTLE' }" />
+          </button>
+
+          <button
+            type="button"
+            class="nav-group-btn g-pvp"
+            :class="{ active: activeLobbyGroup === 'PVP' }"
+            @click="selectLobbyGroup('PVP')"
+          >
+            <Flame :size="16" />
+            <span>Đấu Trường</span>
+            <span v-if="mp.rooms.length > 0" class="tab-badge soft">{{ mp.rooms.length }}</span>
+            <ChevronDown :size="14" class="nav-caret" :class="{ open: activeLobbyGroup === 'PVP' }" />
+          </button>
+
+          <button
+            type="button"
+            class="nav-group-btn g-army"
+            :class="{ active: activeLobbyGroup === 'ARMY' }"
+            @click="selectLobbyGroup('ARMY')"
+          >
+            <Shield :size="16" />
+            <span>{{ t('lobby.tabArmy') }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="nav-group-btn g-social"
+            :class="{ active: activeLobbyGroup === 'SOCIAL' }"
+            @click="selectLobbyGroup('SOCIAL')"
+          >
+            <Trophy :size="16" />
+            <span>Cộng Đồng</span>
+            <span v-if="pendingFriendCount > 0" class="tab-badge">{{ pendingFriendCount }}</span>
+            <ChevronDown :size="14" class="nav-caret" :class="{ open: activeLobbyGroup === 'SOCIAL' }" />
+          </button>
+        </nav>
+
+        <!-- Thanh lựa chọn con chỉ hiện khi chọn nhóm có nhiều chế độ -->
+        <div v-if="activeLobbyGroup === 'BATTLE'" class="lobby-subtabs" role="tablist" aria-label="Chế độ chiến trường">
+          <button
+            type="button"
+            class="subtab-btn"
+            :class="{ active: lobbyTab === 'CAMPAIGN' }"
+            @click="selectLobbyTab('CAMPAIGN')"
+          >
+            <MapIcon :size="14" /> {{ t('lobby.tabCampaign') }}
+          </button>
+          <button
+            type="button"
+            class="subtab-btn subtab-action"
+            @click="emit('enter-game')"
+          >
+            <Swords :size="14" /> {{ t('lobby.ctaSolo') }}
+          </button>
+          <button
+            type="button"
+            class="subtab-btn tab-naval is-locked"
+            disabled
+            title="Chế độ Thủy Chiến đang hoàn thiện — Sẽ sớm mở"
+          >
+            ⚓ Thủy Chiến <span class="tab-soon-tag">🔒 Sẽ sớm mở</span>
+          </button>
+        </div>
+
+        <div v-else-if="activeLobbyGroup === 'PVP'" class="lobby-subtabs" role="tablist" aria-label="Chế độ đấu trường">
+          <button
+            type="button"
+            class="subtab-btn"
+            :class="{ active: lobbyTab === 'RANKED' }"
+            @click="selectLobbyTab('RANKED')"
+          >
+            <Flame :size="14" /> {{ t('lobby.tabRanked') }}
+          </button>
+          <button
+            type="button"
+            class="subtab-btn"
+            :class="{ active: lobbyTab === 'ROOMS' }"
+            @click="selectLobbyTab('ROOMS')"
+          >
+            <Users :size="14" /> {{ t('lobby.tabRooms', { count: mp.rooms.length }) }}
+          </button>
+        </div>
+
+        <div v-else-if="activeLobbyGroup === 'SOCIAL'" class="lobby-subtabs" role="tablist" aria-label="Cộng đồng và xếp hạng">
+          <button
+            type="button"
+            class="subtab-btn"
+            :class="{ active: lobbyTab === 'HISTORY' }"
+            @click="selectLobbyTab('HISTORY')"
+          >
+            <Trophy :size="14" /> {{ t('lobby.tabHistory') }}
+          </button>
+          <button
+            type="button"
+            class="subtab-btn"
+            :class="{ active: lobbyTab === 'FRIENDS' }"
+            @click="selectLobbyTab('FRIENDS')"
+          >
+            <Users :size="14" /> {{ t('lobby.tabFriends') }}
+            <span v-if="pendingFriendCount > 0" class="tab-badge">{{ pendingFriendCount }}</span>
+          </button>
+        </div>
+      </div>
 
       <CampaignMap
         v-if="lobbyTab === 'CAMPAIGN'"
@@ -847,8 +962,15 @@ onBeforeUnmount(() => {
   padding: 24px;
 }
 
+.lobby-nav-shell {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  max-width: 100%;
+}
+
 .lobby-tabs {
-  padding: 7px;
+  padding: 6px;
   display: inline-flex;
   flex-wrap: wrap;
   gap: 7px;
@@ -856,51 +978,116 @@ onBeforeUnmount(() => {
   max-width: 100%;
 }
 
-.lobby-tabs button {
+.lobby-tabs .nav-group-btn {
   --t1: #b83227;
   --t2: #d48224;
   position: relative;
   min-height: 42px;
-  padding: 0 17px;
+  padding: 0 18px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  border: 1px solid color-mix(in srgb, var(--t1) 50%, var(--t2));
+  border: 1px solid color-mix(in srgb, var(--t1) 46%, var(--t2));
   border-radius: var(--radius-chamfer);
-  background: linear-gradient(120deg, color-mix(in srgb, var(--t1) 24%, #131824), color-mix(in srgb, var(--t2) 24%, #101520));
+  background: linear-gradient(120deg, color-mix(in srgb, var(--t1) 20%, #131824), color-mix(in srgb, var(--t2) 20%, #101520));
   color: #f4ebd8;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 750;
   cursor: pointer;
   transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
-.lobby-tabs button:nth-child(1) { --t1: #b83227; --t2: #d47c24; }
-.lobby-tabs button:nth-child(2) { --t1: #d47c24; --t2: #d8ac2e; }
-.lobby-tabs button:nth-child(3) { --t1: #c2a028; --t2: #1f9b76; }
-.lobby-tabs button:nth-child(4) { --t1: #1f9b76; --t2: #1c8cb0; }
-.lobby-tabs button:nth-child(5) { --t1: #1c8cb0; --t2: #3468c2; }
-.lobby-tabs button:nth-child(6) { --t1: #3468c2; --t2: #7248c4; }
-.lobby-tabs button:nth-child(7) { --t1: #7248c4; --t2: #be386e; }
+.lobby-tabs .g-battle { --t1: #b83227; --t2: #d47c24; }
+.lobby-tabs .g-pvp { --t1: #d46b24; --t2: #d8a82e; }
+.lobby-tabs .g-army { --t1: #1f9b76; --t2: #1c8cb0; }
+.lobby-tabs .g-social { --t1: #2f68c2; --t2: #7248c4; }
 
-.lobby-tabs button:hover {
+.lobby-tabs .nav-group-btn:hover {
   color: #ffffff;
   border-color: color-mix(in srgb, var(--t2) 72%, #fff3d1);
-  background: linear-gradient(120deg, color-mix(in srgb, var(--t1) 44%, #141926), color-mix(in srgb, var(--t2) 44%, #121722));
-  transform: translateY(-1.5px);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--t1) 40%, #141926), color-mix(in srgb, var(--t2) 40%, #121722));
+  transform: translateY(-1px);
 }
 
-.lobby-tabs button:active {
+.lobby-tabs .nav-group-btn:active {
   transform: translateY(1px) scale(0.98);
 }
 
-.lobby-tabs button.active {
+.lobby-tabs .nav-group-btn.active {
   color: #ffffff;
   border-color: color-mix(in srgb, var(--t2) 55%, #fff5d6);
   background: linear-gradient(120deg, var(--t1), var(--t2));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 6px 16px color-mix(in srgb, var(--t1) 36%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 6px 16px color-mix(in srgb, var(--t1) 34%, transparent);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 }
+
+.nav-caret {
+  opacity: 0.72;
+  transition: transform 0.18s ease, opacity 0.18s ease;
+}
+
+.nav-caret.open {
+  opacity: 1;
+  transform: rotate(180deg);
+}
+
+.lobby-subtabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: var(--radius-chamfer);
+  border: 1px solid rgba(230, 184, 92, 0.22);
+  background: rgba(12, 16, 26, 0.88);
+  max-width: 100%;
+}
+
+.subtab-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  background: rgba(24, 31, 46, 0.72);
+  color: #d6cbb8;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.subtab-btn:not(:disabled):hover {
+  color: #fff8e7;
+  border-color: rgba(230, 184, 92, 0.55);
+  background: rgba(38, 48, 70, 0.88);
+}
+
+.subtab-btn:not(:disabled):active {
+  transform: scale(0.98);
+}
+
+.subtab-btn.active {
+  color: #fff9ec;
+  border-color: rgba(245, 200, 108, 0.78);
+  background: linear-gradient(120deg, rgba(184, 128, 36, 0.42), rgba(214, 152, 42, 0.28));
+  box-shadow: inset 0 1px 0 rgba(255, 240, 204, 0.26);
+}
+
+.subtab-btn.subtab-action {
+  color: #b7f5de;
+  border-color: rgba(45, 196, 148, 0.42);
+  background: rgba(18, 78, 62, 0.36);
+}
+
+.subtab-btn.subtab-action:hover {
+  color: #e6fff5;
+  border-color: rgba(74, 226, 176, 0.72);
+  background: rgba(22, 104, 82, 0.52);
+}
+
 .tab-badge {
   min-width: 18px;
   height: 18px;
@@ -912,6 +1099,12 @@ onBeforeUnmount(() => {
   font-weight: 800;
   display: inline-grid;
   place-items: center;
+}
+
+.tab-badge.soft {
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(255, 240, 204, 0.36);
+  color: #fff6de;
 }
 
 .ranked-cta-btn {
@@ -1672,22 +1865,33 @@ onBeforeUnmount(() => {
   .naval-hub-panel {
     padding: 14px;
   }
-  .lobby-tabs {
+  .lobby-nav-shell {
+    width: 100%;
+    justify-items: stretch;
+  }
+  .lobby-tabs,
+  .lobby-subtabs {
     display: flex;
     width: 100%;
     flex-wrap: nowrap;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
-    padding: 7px 20px 7px 8px;
+    padding: 6px 16px 6px 6px;
     scroll-padding-inline: 10px;
   }
-  .lobby-tabs::-webkit-scrollbar {
+  .lobby-tabs::-webkit-scrollbar,
+  .lobby-subtabs::-webkit-scrollbar {
     display: none;
   }
-  .lobby-tabs button {
+  .lobby-tabs .nav-group-btn {
     flex: 0 0 auto;
     min-height: 44px;
+    white-space: nowrap;
+  }
+  .subtab-btn {
+    flex: 0 0 auto;
+    min-height: 40px;
     white-space: nowrap;
   }
   .lobby-user-bar .button {

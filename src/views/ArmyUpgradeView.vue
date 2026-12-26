@@ -8,6 +8,7 @@ import {
   CalendarCheck,
   Castle,
   Check,
+  ChevronDown,
   Coins,
   Compass,
   Crown,
@@ -98,7 +99,29 @@ const army = useArmyStore();
 const campaign = useCampaignStore();
 const strategy = useStrategyStore();
 
-const activeTab = ref('GENERALS'); // 'GENERALS' | 'UNITS' | 'CITADEL' | 'DOCTRINE' | 'CAMPAIGN_UPGRADE'
+const activeTab = ref('GENERALS'); // 'GENERALS' | 'RECRUIT' | 'UNITS' | 'CITADEL' | 'DOCTRINE' | 'CAMPAIGN_UPGRADE'
+const lastHeroTab = ref('GENERALS');
+const lastForceTab = ref('UNITS');
+const lastStrategyTab = ref('DOCTRINE');
+
+const activeArmyGroup = computed(() => {
+  if (activeTab.value === 'UNITS' || activeTab.value === 'CITADEL') return 'FORCES';
+  if (activeTab.value === 'DOCTRINE' || activeTab.value === 'CAMPAIGN_UPGRADE') return 'STRATEGY';
+  return 'HEROES';
+});
+
+function selectArmyTab(tab) {
+  activeTab.value = tab;
+  if (tab === 'GENERALS' || tab === 'RECRUIT') lastHeroTab.value = tab;
+  else if (tab === 'UNITS' || tab === 'CITADEL') lastForceTab.value = tab;
+  else if (tab === 'DOCTRINE' || tab === 'CAMPAIGN_UPGRADE') lastStrategyTab.value = tab;
+}
+
+function selectArmyGroup(group) {
+  if (group === 'HEROES') activeTab.value = lastHeroTab.value || 'GENERALS';
+  else if (group === 'FORCES') activeTab.value = lastForceTab.value || 'UNITS';
+  else if (group === 'STRATEGY') activeTab.value = lastStrategyTab.value || 'DOCTRINE';
+}
 const currentMerit = computed(() => strategy.computeMerit(army, campaign));
 const rankProgress = computed(() => strategy.resolveRank(currentMerit.value));
 const activeDoctrine = computed(() => strategy.getActiveDoctrine());
@@ -786,30 +809,107 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <nav class="army-tabs">
-      <button type="button" :class="{ active: activeTab === 'GENERALS' }" @click="activeTab = 'GENERALS'">
-        <Crown :size="16" /> {{ t('army.tabGenerals', { cur: army.generals.filter((g) => g.isUnlocked || g.isProvisional).length, total: army.generals.length }) }}
-      </button>
-      <button type="button" class="tab-recruit" :class="{ active: activeTab === 'RECRUIT' }" @click="activeTab = 'RECRUIT'">
-        <Sparkles :size="16" /> Điểm Tướng Đài ({{ army.ownedHeroes.length }}/{{ GENERAL_HERO_ROSTER.length }})
-        <span v-if="hasRecruitAlert" class="afford-dot" />
-      </button>
-      <button type="button" :class="{ active: activeTab === 'UNITS' }" @click="activeTab = 'UNITS'">
-        <Swords :size="16" /> {{ t('army.tabUnits', { cur: army.units.filter((u) => u.isUnlocked).length, total: army.units.length }) }}
-      </button>
-      <button type="button" :class="{ active: activeTab === 'CITADEL' }" @click="activeTab = 'CITADEL'">
-        <Castle :size="16" /> {{ t('citadel.tabTitle') }}
-        <span v-if="canAffordCitadel" class="afford-dot" />
-      </button>
-      <button type="button" class="tab-doctrine" :class="{ active: activeTab === 'DOCTRINE' }" @click="activeTab = 'DOCTRINE'">
-        <Compass :size="16" /> Binh Pháp Trận Đồ
-        <span v-if="canCheckin" class="afford-dot" />
-      </button>
-      <button type="button" :class="{ active: activeTab === 'CAMPAIGN_UPGRADE' }" @click="activeTab = 'CAMPAIGN_UPGRADE'">
-        <ArrowUpCircle :size="16" /> {{ t('army.tabCampaignUpgrade') }}
-        <span v-if="campaign.canAffordAny" class="afford-dot" />
-      </button>
-    </nav>
+    <div class="army-nav-shell">
+      <nav class="army-tabs" aria-label="Nhóm mục Quân Doanh">
+        <button
+          type="button"
+          class="army-group-btn g-heroes"
+          :class="{ active: activeArmyGroup === 'HEROES' }"
+          @click="selectArmyGroup('HEROES')"
+        >
+          <Crown :size="16" />
+          <span>Tướng Lĩnh</span>
+          <span v-if="hasRecruitAlert" class="afford-dot" />
+          <ChevronDown :size="14" class="nav-caret" :class="{ open: activeArmyGroup === 'HEROES' }" />
+        </button>
+
+        <button
+          type="button"
+          class="army-group-btn g-forces"
+          :class="{ active: activeArmyGroup === 'FORCES' }"
+          @click="selectArmyGroup('FORCES')"
+        >
+          <Swords :size="16" />
+          <span>Quân Lực &amp; Thành Trì</span>
+          <span v-if="canAffordCitadel" class="afford-dot" />
+          <ChevronDown :size="14" class="nav-caret" :class="{ open: activeArmyGroup === 'FORCES' }" />
+        </button>
+
+        <button
+          type="button"
+          class="army-group-btn g-strategy"
+          :class="{ active: activeArmyGroup === 'STRATEGY' }"
+          @click="selectArmyGroup('STRATEGY')"
+        >
+          <Compass :size="16" />
+          <span>Chiến Lược</span>
+          <span v-if="canCheckin || campaign.canAffordAny" class="afford-dot" />
+          <ChevronDown :size="14" class="nav-caret" :class="{ open: activeArmyGroup === 'STRATEGY' }" />
+        </button>
+      </nav>
+
+      <!-- Thanh con chỉ hiện 2 mục của nhóm đang chọn -->
+      <div v-if="activeArmyGroup === 'HEROES'" class="army-subtabs" role="tablist">
+        <button
+          type="button"
+          class="army-sub-btn"
+          :class="{ active: activeTab === 'GENERALS' }"
+          @click="selectArmyTab('GENERALS')"
+        >
+          <Crown :size="14" /> {{ t('army.tabGenerals', { cur: army.generals.filter((g) => g.isUnlocked || g.isProvisional).length, total: army.generals.length }) }}
+        </button>
+        <button
+          type="button"
+          class="army-sub-btn"
+          :class="{ active: activeTab === 'RECRUIT' }"
+          @click="selectArmyTab('RECRUIT')"
+        >
+          <Sparkles :size="14" /> Điểm Tướng Đài ({{ army.ownedHeroes.length }}/{{ GENERAL_HERO_ROSTER.length }})
+          <span v-if="hasRecruitAlert" class="afford-dot" />
+        </button>
+      </div>
+
+      <div v-else-if="activeArmyGroup === 'FORCES'" class="army-subtabs" role="tablist">
+        <button
+          type="button"
+          class="army-sub-btn"
+          :class="{ active: activeTab === 'UNITS' }"
+          @click="selectArmyTab('UNITS')"
+        >
+          <Swords :size="14" /> {{ t('army.tabUnits', { cur: army.units.filter((u) => u.isUnlocked).length, total: army.units.length }) }}
+        </button>
+        <button
+          type="button"
+          class="army-sub-btn"
+          :class="{ active: activeTab === 'CITADEL' }"
+          @click="selectArmyTab('CITADEL')"
+        >
+          <Castle :size="14" /> {{ t('citadel.tabTitle') }}
+          <span v-if="canAffordCitadel" class="afford-dot" />
+        </button>
+      </div>
+
+      <div v-else class="army-subtabs" role="tablist">
+        <button
+          type="button"
+          class="army-sub-btn"
+          :class="{ active: activeTab === 'DOCTRINE' }"
+          @click="selectArmyTab('DOCTRINE')"
+        >
+          <Compass :size="14" /> Binh Pháp Trận Đồ
+          <span v-if="canCheckin" class="afford-dot" />
+        </button>
+        <button
+          type="button"
+          class="army-sub-btn"
+          :class="{ active: activeTab === 'CAMPAIGN_UPGRADE' }"
+          @click="selectArmyTab('CAMPAIGN_UPGRADE')"
+        >
+          <ArrowUpCircle :size="14" /> {{ t('army.tabCampaignUpgrade') }}
+          <span v-if="campaign.canAffordAny" class="afford-dot" />
+        </button>
+      </div>
+    </div>
 
     <div v-if="army.error" class="alert alert-error army-alert">{{ army.error }}</div>
     <div v-else-if="army.notice" class="alert alert-success army-alert">{{ army.notice }}</div>
@@ -2504,6 +2604,13 @@ onBeforeUnmount(() => {
   }
 }
 
+.army-nav-shell {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  max-width: 100%;
+}
+
 .army-tabs {
   display: inline-flex;
   flex-wrap: wrap;
@@ -2511,22 +2618,22 @@ onBeforeUnmount(() => {
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: var(--radius-chamfer);
-  background: rgba(9, 13, 21, 0.72);
+  background: rgba(9, 13, 21, 0.78);
   justify-self: start;
   max-width: 100%;
 }
 
-.army-tabs button {
+.army-tabs .army-group-btn {
   --t1: #b83227;
   --t2: #d48224;
   min-height: 40px;
-  padding: 0 16px;
+  padding: 0 17px;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  border: 1px solid color-mix(in srgb, var(--t1) 50%, var(--t2));
+  gap: 8px;
+  border: 1px solid color-mix(in srgb, var(--t1) 46%, var(--t2));
   border-radius: var(--radius-chamfer);
-  background: linear-gradient(120deg, color-mix(in srgb, var(--t1) 24%, #131824), color-mix(in srgb, var(--t2) 24%, #101520));
+  background: linear-gradient(120deg, color-mix(in srgb, var(--t1) 20%, #131824), color-mix(in srgb, var(--t2) 20%, #101520));
   color: #f4ebd8;
   font-size: 13px;
   font-weight: 750;
@@ -2534,29 +2641,82 @@ onBeforeUnmount(() => {
   transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
-.army-tabs button:nth-child(1) { --t1: #b83227; --t2: #d48224; }
-.army-tabs button:nth-child(2) { --t1: #d48224; --t2: #c4a428; }
-.army-tabs button:nth-child(3) { --t1: #a89f26; --t2: #1f9b76; }
-.army-tabs button:nth-child(4) { --t1: #1f9b76; --t2: #2e6cc4; }
-.army-tabs button:nth-child(5) { --t1: #2e6cc4; --t2: #8846c8; }
+.army-tabs .g-heroes { --t1: #b83227; --t2: #d48224; }
+.army-tabs .g-forces { --t1: #1f9b76; --t2: #2e6cc4; }
+.army-tabs .g-strategy { --t1: #3b5ec9; --t2: #8846c8; }
 
-.army-tabs button:hover {
+.army-tabs .army-group-btn:hover {
   color: #ffffff;
   border-color: color-mix(in srgb, var(--t2) 72%, #fff3d1);
-  background: linear-gradient(120deg, color-mix(in srgb, var(--t1) 44%, #141926), color-mix(in srgb, var(--t2) 44%, #121722));
-  transform: translateY(-1.5px);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--t1) 40%, #141926), color-mix(in srgb, var(--t2) 40%, #121722));
+  transform: translateY(-1px);
 }
 
-.army-tabs button:active {
+.army-tabs .army-group-btn:active {
   transform: translateY(1px) scale(0.98);
 }
 
-.army-tabs button.active {
+.army-tabs .army-group-btn.active {
   color: #ffffff;
   border-color: color-mix(in srgb, var(--t2) 55%, #fff5d6);
   background: linear-gradient(120deg, var(--t1), var(--t2));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 6px 16px color-mix(in srgb, var(--t1) 36%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 6px 16px color-mix(in srgb, var(--t1) 34%, transparent);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.army-tabs .nav-caret {
+  opacity: 0.72;
+  transition: transform 0.18s ease, opacity 0.18s ease;
+}
+
+.army-tabs .nav-caret.open {
+  opacity: 1;
+  transform: rotate(180deg);
+}
+
+.army-subtabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: var(--radius-chamfer);
+  border: 1px solid rgba(230, 184, 92, 0.22);
+  background: rgba(12, 16, 26, 0.88);
+  max-width: 100%;
+}
+
+.army-sub-btn {
+  min-height: 35px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  background: rgba(24, 31, 46, 0.72);
+  color: #d6cbb8;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+}
+
+.army-sub-btn:hover {
+  color: #fff8e7;
+  border-color: rgba(230, 184, 92, 0.55);
+  background: rgba(38, 48, 70, 0.88);
+}
+
+.army-sub-btn:active {
+  transform: scale(0.98);
+}
+
+.army-sub-btn.active {
+  color: #fff9ec;
+  border-color: rgba(245, 200, 108, 0.78);
+  background: linear-gradient(120deg, rgba(184, 128, 36, 0.42), rgba(214, 152, 42, 0.28));
+  box-shadow: inset 0 1px 0 rgba(255, 240, 204, 0.26);
 }
 
 .army-alert {
@@ -3491,22 +3651,33 @@ onBeforeUnmount(() => {
   .army-shell {
     padding: 14px;
   }
-  .army-tabs {
+  .army-nav-shell {
+    width: 100%;
+    justify-items: stretch;
+  }
+  .army-tabs,
+  .army-subtabs {
     display: flex;
     width: 100%;
     flex-wrap: nowrap;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
-    padding: 6px 18px 6px 6px;
+    padding: 6px 16px 6px 6px;
     scroll-padding-inline: 10px;
   }
-  .army-tabs::-webkit-scrollbar {
+  .army-tabs::-webkit-scrollbar,
+  .army-subtabs::-webkit-scrollbar {
     display: none;
   }
-  .army-tabs button {
+  .army-tabs .army-group-btn {
     flex: 0 0 auto;
     min-height: 44px;
+    white-space: nowrap;
+  }
+  .army-sub-btn {
+    flex: 0 0 auto;
+    min-height: 40px;
     white-space: nowrap;
   }
   .portrait-frame {
