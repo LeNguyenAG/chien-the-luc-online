@@ -35,7 +35,7 @@ import { useAuthStore } from '../stores/auth.store.js';
 import { useMultiplayerStore } from '../stores/multiplayer.store.js';
 import { useCampaignStore } from '../stores/campaign.store.js';
 import { useArmyStore } from '../stores/army.store.js';
-import { buildFreshBotGeneralsFromRoster, computeHeroPowerBonuses, evaluateLineupSynergy, getHeroById, REVIVE_ELIXIR_META } from '../data/generalsRoster.data.js';
+import { buildFreshBotGeneralsFromRoster, computeHeroPowerBonuses, evaluateLineupSynergy, getHeroById, resolveHeroDisplayName, REVIVE_ELIXIR_META } from '../data/generalsRoster.data.js';
 import { useStrategyStore } from '../stores/strategy.store.js';
 import RankBadge from '../components/icons/RankBadge.vue';
 import {
@@ -1297,7 +1297,7 @@ const battleConfig = computed(() => {
             role: ag.role,
             heroId: hero.id,
             archetype: hero.archetype,
-            name: ag.customName || hero.name,
+            name: resolveHeroDisplayName(ag.customName, hero),
             portrait: hero.portrait,
             rarity: hero.rarity,
             stars: hb.stars,
@@ -1473,7 +1473,7 @@ const battleConfig = computed(() => {
             role: ag.role,
             heroId: hero.id,
             archetype: hero.archetype,
-            name: ag.customName || hero.name,
+            name: resolveHeroDisplayName(ag.customName, hero),
             portrait: hero.portrait,
             rarity: hero.rarity,
             stars: hb.stars,

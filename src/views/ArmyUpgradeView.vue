@@ -65,10 +65,12 @@ import {
   getHeroById,
   getHeroCommandCost,
   getHeroReviveCost,
+  resolveHeroDisplayName,
 } from '../data/generalsRoster.data.js';
 import { useArmyStore } from '../stores/army.store.js';
 import { useCampaignStore } from '../stores/campaign.store.js';
 import { TACTICAL_DOCTRINES, useStrategyStore } from '../stores/strategy.store.js';
+import HeroShowcaseModal from '../components/HeroShowcaseModal.vue';
 import UpgradeModal from '../components/UpgradeModal.vue';
 import LoadingState from '../components/LoadingState.vue';
 import SpritePortrait from '../components/SpritePortrait.vue';
@@ -124,10 +126,21 @@ const adCountdown = ref(5);
 const adClaiming = ref(false);
 let adTimerHandle = null;
 
+const showcaseSource = ref('ALL'); // 'ALL' | 'VAULT' — để mũi tên trái/phải duyệt đúng danh sách đang xem
+const showcaseHeroes = computed(() =>
+  showcaseSource.value === 'VAULT' && filteredVaultCards.value.length ? filteredVaultCards.value : heroVaultCards.value,
+);
+
+function openHeroShowcase(heroId, source = 'ALL') {
+  if (!heroId) return;
+  showcaseSource.value = source;
+  inspectHeroId.value = heroId;
+}
+
 const AD_TACTICAL_TIPS = Object.freeze([
   '⚔️ Mẹo chiến thuật: Tướng R 5★ đúng hệ khắc chế (+22% Công) đủ sức kìm chân tướng UR 2★ trên chiến trường!',
   '🛡️ Mẹo bảo toàn tướng: Khi thế trận sắp thua mà danh tướng vẫn còn sống, hãy Đầu Hàng kịp lúc để đưa toàn bộ tướng rút lui an toàn!',
-  '🌿 Mẹo khắc chế: Tô Vân Khanh giảm tới 68% sát thương Hỏa Công, còn Diệp Linh Nhi giúp tháp thành miễn phạt Đêm Không Trăng!',
+  '🌿 Mẹo khắc chế: Mã Lương giảm tới 68% sát thương Hỏa Công, còn Hoàng Nguyệt Anh giúp tháp thành miễn phạt Đêm Không Trăng!',
 ]);
 const adTipText = ref(AD_TACTICAL_TIPS[0]);
 
@@ -578,7 +591,8 @@ const pickerSkills = computed(() => {
 
 function getDraftName(g) {
   if (nameDrafts[g.role] === undefined) {
-    nameDrafts[g.role] = g.customName ? localizeGeneralRole(g.customName, 'barracks', g.customName) : localizeGeneralRole(g.role, 'barracks', g.roleName);
+    const hero = getHeroForGeneral(g);
+    nameDrafts[g.role] = g.isUnlocked ? resolveHeroDisplayName(g.customName, hero) : localizeGeneralRole(g.role, 'barracks', g.roleName);
   }
   return nameDrafts[g.role];
 }
@@ -636,7 +650,8 @@ async function refresh() {
   try {
     await army.fetchProfile();
     for (const g of army.generals) {
-      nameDrafts[g.role] = g.customName ? localizeGeneralRole(g.customName, 'barracks', g.customName) : localizeGeneralRole(g.role, 'barracks', g.roleName);
+      const hero = getHeroForGeneral(g);
+      nameDrafts[g.role] = g.isUnlocked ? resolveHeroDisplayName(g.customName, hero) : localizeGeneralRole(g.role, 'barracks', g.roleName);
     }
   } catch { /* error shown in banner */ }
 }
@@ -848,7 +863,12 @@ onBeforeUnmount(() => {
         :style="{ '--gc': GENERAL_ROLE_META[g.role]?.color || '#d8ae62' }"
       >
         <header class="gen-stage">
-          <div class="portrait-frame gen-portrait-frame">
+          <button
+            type="button"
+            class="portrait-frame gen-portrait-frame clickable-portrait"
+            :title="g.isUnlocked ? `Xem chi tiết & tứ diện ${getHeroForGeneral(g).name}` : 'Chức vụ chưa mở khóa'"
+            @click="g.isUnlocked ? openHeroShowcase(getHeroForGeneral(g).id, 'ALL') : null"
+          >
             <img
               :src="getHeroForGeneral(g).portrait"
               :alt="getHeroForGeneral(g).name"
@@ -865,7 +885,8 @@ onBeforeUnmount(() => {
             <span v-else-if="isGeneralFallen(g)" class="portrait-fallen-seal">
               🕯️ TỬ TRẬN
             </span>
-          </div>
+            <span v-else class="portrait-view-hint">👁️ Tứ Diện</span>
+          </button>
 
           <div class="gen-meta">
             <div class="gen-meta-top">
@@ -873,7 +894,7 @@ onBeforeUnmount(() => {
               <span class="lv-pill">Lv.{{ g.level }}/{{ maxLv }}</span>
             </div>
             <div class="gen-name-line">
-              <h3>{{ g.isUnlocked ? (g.customName || getHeroForGeneral(g).name) : localizeGeneralRole(g.role, 'barracks', g.roleName) }}</h3>
+              <h3>{{ g.isUnlocked ? resolveHeroDisplayName(g.customName, getHeroForGeneral(g)) : localizeGeneralRole(g.role, 'barracks', g.roleName) }}</h3>
               <div v-if="g.isUnlocked" class="gen-head-btns">
                 <button
                   v-if="isGeneralFallen(g)"
@@ -1157,8 +1178,8 @@ onBeforeUnmount(() => {
       <!-- 3. TỦ VÕ TƯỚNG (13 VÕ TƯỚNG CÂN BẰNG 4 PHẨM CHẤT: THIÊN PHÚ · SAO · 3 Ô TRANG BỊ) -->
       <section class="rh-vault">
         <div class="rh-vault-head">
-          <h4>📚 Tủ Võ Tướng ({{ army.ownedHeroes.length }}/{{ GENERAL_HERO_ROSTER.length }} Đã Sở Hữu)</h4>
-          <small>Bấm vào võ tướng đã sở hữu để <b>Đột Phá Sao (1★–5★)</b> &amp; <b>Rèn 3 Món Trang Bị</b></small>
+          <h4>📚 Tủ Võ Tướng Chính Sử ({{ army.ownedHeroes.length }}/{{ GENERAL_HERO_ROSTER.length }} Đã Sở Hữu)</h4>
+          <small>Bấm vào bất kỳ danh tướng nào để mở <b>Danh Tướng Lục (Tứ Diện · Chi Tiết · Đột Phá Sao · Rèn Trang Bị)</b></small>
         </div>
         <div class="filter-rows-wrap">
           <div class="rar-filter-bar">
@@ -1198,7 +1219,7 @@ onBeforeUnmount(() => {
             class="vault-hero-card"
             :class="{ locked: !hc.isOwned, 'can-up': hc.canStarUp, 'is-fallen': hc.isFallen }"
             :style="{ '--rc': hc.rMeta.color, '--rb': hc.rMeta.border, '--rg': hc.rMeta.glow }"
-            @click="hc.isOwned ? (hc.isFallen ? openReviveModal(hc.id) : (inspectHeroId = hc.id)) : null"
+            @click="openHeroShowcase(hc.id, 'VAULT')"
           >
             <div class="vhc-ava-wrap">
               <img :src="hc.portrait" :alt="hc.name" class="vhc-img" :class="{ fallen: hc.isFallen }" decoding="async" />
@@ -1642,148 +1663,21 @@ onBeforeUnmount(() => {
     </Transition>
     </Teleport>
 
-    <!-- MODAL BỒI DƯỠNG VÕ TƯỚNG: THIÊN PHÚ · ĐỘT PHÁ SAO (1★-5★) · RÈN 3 Ô TRANG BỊ -->
-    <Teleport to="body">
-    <Transition name="float-pop" :duration="{ enter: 240, leave: 170 }">
-    <div v-if="inspectedHeroCard" class="army-float-backdrop" @click.self="inspectHeroId = null">
-      <div class="army-float-modal hero-detail-modal">
-        <header class="afm-head">
-          <div class="hdm-head-left">
-            <img :src="inspectedHeroCard.portrait" :alt="inspectedHeroCard.name" class="hdm-ava" decoding="async" :style="{ borderColor: inspectedHeroCard.rMeta.color }" />
-            <div>
-              <div class="hdm-badges">
-                <span class="rarity-mini-pill" :style="{ color: inspectedHeroCard.rMeta.color, borderColor: inspectedHeroCard.rMeta.border, background: inspectedHeroCard.rMeta.bg }">{{ inspectedHeroCard.rarity }} · {{ inspectedHeroCard.rMeta.label }}</span>
-                <span class="vhc-stars big">{{ '★'.repeat(inspectedHeroCard.stars) }}{{ '☆'.repeat(5 - inspectedHeroCard.stars) }}</span>
-              </div>
-              <h3>{{ inspectedHeroCard.name }} <small>— {{ inspectedHeroCard.title }}</small></h3>
-              <span class="hdm-bio">{{ inspectedHeroCard.bio }}</span>
-            </div>
-          </div>
-          <button type="button" class="icon-button" @click="inspectHeroId = null"><X :size="16" /></button>
-        </header>
-
-        <!-- Banner Hồi Sinh nếu đang Tử Trận -->
-        <div v-if="inspectedHeroCard.isFallen" class="hdm-fallen-banner">
-          <div>
-            <b>🕯️ Võ Tướng Đang Tử Trận</b>
-            <small>{{ inspectedHeroCard.fallenReason || 'Ngã xuống nơi sa trường' }} — cần dùng {{ REVIVE_ELIXIR_META.icon }} {{ REVIVE_ELIXIR_META.name }} để trở lại đội hình!</small>
-          </div>
-          <button
-            type="button"
-            class="revive-btn lg"
-            @click="inspectHeroId = null; openReviveModal(inspectedHeroCard.id)"
-          >
-            {{ REVIVE_ELIXIR_META.icon }} Mở Hồi Hồn Đàn
-          </button>
-        </div>
-
-        <!-- Hệ Khắc Chế & Nội Tại Thực Chiến -->
-        <div class="hdm-section counter-trait-box">
-          <div class="hdm-sec-title">
-            <span>
-              <span
-                class="arch-mini-pill"
-                :style="{ color: inspectedHeroCard.bonuses.archetype.color, borderColor: inspectedHeroCard.bonuses.archetype.border, background: inspectedHeroCard.bonuses.archetype.bg }"
-              >
-                {{ inspectedHeroCard.bonuses.archetype.icon }} Hệ {{ inspectedHeroCard.bonuses.archetype.label }}
-              </span>
-              &nbsp;{{ inspectedHeroCard.bonuses.trait.icon }} <b>{{ inspectedHeroCard.bonuses.trait.name }}</b>
-            </span>
-            <small>Điểm Chỉ Huy: <b>{{ inspectedHeroCard.bonuses.commandCost }}đ</b> · Hệ số Nội Tại: ×{{ inspectedHeroCard.bonuses.trait.scale.toFixed(2) }}</small>
-          </div>
-          <p class="hdm-trait-desc">{{ inspectedHeroCard.bonuses.trait.description }}</p>
-          <div class="hdm-counter-meta">
-            <template v-if="inspectedHeroCard.bonuses.archetype.counters">
-              <span class="hcm-good">
-                ✅ Khắc hệ: <b>{{ HERO_ARCHETYPES[inspectedHeroCard.bonuses.archetype.counters].icon }} {{ HERO_ARCHETYPES[inspectedHeroCard.bonuses.archetype.counters].label }}</b> (+22% Công / -16% Địch)
-              </span>
-              <span class="hcm-bad">
-                ⚠️ Bị khắc: <b>{{ HERO_ARCHETYPES[inspectedHeroCard.bonuses.archetype.counteredBy].icon }} {{ HERO_ARCHETYPES[inspectedHeroCard.bonuses.archetype.counteredBy].label }}</b> (-16% Công)
-              </span>
-            </template>
-            <span v-else class="hcm-neutral">
-              🌿 Hệ Hậu Cần: <b>Không bị khắc hệ</b> · Chuyên khắc chế chiến thuật thực chiến!
-            </span>
-          </div>
-        </div>
-
-        <!-- Thiên Phú Riêng -->
-        <div class="hdm-section talent-box">
-          <div class="hdm-sec-title">
-            <span>{{ inspectedHeroCard.talent.icon }} Thiên Phú Riêng: <b>{{ inspectedHeroCard.talent.name }}</b></span>
-            <small>Hệ số Sao hiện tại: ×{{ inspectedHeroCard.bonuses.talentMult.toFixed(2) }}</small>
-          </div>
-          <p>{{ inspectedHeroCard.talent.summary }}</p>
-          <div class="hdm-mod-chips">
-            <span v-if="inspectedHeroCard.bonuses.talentMods.attackPct > 0">⚔️ Công +{{ Math.round(inspectedHeroCard.bonuses.talentMods.attackPct * 100) }}%</span>
-            <span v-if="inspectedHeroCard.bonuses.talentMods.defensePct > 0">🛡️ Thủ +{{ Math.round(inspectedHeroCard.bonuses.talentMods.defensePct * 100) }}%</span>
-            <span v-if="inspectedHeroCard.bonuses.talentMods.regenPct > 0">💠 Hồi binh +{{ Math.round(inspectedHeroCard.bonuses.talentMods.regenPct * 100) }}%</span>
-            <span v-if="inspectedHeroCard.bonuses.talentMods.marchSpeedPct > 0">🐎 Hành quân +{{ Math.round(inspectedHeroCard.bonuses.talentMods.marchSpeedPct * 100) }}%</span>
-            <span v-if="inspectedHeroCard.bonuses.talentMods.grainBonus > 0">🌾 Lương mở màn +{{ inspectedHeroCard.bonuses.talentMods.grainBonus }}</span>
-          </div>
-        </div>
-
-        <!-- Đột Phá Sao -->
-        <div class="hdm-section">
-          <div class="hdm-sec-title">
-            <span>⭐ Đột Phá Sao ({{ inspectedHeroCard.stars }}/5★)</span>
-            <small>Mảnh riêng: <b>{{ inspectedHeroCard.shards }}</b> · Vạn năng: <b>{{ army.heroWallet.universalShards }}💎</b></small>
-          </div>
-          <div v-if="inspectedHeroCard.nextNeedShards" class="hdm-star-row">
-            <div class="hdm-star-info">
-              <span>Cần <b>{{ inspectedHeroCard.nextNeedShards }} mảnh</b> (tự bù 💎 Vạn Năng) + <b>{{ inspectedHeroCard.nextStarGold }} vàng</b></span>
-              <small>Lên {{ inspectedHeroCard.stars + 1 }}★ tăng mạnh hệ số Thiên Phú &amp; chỉ số chức vụ!</small>
-            </div>
-            <button
-              type="button"
-              class="button sm"
-              :class="inspectedHeroCard.canStarUp ? 'button-primary' : 'button-secondary'"
-              :disabled="army.busy || !inspectedHeroCard.canStarUp"
-              @click="army.starUpHero(inspectedHeroCard.id)"
-            >
-              ⭐ Đột Phá {{ inspectedHeroCard.stars + 1 }}★
-            </button>
-          </div>
-          <p v-else class="hdm-max-note">✨ Võ tướng đã đạt cực phẩm 5★ (Thiên Phú ×2.35, Chỉ số +34%)!</p>
-        </div>
-
-        <!-- 3 Ô Trang Bị -->
-        <div class="hdm-section">
-          <div class="hdm-sec-title">
-            <span>⚒️ Rèn 3 Ô Trang Bị</span>
-            <small>Đá Rèn hiện có: <b>{{ army.heroWallet.forgeStones }}⚒️</b> · Vàng: <b>{{ army.gold.toLocaleString('vi-VN') }}🪙</b></small>
-          </div>
-          <div class="hdm-gear-grid">
-            <div
-              v-for="slot in GEAR_SLOTS"
-              :key="slot.key"
-              class="hdm-gear-card"
-              :style="{ '--gc': getGearTierMeta(inspectedHeroCard.owned[`${slot.key}Lv`]).color }"
-            >
-              <div class="hgc-top">
-                <span>{{ slot.icon }} <b>{{ slot.name }}</b></span>
-                <em :style="{ color: getGearTierMeta(inspectedHeroCard.owned[`${slot.key}Lv`]).color }">
-                  Lv.{{ inspectedHeroCard.owned[`${slot.key}Lv`] }} · {{ getGearTierMeta(inspectedHeroCard.owned[`${slot.key}Lv`]).name }}
-                </em>
-              </div>
-              <small class="hgc-bonus">+{{ (inspectedHeroCard.owned[`${slot.key}Lv`] - 1) * slot.perLevelBonus }} {{ slot.statLabel }}</small>
-              <button
-                v-if="getGearUpgradeCost(inspectedHeroCard.owned[`${slot.key}Lv`])"
-                type="button"
-                class="hgc-btn"
-                :disabled="army.busy || army.heroWallet.forgeStones < getGearUpgradeCost(inspectedHeroCard.owned[`${slot.key}Lv`]).stones || army.gold < getGearUpgradeCost(inspectedHeroCard.owned[`${slot.key}Lv`]).gold"
-                @click="army.upgradeHeroGear(inspectedHeroCard.id, slot.key)"
-              >
-                Rèn Lv.{{ inspectedHeroCard.owned[`${slot.key}Lv`] + 1 }} ({{ getGearUpgradeCost(inspectedHeroCard.owned[`${slot.key}Lv`]).stones }}⚒️ · {{ getGearUpgradeCost(inspectedHeroCard.owned[`${slot.key}Lv`]).gold }}🪙)
-              </button>
-              <span v-else class="hgc-max">✨ Tối đa Lv.10</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-    </Transition>
-    </Teleport>
+    <!-- TRANG XEM VÕ TƯỚNG RIÊNG: CHÂN DUNG PHÓNG TO · TỨ DIỆN RADAR 1-100 · MŨI TÊN TRÁI/PHẢI · SAO & TRANG BỊ -->
+    <HeroShowcaseModal
+      :heroes="showcaseHeroes"
+      :hero-id="inspectHeroId"
+      :gold="army.gold"
+      :universal-shards="army.heroWallet.universalShards"
+      :forge-stones="army.heroWallet.forgeStones"
+      :busy="army.busy"
+      @close="inspectHeroId = null"
+      @select-hero="(id) => (inspectHeroId = id)"
+      @star-up="(id) => army.starUpHero(id)"
+      @upgrade-gear="({ heroId, slot }) => army.upgradeHeroGear(heroId, slot)"
+      @open-revive="(id) => { inspectHeroId = null; openReviveModal(id); }"
+      @go-recruit="() => { inspectHeroId = null; activeTab = 'RECRUIT'; }"
+    />
 
     <!-- POPUP HỒI HỒN ĐÀN: DÙNG CỬU CHUYỂN HOÀN HỒN ĐAN (+ MẢNH HOẶC THUẦN ĐAN) ĐỂ HỒI SINH VÕ TƯỚNG -->
     <Teleport to="body">
@@ -5197,5 +5091,37 @@ onBeforeUnmount(() => {
 .ad-countdown-note {
   font-size: 12px;
   color: #fde68a;
+}
+
+.clickable-portrait {
+  padding: 0;
+  cursor: pointer;
+  border: 0;
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.clickable-portrait:hover {
+  transform: scale(1.04);
+}
+
+.portrait-view-hint {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  padding: 1px 4px;
+  border-radius: 5px;
+  background: rgba(10, 15, 28, 0.84);
+  border: 1px solid rgba(230, 184, 92, 0.45);
+  color: #fef08a;
+  font-size: 9px;
+  font-weight: 800;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.clickable-portrait:hover .portrait-view-hint {
+  opacity: 1;
 }
 </style>

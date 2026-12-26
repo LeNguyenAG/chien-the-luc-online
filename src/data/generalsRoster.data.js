@@ -252,17 +252,43 @@ export function getGearTierMeta(lv) {
   return { name: 'Phàm Phẩm', color: '#94a3b8' };
 }
 
+export const LEGACY_HERO_NAMES = Object.freeze(new Set([
+  'Vương Hoài Nam',
+  'Diệp Linh Nhi',
+  'Trương Thiết Thuẫn',
+  'Lý Thanh Vân',
+  'Tô Vân Khanh',
+  'Lâm Như Nguyệt',
+  'Mã Cuồng Long',
+  'Quan Thiết Sơn',
+  'Thẩm Mặc Vũ',
+  'Hàn Liệt Hỏa',
+  'Dương Phá Quân',
+  'Triệu Phong',
+  'Lục Trường Sinh',
+]));
+
+export const HERO_FOUR_AXIS_META = Object.freeze([
+  { key: 'might', label: 'Võ Lực', short: 'Võ', icon: '⚔️', color: '#fb7185' },
+  { key: 'intellect', label: 'Trí Lực', short: 'Trí', icon: '🧠', color: '#a78bfa' },
+  { key: 'command', label: 'Chỉ Huy', short: 'Thống', icon: '🚩', color: '#38bdf8' },
+  { key: 'charm', label: 'Mị Lực', short: 'Mị', icon: '✨', color: '#facc15' },
+]);
+
 export const GENERAL_HERO_ROSTER = Object.freeze([
-  // ==================== BẬC R · TINH NHUỆ (3 TƯỚNG — COST 2, DỄ LÊN 5★, KHẮC CHẾ CHUYÊN BIỆT) ====================
+  // ==================== BẬC R · TINH NHUỆ (3 TƯỚNG CHÍNH SỬ — COST 2, DỄ LÊN 5★, KHẮC CHẾ CHUYÊN BIỆT) ====================
   {
     id: 'hero_vuong_hoai_nam',
-    name: 'Vương Hoài Nam',
-    title: 'Hậu Cần Đô Đốc',
+    name: 'Mãn Sủng',
+    courtesyName: 'Bá Ninh',
+    faction: 'Ngụy',
+    title: 'Hậu Cần Đô Đốc · Ngụy',
     rarity: 'R',
     archetype: 'HAU_CAN',
     portrait: '/assets/generals/hero_vuong_hoai_nam.jpg',
     accent: '#d6a45a',
-    bio: 'Lương thảo sung túc, binh mã hậu phương không bao giờ cạn.',
+    bio: 'Trọng thần Tào Ngụy nổi danh nghiêm minh, giỏi đồn điền tích lương và xây Hợp Phì Tân Thành chặn đứng đại quân Đông Ngô.',
+    attributes: { might: 58, intellect: 82, command: 84, charm: 76 },
     unlockSource: 'STAGE',
     unlockStageId: 'C1_S2',
     unlockHint: 'Vượt Ải 1-2 (Điền Trì) hoặc Chiêu Mộ',
@@ -287,13 +313,16 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
   },
   {
     id: 'hero_diep_linh_nhi',
-    name: 'Diệp Linh Nhi',
-    title: 'Lam Y Trợ Tướng',
+    name: 'Hoàng Nguyệt Anh',
+    courtesyName: 'A Sửu',
+    faction: 'Thục',
+    title: 'Cơ Quan Nữ Kiệt · Thục',
     rarity: 'R',
     archetype: 'HAU_CAN',
     portrait: '/assets/generals/hero_diep_linh_nhi.jpg',
     accent: '#67e8f9',
-    bio: 'Linh hoạt mưu trí, tiếp ứng cứu nguy xuyên màn đêm không trăng.',
+    bio: 'Tài nữ Kinh Châu tinh thông thiên văn, cơ quan và binh thư; chế tạo đèn báo hiệu giúp quân sĩ nhìn rõ địa hình xuyên màn đêm không trăng.',
+    attributes: { might: 46, intellect: 88, command: 72, charm: 84 },
     unlockSource: 'STAGE',
     unlockStageId: 'C1_S3',
     unlockHint: 'Vượt Ải 1-3 (Kiến Ninh) hoặc Chiêu Mộ',
@@ -318,13 +347,16 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
   },
   {
     id: 'hero_truong_thiet_thuan',
-    name: 'Trương Thiết Thuẫn',
-    title: 'Trọng Thuẫn Vệ Sĩ',
+    name: 'Liêu Hóa',
+    courtesyName: 'Nguyên Kiệm',
+    faction: 'Thục',
+    title: 'Thiết Thuẫn Tiên Phong · Thục',
     rarity: 'R',
     archetype: 'KIEN_THU',
     portrait: '/assets/generals/hero_truong_thiet_thuan.jpg',
     accent: '#60a5fa',
-    bio: 'Trọng thuẫn dựng tường sắt, đứng vững chặn đứng kỵ binh xung phong.',
+    bio: 'Lão tướng trung liệt suốt ba đời Thục Hán; cứng cỏi bền bỉ, dựng tường thuẫn sắt chắn ải ngăn kỵ binh địch.',
+    attributes: { might: 75, intellect: 56, command: 79, charm: 66 },
     unlockSource: 'STAGE',
     unlockStageId: 'C2_S2',
     unlockHint: 'Vượt Ải 2-2 (Lâm Ấp) hoặc Chiêu Mộ',
@@ -347,16 +379,19 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
     },
   },
 
-  // ==================== BẬC SR · DANH TƯỚNG (4 TƯỚNG — COST 3, XƯƠNG SỐNG KHẮC CHẾ) ====================
+  // ==================== BẬC SR · DANH TƯỚNG (4 TƯỚNG CHÍNH SỬ — COST 3, XƯƠNG SỐNG KHẮC CHẾ) ====================
   {
     id: 'hero_ly_thanh_van',
-    name: 'Lý Thanh Vân',
-    title: 'Kim Giáp Thống Soái',
+    name: 'Trình Phổ',
+    courtesyName: 'Đức Mưu',
+    faction: 'Ngô',
+    title: 'Đông Ngô Lão Tướng · Ngô',
     rarity: 'SR',
     archetype: 'KIEN_THU',
     portrait: '/assets/generals/hero_ly_thanh_van.jpg',
     accent: '#f5c451',
-    bio: 'Khí độ vương giả, điềm tĩnh giữ vững đội hình lấy ít địch nhiều.',
+    bio: 'Khai quốc nguyên lão phò tá ba đời họ Tôn, uy tín lẫy lừng Giang Đông, trầm ổn giữ vững trận tuyến khi lấy ít địch nhiều.',
+    attributes: { might: 80, intellect: 76, command: 86, charm: 84 },
     unlockSource: 'STARTER',
     unlockStageId: null,
     unlockHint: 'Tặng sẵn khi khởi tạo quân đội',
@@ -380,13 +415,16 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
   },
   {
     id: 'hero_to_van_khanh',
-    name: 'Tô Vân Khanh',
-    title: 'Bạch Y Dược Sư',
+    name: 'Mã Lương',
+    courtesyName: 'Quý Thường',
+    faction: 'Thục',
+    title: 'Bạch Mi Nho Sĩ · Thục',
     rarity: 'SR',
     archetype: 'HAU_CAN',
     portrait: '/assets/generals/hero_to_van_khanh.jpg',
     accent: '#6ee7b7',
-    bio: 'Nhân tâm tế thế, cứu thương dưỡng binh & dập tắt hỏa công tiền tuyến.',
+    bio: 'Đứng đầu "Mã thị ngũ thường" nổi danh nhân đức; giỏi vỗ về sĩ khí, cứu chữa thương binh và hóa giải hỏa công tiền tuyến.',
+    attributes: { might: 42, intellect: 88, command: 74, charm: 91 },
     unlockSource: 'STAGE',
     unlockStageId: 'C2_S5',
     unlockHint: 'Vượt Ải 2-5 (Tây Vực) hoặc Chiêu Mộ',
@@ -403,20 +441,23 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
       icon: '💧',
       counterTag: 'Khắc Hỏa Công & Thiêu Đốt',
       base: {
-        fireDamageReducePct: 0.45, // Giảm 45% -> 68% sát thương Hỏa Công, Hỏa Tiễn, Hỏa Thuyền & Hàn Liệt Hỏa!
+        fireDamageReducePct: 0.45, // Giảm 45% -> 68% sát thương Hỏa Công, Hỏa Tiễn, Hỏa Thuyền & Hoàng Cái!
         woundedSaveBonus: 0.16, // Cứu thêm +16% -> +25% thương binh sau trận
       },
     },
   },
   {
     id: 'hero_lam_nhu_nguyet',
-    name: 'Lâm Như Nguyệt',
-    title: 'Ngọc Cung Nữ Tướng',
+    name: 'Tôn Thượng Hương',
+    courtesyName: 'Cung Yêu Cơ',
+    faction: 'Ngô',
+    title: 'Kiêu Cơ Đông Ngô · Ngô',
     rarity: 'SR',
     archetype: 'MUU_LUOC',
     portrait: '/assets/generals/hero_lam_nhu_nguyet.jpg',
     accent: '#5eead4',
-    bio: 'Bách phát bách trúng, bắn tỉa chặn đường tiến quân của địch.',
+    bio: 'Em gái Tôn Quyền, hào kiệt hơn cả nam nhi; tinh thông cung tiễn bách phát bách trúng, giỏi bắn tỉa chặn đường tiến quân địch.',
+    attributes: { might: 84, intellect: 70, command: 77, charm: 89 },
     unlockSource: 'STAGE',
     unlockStageId: 'C3_S2',
     unlockHint: 'Vượt Ải 3-2 (Kiến Nghiệp) hoặc Chiêu Mộ',
@@ -440,13 +481,16 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
   },
   {
     id: 'hero_ma_cuong_long',
-    name: 'Mã Cuồng Long',
-    title: 'Tây Lương Thiết Kỵ',
+    name: 'Mã Đại',
+    courtesyName: 'Bá Chiêm',
+    faction: 'Thục',
+    title: 'Tây Lương Thiết Kỵ · Thục',
     rarity: 'SR',
     archetype: 'XUNG_KICH',
     portrait: '/assets/generals/hero_ma_cuong_long.jpg',
     accent: '#cbd5e1',
-    bio: 'Phong trần biên ải, tung hoành xuyên mưa tên phá nát trận địa cung thủ.',
+    bio: 'Kỵ tướng tinh nhuệ đất Tây Lương theo Bắc phạt nhiều năm, nổi tiếng đột kích thần tốc xuyên mưa tên phá vỡ đội hình cung thủ.',
+    attributes: { might: 85, intellect: 65, command: 82, charm: 73 },
     unlockSource: 'GACHA',
     unlockStageId: null,
     unlockHint: 'Chiêu Mộ tại Điểm Tướng Đài',
@@ -469,16 +513,19 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
     },
   },
 
-  // ==================== BẬC SSR · THẦN TƯỚNG (3 TƯỚNG — COST 4, TRỤ CỘT CHUYÊN BIỆT) ====================
+  // ==================== BẬC SSR · DANH TƯỚNG KHỞI ĐẦU (3 TƯỚNG CHÍNH SỬ — COST 4, TRỤ CỘT CHUYÊN BIỆT) ====================
   {
     id: 'hero_quan_thiet_son',
-    name: 'Quan Thiết Sơn',
-    title: 'Huyền Giáp Mãnh Tướng',
+    name: 'Văn Sú',
+    courtesyName: 'Hà Bắc Danh Tướng',
+    faction: 'Viên',
+    title: 'Hà Bắc Đại Tướng · Viên',
     rarity: 'SSR',
     archetype: 'KIEN_THU',
     portrait: '/assets/generals/hero_quan_thiet_son.jpg',
     accent: '#fb923c',
-    bio: 'Trọng đao chấn núi, một người giữ ải vạn phu nan khai.',
+    bio: 'Song trụ cột Hà Bắc dưới trướng Viên Thiệu; võ dũng phi phàm, uy trấn Bắc Cương, một mình cầm đại đao giữ vững ải lớn.',
+    attributes: { might: 92, intellect: 54, command: 83, charm: 71 },
     unlockSource: 'STAGE',
     unlockStageId: 'C4_S3',
     unlockHint: 'Vượt Ải 4-3 (Trần Lưu) hoặc Chiêu Mộ',
@@ -502,13 +549,16 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
   },
   {
     id: 'hero_tham_mac_vu',
-    name: 'Thẩm Mặc Vũ',
-    title: 'Vũ Phiến Quân Sư',
+    name: 'Từ Thứ',
+    courtesyName: 'Nguyên Trực',
+    faction: 'Thục',
+    title: 'Kỳ Môn Quân Sư · Hán',
     rarity: 'SSR',
     archetype: 'MUU_LUOC',
     portrait: '/assets/generals/hero_tham_mac_vu.jpg',
     accent: '#a78bfa',
-    bio: 'Phe phẩy quạt lông, phá giải trận pháp địch ngoài ngàn dặm.',
+    bio: 'Văn võ song toàn, từng dùng kỳ mưu phá tan Bát Môn Kim Tỏa Trận của Tào Nhân tại Tân Dã, khiến quân địch kinh hồn bạt vía.',
+    attributes: { might: 68, intellect: 93, command: 84, charm: 87 },
     unlockSource: 'GACHA',
     unlockStageId: null,
     unlockHint: 'Chiêu Mộ tại Điểm Tướng Đài',
@@ -532,13 +582,16 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
   },
   {
     id: 'hero_han_liet_hoa',
-    name: 'Hàn Liệt Hỏa',
-    title: 'Xích Diễm Hỏa Công',
+    name: 'Hoàng Cái',
+    courtesyName: 'Công Phú',
+    faction: 'Ngô',
+    title: 'Xích Bích Hỏa Tướng · Ngô',
     rarity: 'SSR',
     archetype: 'MUU_LUOC',
     portrait: '/assets/generals/hero_han_liet_hoa.jpg',
     accent: '#f97316',
-    bio: 'Hỏa kích liên hoàn, đốt sạch tường thành trong chớp mắt.',
+    bio: 'Lão tướng Đông Ngô quả cảm hiến khổ nhục kế, đích thân dẫn chiến thuyền phóng hỏa thiêu rụi thủy quân địch nơi Xích Bích.',
+    attributes: { might: 86, intellect: 78, command: 88, charm: 82 },
     unlockSource: 'STAGE',
     unlockStageId: 'C4_S6',
     unlockHint: 'Vượt Ải 4-6 (Nghiệp Thành) hoặc Chiêu Mộ',
@@ -555,26 +608,29 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
       icon: '🔥',
       counterTag: 'Khắc Kiên Thủ (Sợ Dập Hỏa)',
       base: {
-        fireBurstAtkPct: 0.18, // +18% -> +29% sát thương Hỏa Công (bị Tô Vân Khanh khắc cứng!)
+        fireBurstAtkPct: 0.18, // +18% -> +29% sát thương Hỏa Công (bị Mã Lương khắc cứng!)
         fireWallBonusPct: 0.18, // +18% -> +29% đốt tường thành
       },
     },
   },
 
-  // ==================== BẬC UR · TUYỆT THẾ (3 TƯỚNG — COST 5, MẠNH TOÀN DIỆN NHƯNG CÓ ĐIỂM YẾU HỆ) ====================
+  // ==================== BẬC UR · KỲ TÀI MÙA KHỞI ĐẦU (3 TƯỚNG CHÍNH SỬ — CHỪA LỮ BỐ/TRIỆU VÂN/TÀO THÁO CHO SAU!) ====================
   {
     id: 'hero_duong_pha_quan',
-    name: 'Dương Phá Quân',
-    title: 'Công Thành Đại Tướng',
+    name: 'Cao Thuận',
+    courtesyName: 'Hãm Trận Đô Đốc',
+    faction: 'Hán',
+    title: 'Hãm Trận Thống Lĩnh · Hán',
     rarity: 'UR',
     archetype: 'XUNG_KICH',
     portrait: '/assets/generals/hero_duong_pha_quan.jpg',
     accent: '#fb7185',
-    bio: 'Thiết chùy phá thành, uy danh lừng lẫy khắp trung nguyên.',
+    bio: 'Thống lĩnh đội quân tinh nhuệ "Hãm Trận Doanh" đánh đâu thắng đó; kỷ luật sắt đá, công thành phá lũy không ai cản nổi.',
+    attributes: { might: 90, intellect: 72, command: 95, charm: 79 },
     unlockSource: 'GACHA',
     unlockStageId: null,
     unlockHint: 'Chiêu Mộ Tuyệt Thế (Bảo hiểm 35 lượt)',
-    playstyleTag: 'UR · Hủy Diệt Công Thành',
+    playstyleTag: 'UR · Hãm Trận Công Thành',
     talent: {
       name: 'Phá Thành Chấn Thiên',
       icon: '🔥',
@@ -594,17 +650,20 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
   },
   {
     id: 'hero_trieu_phong',
-    name: 'Triệu Phong',
-    title: 'Bạch Bào Kỵ Tướng',
+    name: 'Thái Sử Từ',
+    courtesyName: 'Tử Nghĩa',
+    faction: 'Ngô',
+    title: 'Bắc Hải Kiêu Tướng · Ngô',
     rarity: 'UR',
     archetype: 'XUNG_KICH',
     portrait: '/assets/generals/hero_trieu_phong.jpg',
     accent: '#38bdf8',
-    bio: 'Thương ra như rồng, đơn kỵ xông pha vạn quân không đổi sắc.',
+    bio: 'Nghĩa khí ngất trời, từng đơn thương phá vây Bắc Hải cứu Khổng Dung và giao đấu bất phân thắng bại với Tiểu Bá Vương Tôn Sách.',
+    attributes: { might: 94, intellect: 74, command: 89, charm: 86 },
     unlockSource: 'GACHA',
     unlockStageId: null,
     unlockHint: 'Chiêu Mộ Tuyệt Thế (Bảo hiểm 35 lượt)',
-    playstyleTag: 'UR · Bạch Bào Tốc Chiến',
+    playstyleTag: 'UR · Đơn Kỵ Tốc Chiến',
     talent: {
       name: 'Long Đảm Xung Trận',
       icon: '⚡',
@@ -624,13 +683,16 @@ export const GENERAL_HERO_ROSTER = Object.freeze([
   },
   {
     id: 'hero_luc_truong_sinh',
-    name: 'Lục Trường Sinh',
-    title: 'Bát Trận Quỷ Mưu',
+    name: 'Giả Hủ',
+    courtesyName: 'Văn Hòa',
+    faction: 'Ngụy',
+    title: 'Bát Trận Độc Sĩ · Ngụy',
     rarity: 'UR',
     archetype: 'MUU_LUOC',
     portrait: '/assets/generals/hero_luc_truong_sinh.jpg',
     accent: '#c084fc',
-    bio: 'Ngồi trong trướng xoay Bát Quái, lấy ít thắng nhiều định thiên hạ.',
+    bio: 'Mưu sĩ thâm trầm bậc nhất thời loạn thế, tính kế chưa từng sai một nước, xoay chuyển càn khôn lấy ít thắng nhiều.',
+    attributes: { might: 52, intellect: 96, command: 90, charm: 74 },
     unlockSource: 'STAGE',
     unlockStageId: 'C5_S6',
     unlockHint: 'Vượt Ải Chung Kết 5-6 (Lạc Dương) hoặc Chiêu Mộ UR',
@@ -754,7 +816,7 @@ export function getHeroCombatTraitValues(heroId, stars = 1) {
       description = `Giảm ${p(vals.enemyWeakenPct)} công/thủ của quân địch đối đầu & xuyên ${p(vals.wallPenetrationPct)} giáp phòng thủ thành trì.`;
       break;
     case 'INFERNO_BURST':
-      description = `Kích hoạt Hỏa Công gây thêm +${p(vals.fireBurstAtkPct)} sát thương & +${p(vals.fireWallBonusPct)} đốt tường (bị giảm mạnh trước Tô Vân Khanh).`;
+      description = `Kích hoạt Hỏa Công gây thêm +${p(vals.fireBurstAtkPct)} sát thương & +${p(vals.fireWallBonusPct)} đốt tường (bị giảm mạnh trước Mã Lương).`;
       break;
     case 'SIEGE_BREAKER':
       description = `Tăng +${p(vals.siegeWallBonusPct)} sát thương phá tường thành & xuyên ${p(vals.wallPenetrationPct)} giáp phòng thủ thành trì.`;
@@ -780,6 +842,65 @@ export function getHeroCombatTraitValues(heroId, stars = 1) {
   };
 }
 
+export function resolveHeroDisplayName(customName, hero) {
+  const clean = String(customName || '').trim();
+  if (!clean || LEGACY_HERO_NAMES.has(clean)) {
+    return hero?.name || clean || 'Danh Tướng';
+  }
+  return clean;
+}
+
+/**
+ * Tính 4 chỉ số Tứ Diện (Võ Lực · Trí Lực · Chỉ Huy · Mị Lực, thang 1–100)
+ * đồng bộ từ chỉ số nền Chính Sử + cộng thêm nhẹ từ Sao (1★-5★) & 3 Món Trang Bị (1-10).
+ */
+export function computeHeroFourAttributes(heroId, ownedData = null) {
+  const hero = GENERAL_HERO_BY_ID[heroId] || GENERAL_HERO_ROSTER[0];
+  const base = hero.attributes || { might: 70, intellect: 70, command: 70, charm: 70 };
+  const stars = ownedData ? Math.max(1, Math.min(5, Number(ownedData.stars || 1))) : 1;
+  const weaponLv = ownedData ? Math.max(1, Math.min(10, Number(ownedData.weaponLv || 1))) : 1;
+  const armorLv = ownedData ? Math.max(1, Math.min(10, Number(ownedData.armorLv || 1))) : 1;
+  const relicLv = ownedData ? Math.max(1, Math.min(10, Number(ownedData.relicLv || 1))) : 1;
+
+  const starAdd = (stars - 1) * 1;
+  const bonus = {
+    might: starAdd + Math.floor((weaponLv - 1) * 0.7),
+    intellect: starAdd + Math.floor((relicLv - 1) * 0.65),
+    command: starAdd + Math.floor((armorLv - 1) * 0.7),
+    charm: starAdd + Math.floor((relicLv - 1) * 0.5),
+  };
+
+  const clamp100 = (n) => Math.max(1, Math.min(100, Math.round(n)));
+  const total = {
+    might: clamp100(base.might + bonus.might),
+    intellect: clamp100(base.intellect + bonus.intellect),
+    command: clamp100(base.command + bonus.command),
+    charm: clamp100(base.charm + bonus.charm),
+  };
+  const avg = Math.round((total.might + total.intellect + total.command + total.charm) / 4);
+
+  // Tự phân loại thiên hướng tứ diện hợp logic Tam Quốc
+  let profileLabel = 'Tướng Toàn Tài';
+  const spread = Math.max(base.might, base.intellect, base.command, base.charm) - Math.min(base.might, base.intellect, base.command, base.charm);
+  if (spread <= 14) {
+    profileLabel = 'Văn Võ Toàn Tài';
+  } else if (base.might >= 85 && base.intellect <= 66) {
+    profileLabel = 'Mãnh Tướng Sa Trường';
+  } else if (base.intellect >= 86 && base.might <= 60) {
+    profileLabel = 'Mưu Sĩ / Hiền Tài';
+  } else if (base.command >= 86 && base.might >= 82) {
+    profileLabel = 'Thống Soái Xung Trận';
+  } else if (base.charm >= 85 && base.intellect >= 80) {
+    profileLabel = 'Nho Tướng An Bang';
+  } else if (base.might >= 82) {
+    profileLabel = 'Kiêu Tướng Tiên Phong';
+  } else if (base.command >= 80) {
+    profileLabel = 'Đô Đốc Trấn Ải';
+  }
+
+  return { base, bonus, total, avg, profileLabel };
+}
+
 /**
  * Tính tổng chỉ số cộng thêm & buff thiên phú của 1 võ tướng dựa trên Sao (1-5★) và 3 Trang Bị (1-10).
  */
@@ -794,6 +915,7 @@ export function computeHeroPowerBonuses(heroId, ownedData = null) {
   const tMult = starRule.talentMult || 1;
   const baseMods = hero.talent?.mods || {};
   const traitInfo = getHeroCombatTraitValues(hero.id, stars);
+  const fourAttr = computeHeroFourAttributes(hero.id, ownedData);
 
   return {
     stars,
@@ -802,6 +924,7 @@ export function computeHeroPowerBonuses(heroId, ownedData = null) {
     commandCost: getHeroCommandCost(hero),
     archetype: getHeroArchetype(hero),
     trait: traitInfo,
+    fourAttr,
     gearBonus: {
       attack: (weaponLv - 1) * 4,
       defense: (armorLv - 1) * 4,
@@ -836,12 +959,19 @@ export function computeGeneralBattleStats(general) {
   const def = Number(general.defense || 65);
   const spd = Number(general.speed || 65);
   const lead = Number(general.leadership || 70);
+  // Đồng bộ thêm ảnh hưởng tinh tế từ Tứ Diện chính sử (Võ Lực / Chỉ Huy / Trí Lực / Mị Lực) vào sức chiến đấu thật!
+  const hero = general.heroId ? GENERAL_HERO_BY_ID[general.heroId] : null;
+  const attr = hero?.attributes || null;
+  const mightShift = attr ? (attr.might - 75) * 0.0012 : 0;
+  const commandShift = attr ? (attr.command - 78) * 0.0012 : 0;
+  const intellectShift = attr ? (attr.intellect - 75) * 0.001 : 0;
+  const charmShift = attr ? (attr.charm - 75) * 0.001 : 0;
   return {
-    directAtkBonus: Math.max(-0.04, Math.min(0.28, Number(((atk - 65) * 0.0026).toFixed(4)))),
-    directDefBonus: Math.max(-0.04, Math.min(0.28, Number(((def - 65) * 0.0026).toFixed(4)))),
-    directSpdBonus: Math.max(-0.04, Math.min(0.24, Number(((spd - 65) * 0.0022).toFixed(4)))),
-    maxHpBonus: Math.max(0, Math.min(110, Math.round((lead - 70) * 1.15))),
-    woundedSaveBonus: Math.max(0, Math.min(0.12, Number(((lead - 70) * 0.0012).toFixed(4)))),
+    directAtkBonus: Math.max(-0.04, Math.min(0.32, Number(((atk - 65) * 0.0026 + mightShift).toFixed(4)))),
+    directDefBonus: Math.max(-0.04, Math.min(0.32, Number(((def - 65) * 0.0026 + commandShift).toFixed(4)))),
+    directSpdBonus: Math.max(-0.04, Math.min(0.26, Number(((spd - 65) * 0.0022 + intellectShift * 0.6).toFixed(4)))),
+    maxHpBonus: Math.max(0, Math.min(130, Math.round((lead - 70) * 1.15 + (attr ? (attr.command - 70) * 0.6 : 0)))),
+    woundedSaveBonus: Math.max(0, Math.min(0.15, Number(((lead - 70) * 0.0012 + Math.max(0, charmShift)).toFixed(4)))),
   };
 }
 

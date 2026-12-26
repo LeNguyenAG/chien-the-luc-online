@@ -10,6 +10,7 @@ import {
   STAR_UPGRADE_RULES,
   getGearUpgradeCost,
   getHeroReviveCost,
+  resolveHeroDisplayName,
 } from '../../../src/data/generalsRoster.data.js';
 import pool from '../config/db.js';
 import { requireAuth } from '../middleware/auth.middleware.js';
@@ -169,24 +170,28 @@ async function loadFullProfile(userId, displayName = '') {
       citadelUpgrades,
       updatedAt: camp.updated_at,
     },
-    generals: genRows.map((g) => ({
-      role: g.role,
-      roleName: GENERAL_UNLOCK_CHAPTER[g.role]?.roleName || g.role,
-      customizableName: Boolean(GENERAL_UNLOCK_CHAPTER[g.role]?.customizableName),
-      heroId: (g.hero_id && GENERAL_HERO_BY_ID[g.hero_id]) ? g.hero_id : (DEFAULT_HERO_BY_ROLE[g.role] || 'hero_ly_thanh_van'),
-      customName: g.custom_name,
-      isUnlocked: Boolean(g.is_unlocked),
-      level: Number(g.level),
-      stats: {
-        attack: Number(g.attack),
-        defense: Number(g.defense),
-        speed: Number(g.speed),
-        leadership: Number(g.leadership),
-      },
-      skills: parseJson(g.skills, []),
-      unlockedSlots: getUnlockedSkillSlots(unlocked.clearedChapters, Number(g.level)),
-      updatedAt: g.updated_at,
-    })),
+    generals: genRows.map((g) => {
+      const resolvedHeroId = (g.hero_id && GENERAL_HERO_BY_ID[g.hero_id]) ? g.hero_id : (DEFAULT_HERO_BY_ROLE[g.role] || 'hero_ly_thanh_van');
+      const heroObj = GENERAL_HERO_BY_ID[resolvedHeroId] || GENERAL_HERO_ROSTER[0];
+      return {
+        role: g.role,
+        roleName: GENERAL_UNLOCK_CHAPTER[g.role]?.roleName || g.role,
+        customizableName: Boolean(GENERAL_UNLOCK_CHAPTER[g.role]?.customizableName),
+        heroId: resolvedHeroId,
+        customName: resolveHeroDisplayName(g.custom_name, heroObj),
+        isUnlocked: Boolean(g.is_unlocked),
+        level: Number(g.level),
+        stats: {
+          attack: Number(g.attack),
+          defense: Number(g.defense),
+          speed: Number(g.speed),
+          leadership: Number(g.leadership),
+        },
+        skills: parseJson(g.skills, []),
+        unlockedSlots: getUnlockedSkillSlots(unlocked.clearedChapters, Number(g.level)),
+        updatedAt: g.updated_at,
+      };
+    }),
     units: unitRows.map((u) => ({
       unitId: u.unit_id,
       isUnlocked: Boolean(u.is_unlocked),
