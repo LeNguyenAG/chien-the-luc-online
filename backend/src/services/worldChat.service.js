@@ -3307,37 +3307,36 @@ export function getGlobalChatLeaderboardEntries(nowMs = Date.now()) {
     const pointHash = deterministicHash(`pts:${p.id}:${cycle}`);
     const points = 60 + (pointHash % 860);
 
-    // Thống kê cho cả 4 hạng mục BXH — tăng nhẹ & tự nhiên theo tiến độ mùa + nhịp đấu
-    const extraMatches = Math.min(10, Math.floor(daysElapsed * 0.6) + (cycle % 4));
-    const baseMatches = tierIndex === 2 ? 7 + (h % 5) : tierIndex === 1 ? 4 + (h % 4) : 2 + (h % 4);
+    // Phân bổ sở trường độc lập với bậc Rank để MỌI tài khoản (kể cả Sắt/Đồng) đều có thể tỏa sáng ở 3 bảng còn lại!
+    // 0: Chiến Thần Diệt Địch, 1: Thần Tốc Công Thành, 2: Chiến Thuật Gia, 3: Toàn Diện
+    const specialty = deterministicHash(`spec:${p.id}`) % 4;
+
+    // Thống kê quy đổi đúng tỉ lệ trận đấu thực tế trong game (mỗi trận 8k–55k lính, 500–4k pháo)
+    const extraMatches = Math.min(12, Math.floor(daysElapsed * 0.7) + (cycle % 5));
+    const baseMatches = tierIndex === 2 ? 7 + (h % 5) : tierIndex === 1 ? 5 + (h % 5) : 3 + (h % 5);
     const totalMatches = baseMatches + extraMatches;
 
-    const avgKillsPerMatch = tierIndex === 2
-      ? 310 + (h % 145)
-      : tierIndex === 1
-        ? 215 + (h % 120)
-        : 135 + (h % 95);
-    const killDrift = (pointHash % 180);
+    const killerBoost = specialty === 0 ? 1.85 : specialty === 3 ? 1.25 : 0.92;
+    const avgKillsPerMatch = Math.round((7800 + (h % 13500)) * killerBoost);
+    const killDrift = (pointHash % 4200);
     const totalKills = totalMatches * avgKillsPerMatch + killDrift;
-    const maxKillsInMatch = Math.round(avgKillsPerMatch * (1.28 + ((h % 38) / 100)) + (pointHash % 95));
-    const totalSiegeKilled = Math.max(1, Math.round(totalMatches * (tierIndex === 2 ? 1.85 : 1.05) + (h % 5)));
+    const maxKillsInMatch = Math.round(avgKillsPerMatch * (1.32 + ((h % 45) / 100)) + (pointHash % 2800));
+    const totalSiegeKilled = Math.max(120, Math.round(totalKills * (0.052 + ((h % 24) / 1000))));
 
     // Hạng mục Thần Tốc Công Thành (thay đổi nhẹ khi AI vừa thắng trận tốc chiến)
-    const speedBoost = lastStepDelta > 0 ? 0.08 : 0;
-    const citiesPerMin = Number((0.48 + tierIndex * 0.25 + ((h % 46) / 100) + speedBoost).toFixed(2));
-    const bestDurationSec = Math.max(165, 230 + (2 - tierIndex) * 52 + (h % 125) - (lastStepDelta > 0 ? 12 : 0));
-    const maxCities = 3 + tierIndex * 2 + (h % 4);
+    const speedSpecialtyBonus = specialty === 1 ? 1.15 : specialty === 3 ? 0.45 : 0;
+    const speedWave = lastStepDelta > 0 ? 0.14 : 0;
+    const citiesPerMin = Number((0.95 + speedSpecialtyBonus + ((h % 135) / 100) + speedWave).toFixed(2));
+    const bestDurationSec = Math.max(135, Math.round((340 - (specialty === 1 ? 85 : 0)) + (h % 130) - (lastStepDelta > 0 ? 14 : 0)));
+    const maxCities = 6 + (specialty === 1 ? 7 : 0) + tierIndex * 2 + (h % 9);
 
-    // Hạng mục Chiến Thuật Gia Tài Ba (S / SS thực tế đầu Mùa 1, đủ phong phú cho bảng)
-    const sssCount = 0;
-    const ssCount = tierIndex === 2 && ((h + (cycle % 3)) % 3 === 0) ? 1 : 0;
-    const sCount = tierIndex === 2
-      ? 2 + ((h + Math.max(0, lastStepDelta)) % 3)
-      : tierIndex === 1
-        ? 1 + (h % 2)
-        : (h % 3 === 0 ? 1 : 0);
+    // Hạng mục Chiến Thuật Gia Tài Ba (tất cả 34 AI đều có thành tích S/SS riêng, nhóm sở trường Chiến Thuật dẫn đầu)
+    const stratBonus = specialty === 2 ? 3 : specialty === 3 ? 1 : 0;
+    const sssCount = specialty === 2 && ((h + (cycle % 3)) % 4 === 0) ? 1 : 0;
+    const ssCount = (specialty === 2 ? 1 + (h % 3) : (tierIndex === 2 && (h % 2 === 0) ? 1 : (h % 4 === 0 ? 1 : 0)));
+    const sCount = 1 + stratBonus + ((h + Math.max(0, lastStepDelta)) % 4);
     const highGradeCount = sssCount + ssCount + sCount;
-    const avgScore = Math.min(89, 60 + tierIndex * 9 + ((h + (pointHash % 5)) % 9));
+    const avgScore = Math.min(93, 66 + (specialty === 2 ? 11 : 0) + tierIndex * 4 + ((h + (pointHash % 6)) % 9));
 
     const pres = getBotPresence(p.id);
     return {

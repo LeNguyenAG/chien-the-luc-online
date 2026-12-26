@@ -237,6 +237,8 @@ async function fetchWorldLeaderboard() {
     ]);
     worldData.value = {
       season: lbRes.data?.season || { number: 1, name: 'Mùa 1 · Khởi Tranh' },
+      totals: lbRes.data?.totals || {},
+      myPositions: lbRes.data?.myPositions || {},
       topRank: lbRes.data?.topRank || [],
       topKills: lbRes.data?.topKills || [],
       fastestCapture: lbRes.data?.fastestCapture || [],
@@ -421,12 +423,69 @@ onMounted(() => {
 
       <LoadingState v-if="loading && !activeWorldRows.length" />
 
-      <div v-else-if="!activeWorldRows.length" class="empty-box">
+      <!-- THẺ THỨ HẠNG CỦA TÔI (GHIM CỐ ĐỊNH THEO HẠNG MỤC ĐANG XEM — KHÔNG CẦN CUỘN TÌM) -->
+      <div v-if="activeWorldRows.length" class="my-standing-bar">
+        <div class="msb-left">
+          <span class="msb-label">Vị trí của bạn</span>
+          <span
+            class="medal-rank msb-pos"
+            :data-pos="worldData.myPositions?.[worldTab]?.position || 0"
+          >
+            {{ worldData.myPositions?.[worldTab]?.position ? `#${worldData.myPositions[worldTab].position}` : 'Chưa xếp hạng' }}
+          </span>
+          <small v-if="worldData.myPositions?.[worldTab]?.position && worldData.totals?.[worldTab]" class="muted">
+            / {{ worldData.totals[worldTab] }} thái thú
+          </small>
+        </div>
+
+        <div class="msb-identity">
+          <UserAvatar :src="auth.user?.avatarUrl" :name="auth.user?.displayName || auth.user?.username" :size="30" />
+          <b>{{ auth.user?.displayName || auth.user?.username }}</b>
+        </div>
+
+        <div class="msb-metrics">
+          <template v-if="worldTab === 'topRank'">
+            <RankBadge
+              :tier="(worldData.myPositions?.topRank || worldData.myRank || myRankDetail?.rank)?.rankTier || 'SAT'"
+              :stars="(worldData.myPositions?.topRank || worldData.myRank || myRankDetail?.rank)?.rankStars || 0"
+              :size="34"
+              compact
+            />
+            <span class="msb-stat">
+              <b class="gold-txt">{{ Number((worldData.myPositions?.topRank || worldData.myRank)?.rankPoints || 0).toLocaleString('vi-VN') }}</b>
+              <small class="muted"> / {{ POINTS_PER_BONUS_STAR }}</small>
+            </span>
+          </template>
+          <template v-else-if="worldTab === 'topKills'">
+            <template v-if="worldData.myPositions?.topKills">
+              <span class="msb-stat"><b class="crimson-txt">{{ worldData.myPositions.topKills.totalKills.toLocaleString('vi-VN') }}</b> <small class="muted">lính diệt</small></span>
+              <span class="msb-stat"><b>{{ worldData.myPositions.topKills.maxKillsInMatch.toLocaleString('vi-VN') }}</b> <small class="muted">kỷ lục/trận</small></span>
+            </template>
+            <small v-else class="muted">Hoàn thành 1 trận đấu để ghi danh bảng này</small>
+          </template>
+          <template v-else-if="worldTab === 'fastestCapture'">
+            <template v-if="worldData.myPositions?.fastestCapture">
+              <span class="msb-stat"><b class="cyan-txt">{{ t('histExtra.citiesPerMin', { n: worldData.myPositions.fastestCapture.citiesPerMin }) }}</b></span>
+              <span class="msb-stat"><b>{{ formatDuration(worldData.myPositions.fastestCapture.bestDurationSec) }}</b> · {{ t('histExtra.nCities', { n: worldData.myPositions.fastestCapture.maxCities }) }}</span>
+            </template>
+            <small v-else class="muted">Thắng 1 trận (chiếm ≥2 thành) để ghi danh bảng này</small>
+          </template>
+          <template v-else>
+            <template v-if="worldData.myPositions?.topStrategist">
+              <span class="msb-stat"><b class="violet-txt">{{ t('histExtra.nMatches', { n: worldData.myPositions.topStrategist.highGradeCount }) }}</b></span>
+              <span class="msb-stat"><b>{{ worldData.myPositions.topStrategist.avgScore }}</b> <small class="muted">{{ t('histExtra.points') }}</small></span>
+            </template>
+            <small v-else class="muted">Đạt xếp hạng S / SS / SSS để ghi danh bảng này</small>
+          </template>
+        </div>
+      </div>
+
+      <div v-if="!loading && !activeWorldRows.length" class="empty-box">
         <Trophy :size="36" />
         <p class="muted">{{ t('history.emptyWorld') }}</p>
       </div>
 
-      <div v-else class="table-wrap">
+      <div v-else-if="activeWorldRows.length" class="table-wrap">
         <!-- BẢNG 1: TOP RANK -->
         <table v-if="worldTab === 'topRank'" class="hist-table">
           <thead>
@@ -1117,6 +1176,49 @@ onMounted(() => {
 
 .trend-down {
   color: #f87171;
+}
+
+.my-standing-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(230, 184, 92, 0.42);
+  background: linear-gradient(120deg, rgba(184, 128, 36, 0.16), rgba(16, 22, 34, 0.92));
+}
+
+.msb-left,
+.msb-identity,
+.msb-metrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.msb-label {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--gold-light);
+}
+
+.msb-pos {
+  min-width: 40px;
+}
+
+.msb-identity b {
+  font-size: 13.5px;
+  color: #fff6de;
+}
+
+.msb-stat {
+  font-size: 12.5px;
+  color: #e6dcc8;
 }
 
 .player-cell {

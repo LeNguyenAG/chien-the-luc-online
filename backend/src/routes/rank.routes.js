@@ -165,6 +165,7 @@ async function loadLeaderboardSnapshot() {
           avatarUrl: r.avatar_url || null,
           isBot: Boolean(r.is_bot),
           isOnline: Boolean(r.is_online),
+          rankTrend: Number(r.rank_trend || 0),
           rankTier: t.code,
           rankName: t.name,
           rankIcon: t.icon,
@@ -184,6 +185,7 @@ async function loadLeaderboardSnapshot() {
           avatarUrl: r.avatar_url || null,
           isBot: Boolean(r.is_bot),
           isOnline: Boolean(r.is_online),
+          rankTrend: Number(r.rank_trend || 0),
           rankTier: t.code,
           rankName: t.name,
           rankIcon: t.icon,
@@ -202,6 +204,7 @@ async function loadLeaderboardSnapshot() {
           avatarUrl: r.avatar_url || null,
           isBot: Boolean(r.is_bot),
           isOnline: Boolean(r.is_online),
+          rankTrend: Number(r.rank_trend || 0),
           rankTier: t.code,
           rankName: t.name,
           rankIcon: t.icon,
@@ -419,19 +422,66 @@ router.get('/me', requireAuth, async (req, res) => {
 // GET /api/rank/leaderboard — Bảng xếp hạng Thế giới đa hạng mục (có cache 45s + chống stampede)
 router.get('/leaderboard', requireAuth, async (req, res) => {
   try {
-    const limit = Math.max(5, Math.min(LEADERBOARD_MAX_LIMIT, Math.floor(Number(req.query.limit) || 35)));
+    const limit = Math.max(5, Math.min(LEADERBOARD_MAX_LIMIT, Math.floor(Number(req.query.limit) || 50)));
+    const uid = req.user.id;
     const [myRankRow, snap] = await Promise.all([
-      ensureUserRank(req.user.id),
+      ensureUserRank(uid),
       loadLeaderboardSnapshot(),
     ]);
 
+    const myRank = serializeRank(myRankRow);
+    const findMe = (list) => list.find((r) => String(r.userId) === String(uid)) || null;
+
+    // Tính vị trí chính xác của người chơi ở CẢ 4 HẠNG MỤC (kể cả khi server đông vượt ngoài top limit)
+    let myTopRank = findMe(snap.topRank);
+    if (!myTopRank) {
+      const [[posRow]] = await pool.query(
+        `SELECT COUNT(*) AS real_above
+         FROM user_ranks r
+         JOIN users u ON u.id = r.user_id
+         WHERE u.is_active = 1 AND u.is_bot = 0
+           AND (r.rank_tier_index > ?
+            OR (r.rank_tier_index = ? AND r.rank_stars > ?)
+            OR (r.rank_tier_index = ? AND r.rank_stars = ? AND r.rank_points > ?))`,
+        [myRank.rankTierIndex, myRank.rankTierIndex, myRank.rankStars, myRank.rankTierIndex, myRank.rankStars, myRank.rankPoints],
+      );
+      const aiAbove = getGlobalChatLeaderboardEntries().filter((ai) =>
+        ai.rank_tier_index > myRank.rankTierIndex
+        || (ai.rank_tier_index === myRank.rankTierIndex && ai.rank_stars > myRank.rankStars)
+        || (ai.rank_tier_index === myRank.rankTierIndex && ai.rank_stars === myRank.rankStars && ai.rank_points > myRank.rankPoints)).length;
+      myTopRank = {
+        position: Number(posRow?.real_above || 0) + aiAbove + 1,
+        userId: uid,
+        username: req.user.username,
+        displayName: req.user.displayName,
+        avatarUrl: req.user.avatarUrl || null,
+        ...myRank,
+      };
+    }
+
+    const myTopKills = findMe(snap.topKills);
+    const myFastest = findMe(snap.fastestCapture);
+    const myStrategist = findMe(snap.topStrategist);
+
     return res.json({
       season: CURRENT_SEASON_META,
+      totals: {
+        topRank: snap.topRank.length,
+        topKills: snap.topKills.length,
+        fastestCapture: snap.fastestCapture.length,
+        topStrategist: snap.topStrategist.length,
+      },
+      myPositions: {
+        topRank: myTopRank,
+        topKills: myTopKills,
+        fastestCapture: myFastest,
+        topStrategist: myStrategist,
+      },
       topRank: snap.topRank.slice(0, limit),
       topKills: snap.topKills.slice(0, limit),
       fastestCapture: snap.fastestCapture.slice(0, limit),
       topStrategist: snap.topStrategist.slice(0, limit),
-      myRank: serializeRank(myRankRow),
+      myRank,
     });
   } catch (err) {
     console.error('[RANK LEADERBOARD]', err);
